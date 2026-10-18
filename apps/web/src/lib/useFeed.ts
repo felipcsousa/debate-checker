@@ -176,15 +176,15 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
           if (needSnapshot) {
             // Base completa. O rev local passa a ser o do snapshot (pode ser <= ao real, o que
             // é seguro: o /live seguinte preenche o resto).
-            accept(await get<FeedResponse>(mine, `${pub}/snapshot.txt`, "public"));
+            accept(await get<FeedResponse>(mine, `${pub}/snapshot.js`, "public"));
             needSnapshot = false;
             setLoaded(true);
           }
-          const live = await get<LiveResponse>(mine, `${pub}/live.txt`, "public");
+          const live = await get<LiveResponse>(mine, `${pub}/live.js`, "public");
           if (revRef.current < live.window_from) {
             // O /live não cobre o que perdemos: não avança o rev com ele, refaz o snapshot.
             needSnapshot = true;
-            accept(await get<FeedResponse>(mine, `${pub}/snapshot.txt`, "reload"));
+            accept(await get<FeedResponse>(mine, `${pub}/snapshot.js`, "reload"));
             needSnapshot = false;
             // Se ainda assim estiver abaixo (snapshot velho na CDN), o próximo poll tenta de novo.
             if (revRef.current < live.window_from) needSnapshot = true;

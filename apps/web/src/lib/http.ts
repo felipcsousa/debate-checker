@@ -100,12 +100,12 @@ export function cachedJson(
 }
 
 /**
- * A Cloudflare da Guará não cacheia respostas de API (cf-cache-status: DYNAMIC), mas cacheia
- * extensões estáticas como .txt respeitando o Cache-Control da origem. Por isso o feed público
- * também sai em /live.txt e /snapshot.txt, com corpo JSON e Content-Type text/plain (evita o
- * "Cache Deception Armor", que recusa extensão e tipo divergentes).
+ * A Cloudflare da Guará não cacheia respostas dinâmicas nem a extensão .txt (cf-cache-status:
+ * DYNAMIC), mas cacheia extensões estáticas como .js respeitando o Cache-Control da origem.
+ * Por isso o feed público também sai em /f/<slug>/live.js e /snapshot.js: corpo JSON com
+ * Content-Type de JavaScript (extensão e tipo batem, para o "Cache Deception Armor").
  */
-export const TXT_CONTENT_TYPE = "text/plain; charset=utf-8";
+export const STATIC_CONTENT_TYPE = "application/javascript; charset=utf-8";
 
 /** /live: URL fixa para todos; sobrevive ~2 s na CDN e serve velho por mais 4 s enquanto revalida. */
 export const LIVE_CACHE: CachePolicy = { maxAge: 1, sMaxAge: 2, staleWhileRevalidate: 4 };
