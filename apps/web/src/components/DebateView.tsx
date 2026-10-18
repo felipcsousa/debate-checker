@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BREAK, VERDICT_LABEL, isRunning, videoSeconds, type Debate } from "@debate/shared";
 import { useFeed } from "@/lib/useFeed";
 import { useAudience } from "@/lib/useAudience";
+import { useGaHeartbeat } from "@/lib/useGaHeartbeat";
 import { useTvMode } from "@/lib/useTvMode";
 import { fmtTime, personName } from "@/lib/format";
 import { deriveLive } from "@/lib/live";
@@ -64,6 +65,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
     disableCrowd();
     setPane((p) => (p === "crowd" ? "feed" : p));
   }, [disableCrowd]);
+  useGaHeartbeat(slug, status);
 
   // Fase da página. O "agora" da contagem regressiva fica no cliente (PlayerCountdown):
   // o HTML vem de CDN e a fase aqui só depende de dados, então não diverge na hidratação.
