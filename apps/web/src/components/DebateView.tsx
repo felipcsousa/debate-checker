@@ -23,9 +23,11 @@ import { Summary } from "./public/Summary";
 import { HowModal } from "./public/HowModal";
 import { Toast } from "./public/Toast";
 import { TvTicker } from "./public/TvTicker";
+import { Tour } from "./public/Tour";
 import { IconInfo } from "./public/ui";
 import { isWorking } from "./public/Cards";
 import { CrowdPane, CrowdTab, useCrowdPref } from "./public/Crowd";
+import { ShareNudge } from "./public/ShareNudge";
 
 type Pane = "feed" | "score" | "crowd";
 type Phase = "pre" | "live" | "ended";
@@ -344,7 +346,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
 
         <div className="pv-side">
           <div className="pv-tabs" role="group" aria-label="Seções">
-            <button type="button" aria-pressed={pane === "feed"} aria-controls="feed" className="pv-tab" onClick={() => setPane("feed")}>
+            <button type="button" aria-pressed={pane === "feed"} aria-controls="feed" data-tour="feed" className="pv-tab" onClick={() => setPane("feed")}>
               {phase === "live" && <span className="pv-live-dot" aria-hidden="true" />}
               <span>{phase === "ended" ? "Transcrição" : "Ao vivo"}</span>
               {unreadFeed > 0 && (
@@ -353,7 +355,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
                 </span>
               )}
             </button>
-            <button type="button" aria-pressed={pane === "score"} aria-controls="score" className="pv-tab" onClick={() => setPane("score")}>
+            <button type="button" aria-pressed={pane === "score"} aria-controls="score" data-tour="score" className="pv-tab" onClick={() => setPane("score")}>
               <span>{phase === "ended" ? "Resumo" : "Placar"}</span>
             </button>
             <CrowdTab on={crowd.on} active={pane === "crowd"} onOpen={openCrowd} focusRef={crowd.focusRef} />
@@ -397,6 +399,8 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
 
       <HowModal open={howOpen} onClose={closeHow} />
       <Toast />
+      <Tour tv={tv} />
+      <ShareNudge slug={slug} title={debate.title} candidates={candidates} tv={tv} />
     </div>
   );
 }

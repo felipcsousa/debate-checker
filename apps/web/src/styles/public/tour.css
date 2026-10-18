@@ -1,0 +1,147 @@
+/* Página pública (tour.css): mini onboarding (coach marks) do debate. Ordem de import em app/(public)/layout.tsx (antes de responsive/tv). */
+
+/* anel de destaque; o resto da tela escurece de leve. Nada captura cliques */
+.pv-tour-ring {
+  position: fixed;
+  z-index: 200;
+  border-radius: 10px;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 2px var(--pv-surface),
+    0 0 0 4px var(--pv-strong),
+    0 0 0 100vmax rgba(0, 0, 0, 0.22);
+}
+
+/* balão: só ele recebe cliques */
+.pv-tour {
+  position: fixed;
+  z-index: 201;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 24px));
+  padding: 14px 14px 12px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: var(--pv-r);
+  background: var(--pv-surface);
+  color: var(--pv-ink);
+  box-shadow: var(--pv-shadow-lg);
+  visibility: hidden;
+}
+.pv-tour[data-ready="on"] {
+  visibility: visible;
+}
+/* setinha apontando para o alvo */
+.pv-tour::before {
+  content: "";
+  position: absolute;
+  left: var(--tour-ax, 50%);
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  background: var(--pv-surface);
+  border: 1px solid var(--pv-rule-2);
+  transform: rotate(45deg);
+}
+.pv-tour[data-side="below"]::before {
+  top: -7px;
+  border-right: 0;
+  border-bottom: 0;
+}
+.pv-tour[data-side="above"]::before {
+  bottom: -7px;
+  border-left: 0;
+  border-top: 0;
+}
+
+/* barra de progresso do passo (some o avanço automático ao pausar) */
+.pv-tour-bar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 0;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 0 0 2px 2px;
+  background: var(--pv-rule);
+}
+.pv-tour-bar-fill {
+  height: 100%;
+  background: var(--pv-strong);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.pv-tour-title {
+  margin: 0 0 4px;
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.pv-tour-text {
+  margin: 0;
+  color: var(--pv-ink-2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.pv-tour-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.pv-tour-count {
+  margin-right: auto;
+  color: var(--pv-ink-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pv-tour-skip,
+.pv-tour-next {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pv-tour-skip {
+  border: 0;
+  background: transparent;
+  color: var(--pv-ink-3);
+}
+.pv-tour-skip:hover {
+  color: var(--pv-ink);
+}
+.pv-tour-next {
+  border: 1px solid var(--pv-strong);
+  background: var(--pv-strong);
+  color: var(--pv-bg);
+}
+.pv-tour-skip:focus-visible,
+.pv-tour-next:focus-visible {
+  outline: 2px solid var(--pv-ink);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pv-tour[data-ready="on"] {
+    animation: pv-tour-in 0.22s var(--pv-ease);
+    transition:
+      left 0.25s var(--pv-ease),
+      top 0.25s var(--pv-ease);
+  }
+  .pv-tour-ring {
+    transition:
+      left 0.25s var(--pv-ease),
+      top 0.25s var(--pv-ease),
+      width 0.25s var(--pv-ease),
+      height 0.25s var(--pv-ease);
+  }
+}
+@keyframes pv-tour-in {
+  from {
+    opacity: 0;
+  }
+}

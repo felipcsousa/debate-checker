@@ -72,13 +72,13 @@ export function CrowdTab({ on, active, onOpen, focusRef }: { on: boolean; active
   }, [on, focusRef]);
   if (!on) {
     return (
-      <button ref={ref} type="button" className="pv-tab pv-tab-crowdon" onClick={onOpen} aria-label="Mostrar torcida e chat" title="Mostrar torcida e chat">
+      <button ref={ref} type="button" data-tour="crowd" className="pv-tab pv-tab-crowdon" onClick={onOpen} aria-label="Mostrar torcida e chat" title="Mostrar torcida e chat">
         <IconChat size={17} />
       </button>
     );
   }
   return (
-    <button ref={ref} type="button" aria-pressed={active} aria-controls="crowd" className="pv-tab pv-tab-crowd" onClick={onOpen}>
+    <button ref={ref} type="button" data-tour="crowd" aria-pressed={active} aria-controls="crowd" className="pv-tab pv-tab-crowd" onClick={onOpen}>
       <IconChat size={15} />
       <span>Torcida</span>
     </button>
