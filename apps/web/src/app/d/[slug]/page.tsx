@@ -3,7 +3,12 @@ import { notFound } from "next/navigation";
 import { DebateView } from "@/components/DebateView";
 import { getDebateCached } from "@/lib/feed";
 
-export const dynamic = "force-dynamic";
+// ISR: o HTML vira cacheável (s-maxage) na CDN e no próprio Next; o feed ao vivo vem do cliente.
+export const revalidate = 30;
+// Lista vazia: nenhum debate pré-gerado no build; cada um é gerado no 1º acesso e revalidado.
+export async function generateStaticParams(): Promise<{ slug: string }[]> {
+  return [];
+}
 
 type Props = { params: Promise<{ slug: string }> };
 

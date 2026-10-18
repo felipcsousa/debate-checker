@@ -129,13 +129,14 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
     async function get<T>(mine: AbortController, path: string, mode: "public" | "reload" | "editor"): Promise<T> {
       const { signal, timedOut, done } = withTimeout(mine, POLL_TIMEOUT_MS);
       try {
-        // Rotas públicas usam o cache HTTP padrão do navegador (max-age + revalidação por
-        // ETag/304); "reload" ignora o cache do navegador (refazer snapshot por ficar para trás);
+        // Rotas públicas sempre revalidam com a CDN ("no-cache" → ETag/304): a Cloudflare da Guará
+        // reescreve o max-age para 4 h, e o cache padrão do navegador congelaria o feed.
+        // "reload" ignora o cache do navegador (refazer snapshot por ficar para trás);
         // o editor precisa sempre do dado fresco.
         const init: RequestInit =
           mode === "editor"
             ? { cache: "no-store", signal, headers: editorToken ? { "x-editor-token": editorToken } : undefined }
-            : { cache: mode === "reload" ? "reload" : "default", signal };
+            : { cache: mode === "reload" ? "reload" : "no-cache", signal };
         const res = await fetch(path.startsWith("/f/") ? path : `${base}${path}`, init);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as T;

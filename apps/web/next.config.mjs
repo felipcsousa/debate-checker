@@ -15,7 +15,25 @@ const nextConfig = {
   transpilePackages: ["@debate/shared"],
   serverExternalPackages: ["pg"],
   poweredByHeader: false,
+  // Limita o stale-while-revalidate das páginas ISR (padrão: 1 ano): HTML velho apontaria para JS de um build antigo.
+  expireTime: 300,
   reactStrictMode: true,
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+        ],
+      },
+      // Editor e API do editor: nunca indexar.
+      { source: "/editor/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+      { source: "/editor", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+    ];
+  },
 };
 
 export default nextConfig;
