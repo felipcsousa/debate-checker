@@ -81,12 +81,13 @@ export function cachedJson(
   req: Request,
   packed: { body: string; etag: string } | null,
   policy: CachePolicy,
+  contentType = "application/json",
 ): Response {
   if (!packed) {
     return new Response(JSON.stringify({ error: "Debate não encontrado." }), {
       status: 404,
       headers: {
-        "Content-Type": "application/json",
+        "Content-Type": contentType,
         ...cacheHeaders({ maxAge: 0, sMaxAge: 5, staleWhileRevalidate: 0 }),
       },
     });
@@ -95,8 +96,16 @@ export function cachedJson(
   if (etagMatches(req.headers.get("if-none-match"), packed.etag)) {
     return new Response(null, { status: 304, headers });
   }
-  return new Response(packed.body, { status: 200, headers: { ...headers, "Content-Type": "application/json" } });
+  return new Response(packed.body, { status: 200, headers: { ...headers, "Content-Type": contentType } });
 }
+
+/**
+ * A Cloudflare da Guará não cacheia respostas de API (cf-cache-status: DYNAMIC), mas cacheia
+ * extensões estáticas como .txt respeitando o Cache-Control da origem. Por isso o feed público
+ * também sai em /live.txt e /snapshot.txt, com corpo JSON e Content-Type text/plain (evita o
+ * "Cache Deception Armor", que recusa extensão e tipo divergentes).
+ */
+export const TXT_CONTENT_TYPE = "text/plain; charset=utf-8";
 
 /** /live: URL fixa para todos; sobrevive ~2 s na CDN e serve velho por mais 4 s enquanto revalida. */
 export const LIVE_CACHE: CachePolicy = { maxAge: 1, sMaxAge: 2, staleWhileRevalidate: 4 };
