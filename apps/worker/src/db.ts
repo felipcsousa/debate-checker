@@ -233,9 +233,20 @@ export async function insertAiSpeaker(debateId: number, label: string, person: s
   return (r.rowCount ?? 0) > 0;
 }
 
-export async function recentClaims(debateId: number, limit = 80): Promise<{ id: number; claim: string }[]> {
-  const r = await q<{ id: number; claim: string }>(
-    `SELECT id, claim FROM claims WHERE debate_id = $1 AND duplicate_of IS NULL AND status <> 'hidden' ORDER BY id DESC LIMIT $2`,
+/** Afirmações recentes do debate com os campos do segmento necessários para resolver o falante (ordem crescente de id). */
+export interface RecentClaim {
+  id: number;
+  claim: string;
+  speaker_label: string | null;
+  speaker_override: string | null;
+  speaker_ai: string | null;
+}
+
+export async function recentClaims(debateId: number, limit = 80): Promise<RecentClaim[]> {
+  const r = await q<RecentClaim>(
+    `SELECT c.id, c.claim, s.speaker_label, s.speaker_override, s.speaker_ai
+       FROM claims c JOIN segments s ON s.id = c.segment_id
+      WHERE c.debate_id = $1 AND c.duplicate_of IS NULL AND c.status <> 'hidden' ORDER BY c.id DESC LIMIT $2`,
     [debateId, limit],
   );
   return r.rows.reverse();

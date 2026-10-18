@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildSpeakerMaps, resolveSpeaker, resolveSpeakerSource, type Candidate } from "@debate/shared";
-import { CircuitBreaker, decideSpeaker, formatLabelHistory, isSkippedSpeaker, mapGuess, parseJevAnswer, personName, shouldReanalyzeSkipped, speakerSchema } from "./analysis.ts";
+import { CircuitBreaker, maxClaimsFor, sameSpeakerClaims, decideSpeaker, formatLabelHistory, isSkippedSpeaker, mapGuess, parseJevAnswer, personName, shouldReanalyzeSkipped, speakerSchema } from "./analysis.ts";
 import { speakerDecision, speakerPrompt } from "./prompts.ts";
 import { capState, decisionResponseSchema } from "./decision.ts";
 
@@ -213,4 +213,22 @@ test("intervalo: pulado da análise como mediador/outro; nunca reanalisado; nome
   assert.equal(resolveSpeaker({ speaker_label: "C", speaker_override: null, speaker_ai: "intervalo" }, buildSpeakerMaps([{ label: "C", person: "lula", source: "ai" }])), "intervalo");
   assert.equal(personName("intervalo", "C", cands), "Intervalo comercial");
   assert.equal(formatLabelHistory([{ person: "intervalo", n: 2 }], cands), "Intervalo (2 falas)");
+});
+
+test("maxClaimsFor: 4 até 60 s, 6 até 120 s, 8 acima", () => {
+  assert.equal(maxClaimsFor(0), 4);
+  assert.equal(maxClaimsFor(60_000), 4);
+  assert.equal(maxClaimsFor(60_001), 6);
+  assert.equal(maxClaimsFor(120_000), 6);
+  assert.equal(maxClaimsFor(120_001), 8);
+});
+
+test("sameSpeakerClaims: só afirmações do mesmo falante, últimas N", () => {
+  const maps = { map: new Map([["A", "lula"], ["B", "bolsonaro"]]), editorLabels: new Set<string>() };
+  const mk = (id: number, label: string, override: string | null = null) => ({ id, claim: `c${id}`, speaker_label: label, speaker_override: override, speaker_ai: null });
+  const claims = [mk(1, "A"), mk(2, "B"), mk(3, "A"), mk(4, "B", "lula"), mk(5, "A")];
+  assert.deepEqual(sameSpeakerClaims(claims, "lula", maps, 80).map((c) => c.id), [1, 3, 4, 5]);
+  assert.deepEqual(sameSpeakerClaims(claims, "lula", maps, 2).map((c) => c.id), [4, 5]);
+  assert.deepEqual(sameSpeakerClaims(claims, "bolsonaro", maps, 80).map((c) => c.id), [2]);
+  assert.deepEqual(sameSpeakerClaims(claims, null, maps, 80), []);
 });
