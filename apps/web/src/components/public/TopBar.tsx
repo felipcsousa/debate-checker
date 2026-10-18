@@ -2,23 +2,24 @@
 
 import { memo } from "react";
 import type { Candidate, DebateStatus } from "@debate/shared";
-import { shareDebate } from "@/lib/share";
+import { debatePayload } from "@/lib/share";
 import { STATUS_LABEL, fmtTime } from "@/lib/format";
 import { ThemeToggle } from "../ThemeToggle";
+import { ShareMenu } from "./ShareMenu";
 import { IconShare } from "./ui";
 import { MIN_VIEWERS_SHOWN, Viewers } from "./Viewers";
 
 function ShareButton({ title, candidates }: { title: string; candidates: Candidate[] }) {
   return (
-    <button
-      type="button"
+    <ShareMenu
+      getPayload={() => debatePayload(title, candidates)}
       className="pv-iconbtn pv-share"
-      aria-label="Compartilhar esta página"
+      ariaLabel="Compartilhar esta página"
       title="Compartilhar"
-      onClick={() => void shareDebate(title, candidates)}
     >
       <IconShare size={17} />
-    </button>
+      <span className="pv-share-label">Compartilhar</span>
+    </ShareMenu>
   );
 }
 

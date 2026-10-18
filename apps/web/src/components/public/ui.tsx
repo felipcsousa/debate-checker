@@ -96,6 +96,40 @@ export const IconShare = (p: IconProps) => (
     <path d="M12 3.5v11M7.5 8 12 3.5 16.5 8M5 12.5v6a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-6" />
   </Svg>
 );
+export const IconWhatsApp = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3.5 20.5 5 16A8.5 8.5 0 1 1 8.2 19z" />
+    <path d="M9.2 8.6c0 3 2.9 5.9 6 6.2l1.2-1.3-1.8-1-.9.7c-.9-.4-1.8-1.2-2.2-2.2l.7-.9-1-1.8z" />
+  </Svg>
+);
+export const IconImage = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
+    <circle cx="9" cy="9.5" r="1.6" />
+    <path d="m4 18 5-5 3.5 3.5L15.5 14 20 18.5" />
+  </Svg>
+);
+export const IconLink = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1" />
+  </Svg>
+);
+export const IconXMark = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4.5 4.5 19.5 19.5M19.5 4.5 4.5 19.5" />
+  </Svg>
+);
+export const IconTelegram = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M21 4 3 11l5.5 2L10 19l3-3.5 4.5 3.5z" />
+    <path d="m8.5 13 8-6" />
+  </Svg>
+);
+export const IconFacebook = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M15.5 3.5h-2.2A3.8 3.8 0 0 0 9.5 7.3V10H7v3.5h2.5V21h3.5v-7.5h2.6l.6-3.5H13V7.6c0-.6.4-1.1 1.1-1.1h1.4z" />
+  </Svg>
+);
 export const IconEye = (p: IconProps) => (
   <Svg {...p}>
     <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />

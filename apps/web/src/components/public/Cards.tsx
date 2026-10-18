@@ -3,7 +3,8 @@
 import { memo } from "react";
 import { videoSeconds, type Candidate, type Claim, type Quality } from "@debate/shared";
 import { fmtTime } from "@/lib/format";
-import { shareClaim } from "@/lib/share";
+import { claimPayload } from "@/lib/share";
+import { ImageShareButton, ShareMenu, WhatsAppButton } from "./ShareMenu";
 import { CandTag, IconChevron, IconExternal, IconRepeat, IconShare, IconWarn, TimeChip, VerdictSeal, candVars } from "./ui";
 
 export function hostOf(url: string): string {
@@ -52,13 +53,21 @@ function Sources({ claim }: { claim: Claim }) {
   );
 }
 
-/** Compartilha uma checagem concluída (link /d/<slug>/c/<id>, com prévia própria). */
+/**
+ * Compartilha uma checagem concluída (link /d/<slug>/c/<id>, com prévia própria): menu "Compartilhar"
+ * (planilha nativa no celular), atalho do WhatsApp e, no toque, atalho da imagem para stories.
+ */
 export function ShareClaimButton({ claim, cand, className = "pv-claim-share" }: { claim: Claim; cand: Candidate; className?: string }) {
+  const getPayload = () => claimPayload(claim, cand);
   return (
-    <button type="button" className={className} onClick={() => void shareClaim(claim, cand)} aria-label="Compartilhar esta checagem">
-      <IconShare size={14} />
-      <span>Compartilhar</span>
-    </button>
+    <span className="pv-share-group">
+      <ShareMenu getPayload={getPayload} image className={className} ariaLabel="Compartilhar esta checagem">
+        <IconShare size={14} />
+        <span>Compartilhar</span>
+      </ShareMenu>
+      <WhatsAppButton getPayload={getPayload} />
+      <ImageShareButton getPayload={getPayload} />
+    </span>
   );
 }
 

@@ -5,8 +5,11 @@ import { videoSeconds, type Verdict } from "@debate/shared";
 import { fmtTime } from "@/lib/format";
 import type { ClaimItem } from "@/lib/live";
 import type { CandidateScore, Headline } from "@/lib/score";
+import { resultPayload } from "@/lib/share";
+import { ShareClaimButton } from "./Cards";
 import { Tally } from "./Scorebar";
-import { Avatar, CandTag, IconChevron, TimeChip, VerdictSeal, candVars, fmtPct } from "./ui";
+import { ShareMenu, WhatsAppButton } from "./ShareMenu";
+import { Avatar, CandTag, IconChevron, IconShare, TimeChip, VerdictSeal, candVars, fmtPct } from "./ui";
 
 /** Peso de destaque: o que mais interessa rever depois do debate. */
 const NOTABLE: Partial<Record<Verdict, number>> = { falso: 0, enganoso: 1, impreciso: 2 };
@@ -16,6 +19,14 @@ function finalHeadline(h: Headline): string {
   if (h.kind === "waiting") return "Sem avaliações suficientes para um placar final";
   if (h.kind === "tie") return "Empate técnico no placar final";
   return `${h.leader.candidate.name} termina à frente por ${h.diff} ${h.diff === 1 ? "ponto" : "pontos"}`;
+}
+
+/** Texto do placar final para compartilhar: manchete + uma linha por candidato. */
+function resultLines(scores: CandidateScore[]): string[] {
+  return scores.map((s) => {
+    const nota = s.overall == null ? "sem nota" : `nota final ${fmtPct(s.overall)}`;
+    return `${s.candidate.name}: ${nota} · ${s.checked} ${s.checked === 1 ? "checagem" : "checagens"}`;
+  });
 }
 
 /** Debate encerrado: placar final, números de cada candidato e as checagens que mais pesaram. */
@@ -38,6 +49,8 @@ export const Summary = memo(function Summary({
 }) {
   const totalSpeak = scores.reduce((a, s) => a + s.speakMs, 0);
   const checked = scores.reduce((a, s) => a + s.checked, 0);
+  const headlineText = finalHeadline(headline);
+  const getResult = () => resultPayload(headlineText, headlineText, resultLines(scores));
   const highlights = claimItems
     .filter((i) => i.claim.status === "done" && i.claim.verdict && i.claim.duplicate_of == null && NOTABLE[i.claim.verdict] != null)
     .sort((x, y) => NOTABLE[x.claim.verdict!]! - NOTABLE[y.claim.verdict!]! || x.claim.start_ms - y.claim.start_ms)
@@ -52,8 +65,15 @@ export const Summary = memo(function Summary({
         {checked > 0 && <span> · {checked} {checked === 1 ? "checagem" : "checagens"}</span>}
       </p>
       <h2 id="pv-sum-title" className="pv-sum-title">
-        {finalHeadline(headline)}
+        {headlineText}
       </h2>
+      <div className="pv-sum-share">
+        <ShareMenu getPayload={getResult} className="pv-claim-share pv-sum-sharebtn" ariaLabel="Compartilhar o resultado do debate">
+          <IconShare size={14} />
+          <span>Compartilhar resultado</span>
+        </ShareMenu>
+        <WhatsAppButton getPayload={getResult} className="pv-claim-share pv-sum-sharebtn pv-share-wa" />
+      </div>
 
       <div className="pv-sum-cands">
         {scores.map((s) => (
@@ -108,10 +128,13 @@ export const Summary = memo(function Summary({
                       <TimeChip label={fmtTime(videoSeconds(i.claim.start_ms, { offset_s: offset }))} onClick={() => onSeekMs(i.claim.start_ms)} quiet />
                     </p>
                     <p className="pv-sum-hl-quote">“{i.claim.quote}”</p>
-                    <button type="button" className="pv-link" onClick={() => onOpen(i.claim.id)}>
-                      Ver checagem
-                      <IconChevron size={12} />
-                    </button>
+                    <div className="pv-sum-hl-actions">
+                      <button type="button" className="pv-link" onClick={() => onOpen(i.claim.id)}>
+                        Ver checagem
+                        <IconChevron size={12} />
+                      </button>
+                      {c && <ShareClaimButton claim={i.claim} cand={c} />}
+                    </div>
                   </div>
                 </li>
               );
