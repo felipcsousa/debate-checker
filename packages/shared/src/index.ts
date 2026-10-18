@@ -16,6 +16,8 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
 /** Pessoas especiais além dos candidatos. */
 export const MEDIATOR = "mediador";
 export const OTHER = "outro";
+/** Intervalo comercial, anúncio, vinheta, chamada da emissora ou filler fora do debate. Nunca é analisado nem exibido. */
+export const BREAK = "intervalo";
 
 export interface Candidate {
   id: string;
@@ -33,6 +35,10 @@ export interface Debate {
   source_url: string | null;
   source_start_s: number;
   offset_s: number;
+  /** Horário previsto de início (ISO); null = sem contagem regressiva. */
+  starts_at: string | null;
+  /** Espectadores simultâneos da live no YouTube, lido pelo worker; null = desconhecido. */
+  live_viewers: number | null;
   candidates: Candidate[];
   status: DebateStatus;
   live_text: string;
@@ -121,7 +127,8 @@ export interface FeedResponse {
 
 /**
  * Resolve quem falou um segmento. Precedência:
- * override do editor no segmento > mapa de rótulo definido pelo editor > atribuição da IA ao segmento
+ * override do editor no segmento > intervalo detectado pela IA > mapa de rótulo definido pelo editor
+ * > atribuição da IA ao segmento
  * > mapa de rótulo da IA > null.
  * `editorLabels` = rótulos cujo mapa tem source 'editor' (sem ele, todo o mapa conta como da IA).
  */
@@ -131,6 +138,8 @@ export function resolveSpeaker(
   editorLabels?: ReadonlySet<string>,
 ): string | null {
   if (seg.speaker_override) return seg.speaker_override;
+  // Intervalo comercial detectado na fala vence o mapa de rótulos: anúncios reaproveitam rótulos de voz.
+  if (seg.speaker_ai === BREAK) return BREAK;
   const mapped = seg.speaker_label ? map.get(seg.speaker_label) ?? null : null;
   if (mapped && editorLabels?.has(seg.speaker_label!)) return mapped;
   if (seg.speaker_ai) return seg.speaker_ai;

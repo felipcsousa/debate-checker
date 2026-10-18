@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  BREAK,
   MEDIATOR,
   OTHER,
   VERDICT_LABEL,
@@ -20,6 +21,7 @@ import { VERDICT_ORDER, fmtTime, personColor, personName } from "@/lib/format";
 import { EditorGate, type EditorApi } from "./EditorAuth";
 import { YouTubePlayer, type PlayerHandle } from "./YouTubePlayer";
 import { PersonTag, StatusBadge, VerdictBadge } from "./Shared";
+import { ThemeToggle } from "./ThemeToggle";
 
 export function EditorDebate({ slug, initialDebate }: { slug: string; initialDebate: Debate }) {
   return <EditorGate>{(api, logout, token) => <Inner slug={slug} initialDebate={initialDebate} api={api} logout={logout} token={token} />}</EditorGate>;
@@ -145,12 +147,15 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
     let person: string | null = null;
     if (key === "m") person = MEDIATOR;
     else if (key === "o") person = OTHER;
+    else if (key === "i") person = BREAK;
     else {
       const idx = Number(key) - 1;
       if (/^[1-9]$/.test(key) && debate.candidates[idx]) person = debate.candidates[idx].id;
     }
     if (!person) return false;
     if (shift) {
+      // Intervalo só por fala: o rótulo do diarizador volta a ser usado por gente do debate depois do comercial.
+      if (person === BREAK) return say("Intervalo vale só por fala: selecione a fala e use I (sem Shift).", "err"), false;
       const label = debate.live_speaker;
       if (!label) return say("Nenhum falante detectado agora.", "err"), false;
       void mapSpeaker(label, person);
@@ -258,6 +263,7 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
             <Link href={`/d/${slug}`} className="btn small">
               Página pública
             </Link>
+            <ThemeToggle />
             <button className="btn small" onClick={logout}>
               Sair
             </button>
@@ -448,12 +454,15 @@ function PersonSelect({
   onChange,
   label,
   emptyLabel,
+  allowBreak = false,
 }: {
   value: string;
   candidates: Candidate[];
   onChange: (v: string | null) => void;
   label: string;
   emptyLabel: string;
+  /** "Intervalo" só por fala (não para o rótulo inteiro do diarizador). */
+  allowBreak?: boolean;
 }) {
   return (
     <select className="select" aria-label={label} value={value} onChange={(e) => onChange(e.target.value || null)}>
@@ -465,6 +474,7 @@ function PersonSelect({
       ))}
       <option value={MEDIATOR}>Mediador</option>
       <option value={OTHER}>Outro</option>
+      {(allowBreak || value === BREAK) && <option value={BREAK}>Intervalo (comercial/vinheta)</option>}
     </select>
   );
 }
@@ -498,11 +508,20 @@ function OffsetInput({ value, onApply }: { value: number; onApply: (v: number) =
   );
 }
 
+/** ISO → valor de <input type="datetime-local"> no fuso do navegador. */
+function toLocalInput(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function SettingsForm({ debate, onSave }: { debate: Debate; onSave: (b: Record<string, unknown>) => Promise<boolean> }) {
   const [title, setTitle] = useState(debate.title);
   const [yt, setYt] = useState(debate.youtube_id ?? "");
   const [src, setSrc] = useState(debate.source_url ?? "");
   const [start, setStart] = useState(String(debate.source_start_s));
+  const [startsAt, setStartsAt] = useState(toLocalInput(debate.starts_at));
   const [busy, setBusy] = useState(false);
   return (
     <section className="box">
@@ -512,7 +531,9 @@ function SettingsForm({ debate, onSave }: { debate: Debate; onSave: (b: Record<s
         onSubmit={async (e) => {
           e.preventDefault();
           setBusy(true);
-          await onSave({ title, youtube_id: yt, source_url: src, source_start_s: Number(start) || 0 });
+          await onSave({ title, youtube_id: yt, source_url: src, source_start_s: Number(start) || 0,
+            starts_at: startsAt ? new Date(startsAt).toISOString() : null,
+          });
           setBusy(false);
         }}
       >
@@ -531,6 +552,10 @@ function SettingsForm({ debate, onSave }: { debate: Debate; onSave: (b: Record<s
         <label className="field narrow-field">
           <span>Início da captura (s)</span>
           <input type="number" min={0} step={1} value={start} onChange={(e) => setStart(e.target.value)} />
+        </label>
+        <label className="field narrow-field">
+          <span>Início previsto (contagem regressiva)</span>
+          <input type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
         </label>
         <button className="btn" disabled={busy}>
           {busy ? "Salvando…" : "Salvar configurações"}
@@ -587,7 +612,7 @@ function SegmentList({
     <>
       <p className="sel-hint">
         Fala selecionada{following ? " (acompanha a mais recente)" : ""}: <kbd>↑</kbd>/<kbd>↓</kbd> muda · <kbd>1</kbd>–<kbd>{Math.max(1, debate.candidates.length)}</kbd>{" "}
-        candidatos · <kbd>M</kbd> mediador · <kbd>O</kbd> outro · <kbd>0</kbd>/<kbd>⌫</kbd> volta ao automático · <kbd>Esc</kbd> segue a mais recente ·{" "}
+        candidatos · <kbd>M</kbd> mediador · <kbd>O</kbd> outro · <kbd>I</kbd> intervalo (some do site) · <kbd>0</kbd>/<kbd>⌫</kbd> volta ao automático · <kbd>Esc</kbd> segue a mais recente ·{" "}
         <kbd>⇧</kbd>+tecla mapeia o rótulo inteiro que está falando.
       </p>
       <ol className={`cards ${calibrating ? "calibrating" : ""}`}>
@@ -627,6 +652,7 @@ function SegmentList({
                   value={seg.speaker_override ?? ""}
                   candidates={debate.candidates}
                   emptyLabel="Automático (IA/rótulo)"
+                  allowBreak
                   onChange={(p) => onOverride(seg, p)}
                 />
               </div>

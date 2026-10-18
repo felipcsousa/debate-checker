@@ -1,0 +1,204 @@
+"use client";
+
+import { memo } from "react";
+import { videoSeconds, type Candidate, type Claim, type Quality } from "@debate/shared";
+import { fmtTime } from "@/lib/format";
+import { shareClaim } from "@/lib/share";
+import { Avatar, IconChevron, IconExternal, IconRepeat, IconShare, IconWarn, TimeChip, VerdictSeal, candVars } from "./ui";
+
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+/** Só abre links http(s): fontes vêm de um modelo e não devem virar javascript:. */
+export function safeUrl(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isWorking(c: Claim): boolean {
+  return c.status === "pending" || c.status === "checking";
+}
+
+function Sources({ claim }: { claim: Claim }) {
+  const sources = claim.sources.filter((s) => safeUrl(s.url));
+  if (sources.length === 0) return null;
+  return (
+    <details className="pv-sources">
+      <summary>
+        <IconChevron size={13} className="pv-chev" />
+        Fontes ({sources.length})
+      </summary>
+      <ul>
+        {sources.map((s, i) => (
+          <li key={`${s.url}-${i}`}>
+            <a href={safeUrl(s.url)!} target="_blank" rel="noopener noreferrer">
+              <span>{s.title || hostOf(s.url)}</span>
+              <IconExternal size={12} />
+            </a>
+            <small>{hostOf(s.url)}</small>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** Compartilha uma checagem concluída (link /d/<slug>/c/<id>, com prévia própria). */
+export function ShareClaimButton({ claim, cand, className = "pv-claim-share" }: { claim: Claim; cand: Candidate; className?: string }) {
+  return (
+    <button type="button" className={className} onClick={() => void shareClaim(claim, cand)} aria-label="Compartilhar esta checagem">
+      <IconShare size={14} />
+      <span>Compartilhar</span>
+    </button>
+  );
+}
+
+/**
+ * Cartão de checagem. `who` mostra o candidato no topo (lista de checagens, fora do turno).
+ * `freshVerdict`: o veredito acabou de chegar (o selo entra com destaque).
+ */
+export const ClaimCard = memo(function ClaimCard({
+  claim: c,
+  cand,
+  offset,
+  originAvailable,
+  freshVerdict,
+  showWho,
+  onSeekMs,
+  onJump,
+}: {
+  claim: Claim;
+  cand: Candidate;
+  offset: number;
+  originAvailable: boolean;
+  freshVerdict: boolean;
+  showWho: boolean;
+  onSeekMs: (ms: number) => void;
+  onJump: (claimId: number) => void;
+}) {
+  const time = fmtTime(videoSeconds(c.start_ms, { offset_s: offset }));
+  const working = isWorking(c);
+  const dup = c.duplicate_of != null && c.status === "done" && !!c.verdict;
+  const verdictCls = c.status === "done" && c.verdict ? `pv-v-${c.verdict}` : working ? "is-working" : "is-error";
+
+  return (
+    <article
+      id={`pv-claim-${c.id}`}
+      className={`pv-claim pv-cv ${verdictCls} ${dup ? "is-dup" : ""}`}
+      style={candVars(cand)}
+      aria-label={`Checagem: ${c.quote}`}
+    >
+      <header className="pv-claim-top">
+        {showWho ? (
+          <span className="pv-claim-who">
+            <Avatar candidate={cand} size={22} />
+            <b>{cand.name}</b>
+          </span>
+        ) : (
+          <span className="pv-kind">{dup ? <><IconRepeat size={12} /> Repetição</> : "Checagem"}</span>
+        )}
+        <TimeChip label={time} onClick={() => onSeekMs(c.start_ms)} quiet={!showWho} />
+        <span className="pv-grow" />
+        {c.status === "done" && c.verdict && (
+          <span className={freshVerdict ? "pv-seal-pop" : undefined}>
+            <VerdictSeal verdict={c.verdict} size={dup ? "sm" : "md"} />
+          </span>
+        )}
+        {working && (
+          <span className="pv-seal pv-checking" role="status">
+            <span className="pv-pulse" aria-hidden="true" />
+            Verificando
+          </span>
+        )}
+      </header>
+
+      <blockquote className={`pv-quote ${dup ? "is-small" : ""}`}>“{c.quote}”</blockquote>
+
+      {working && (
+        <p className="pv-working-note">
+          <span className="pv-skel" aria-hidden="true">
+            <span />
+            <span />
+          </span>
+          <span className="sr-only">A IA está buscando fontes para esta afirmação.</span>
+        </p>
+      )}
+      {c.status === "error" && <p className="pv-muted">Não foi possível verificar esta afirmação automaticamente.</p>}
+
+      {dup ? (
+        <p className="pv-dup-note">
+          Afirmação já checada antes.{" "}
+          {originAvailable && c.duplicate_of != null && (
+            <button type="button" className="pv-link" onClick={() => onJump(c.duplicate_of!)}>
+              Ver a checagem original
+              <IconChevron size={12} />
+            </button>
+          )}
+        </p>
+      ) : (
+        c.status === "done" &&
+        c.verdict && (
+          <>
+            {c.explanation && <p className="pv-expl">{c.explanation}</p>}
+            <footer className="pv-claim-foot">
+              {c.sources.length > 0 ? <Sources claim={c} /> : <span className="pv-grow" />}
+              {c.edited_by_editor && <span className="pv-edited">Revisado pela redação</span>}
+              <ShareClaimButton claim={c} cand={cand} />
+            </footer>
+          </>
+        )
+      )}
+    </article>
+  );
+});
+
+/** Avaliação da IA de uma fala: uma linha de dados + justificativa expansível. */
+export const Assessment = memo(function Assessment({ q }: { q: Quality }) {
+  const pills: { label: string; value: string; flag: boolean }[] = [
+    { label: "Respondeu", value: q.answered_question ? "sim" : "não", flag: !q.answered_question },
+    { label: "Evasão", value: `${q.evasion}/10`, flag: q.evasion >= 6 },
+  ];
+  if (typeof q.substance === "number") pills.push({ label: "Substância", value: `${q.substance}/10`, flag: q.substance <= 3 });
+  pills.push({ label: "Clareza", value: `${q.clarity}/10`, flag: q.clarity <= 3 });
+  return (
+    <details className="pv-assess">
+      <summary>
+        <span className="pv-assess-tag">Avaliação</span>
+        <span className="pv-assess-pills">
+          {pills.map((p) => (
+            <span key={p.label} className={`pv-pill ${p.flag ? "is-flag" : ""}`}>
+              {p.label} <b>{p.value}</b>
+            </span>
+          ))}
+          {q.personal_attack && (
+            <span className="pv-pill is-attack">
+              <IconWarn size={12} />
+              Ataque pessoal
+            </span>
+          )}
+        </span>
+        <span className="pv-assess-more">
+          por quê
+          <IconChevron size={12} className="pv-chev" />
+        </span>
+      </summary>
+      <div className="pv-assess-body">
+        {q.question && (
+          <p className="pv-question">
+            <span>Pergunta</span> {q.question}
+          </p>
+        )}
+        <p>{q.summary}</p>
+      </div>
+    </details>
+  );
+});

@@ -7,6 +7,7 @@ import { nextSessionNo } from "./speakerLabels.ts";
 import * as db from "./db.ts";
 import { errMsg, log, sleep } from "./log.ts";
 import { Segmenter, type SegmentDraft } from "./segmenter.ts";
+import { ViewerPoller } from "./viewers.ts";
 import { Transcriber, transcriberConfigFromEnv, type PartialEvent } from "./transcriber.ts";
 
 export type RunOutcome = "ended" | "stopped" | "error";
@@ -29,6 +30,7 @@ export class DebateRun {
   private endFrom: "stopping" | "live" = "stopping";
 
   private capture: AudioCapture | undefined;
+  private viewers: ViewerPoller | undefined;
   private pacer: Pacer | undefined;
   private transcriber: Transcriber | undefined;
   private segmenter = new Segmenter();
@@ -62,6 +64,7 @@ export class DebateRun {
   private teardown(): void {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
+    this.viewers?.stop();
     this.capture?.stop();
     this.transcriber?.close();
     this.pacer?.stop();
@@ -100,6 +103,10 @@ export class DebateRun {
       const info = await this.capture.resolve();
       if (this.abortIfFinishing()) return;
       this.tag(`fonte resolvida: ${info.isLive ? "AO VIVO" : "vídeo gravado/arquivo"}${info.title ? ` — "${info.title}"` : ""}`);
+      if (info.isLive && info.isUrl && /youtube\.com|youtu\.be/i.test(d.source_url)) {
+        this.viewers = new ViewerPoller(d.id, d.source_url, info.ytdlpExtra ?? []);
+        this.viewers.start();
+      }
       if (!info.isLive && baseResumeMs === 0 && d.offset_s === 0 && d.source_start_s > 0) {
         await db.setOffset(d.id, d.source_start_s);
         this.tag(`offset_s definido para ${d.source_start_s} (source_start_s)`);
@@ -215,6 +222,7 @@ export class DebateRun {
     this.tag(`encerrando (${kind})…`);
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
+    this.viewers?.stop();
     try {
       this.capture?.stop();
       if (kind !== "error") await this.transcriber?.terminate(8000);

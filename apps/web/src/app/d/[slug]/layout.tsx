@@ -1,4 +1,3 @@
-import type { Viewport } from "next";
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
 import "../../public.css";
@@ -20,17 +19,6 @@ const sans = localFont({
   display: "swap",
   fallback: ["Helvetica Neue", "Arial", "system-ui", "sans-serif"],
 });
-
-// Claro por padrão (papel de jornal); escuro quando o sistema pede.
-export const viewport: Viewport = {
-  width: "device-width",
-  initialScale: 1,
-  colorScheme: "light dark",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#131312" },
-  ],
-};
 
 export default function DebateLayout({ children }: { children: ReactNode }) {
   return <div className={`${serif.variable} ${sans.variable} pv-fonts`}>{children}</div>;

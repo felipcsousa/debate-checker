@@ -2,7 +2,8 @@
 
 import { memo, useState, type CSSProperties, type ReactNode } from "react";
 import { VERDICT_LABEL, type Candidate, type Verdict } from "@debate/shared";
-import { initials, readableOn } from "@/lib/color";
+import { initials, onColor, readableOn } from "@/lib/color";
+import { validPhotoUrl } from "@/lib/photo";
 
 /* ---------------------------- ícones (traço único) ---------------------------- */
 
@@ -90,6 +91,32 @@ export const IconRepeat = (p: IconProps) => (
   </Svg>
 );
 export const IconClose = IconX;
+export const IconShare = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 3.5v11M7.5 8 12 3.5 16.5 8M5 12.5v6a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-6" />
+  </Svg>
+);
+export const IconEye = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+    <circle cx="12" cy="12" r="2.8" />
+  </Svg>
+);
+export const IconPin = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 4h6M10 4v5.5L7 13h10l-3-3.5V4M12 13v7" />
+  </Svg>
+);
+export const IconLive = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5 12h9M10 7l5 5-5 5M19 6v12" />
+  </Svg>
+);
+export const IconPause = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 6v12M15 6v12" />
+  </Svg>
+);
 
 export const VERDICT_ICON: Record<Verdict, (p: IconProps) => ReactNode> = {
   verdadeiro: IconCheck,
@@ -101,16 +128,25 @@ export const VERDICT_ICON: Record<Verdict, (p: IconProps) => ReactNode> = {
 
 /* ------------------------------- componentes -------------------------------- */
 
-/** Fundos de referência dos dois temas (espelham --pv-bg no CSS). */
-export const BG_LIGHT = "#ffffff";
-export const BG_DARK = "#131312";
+/**
+ * Fundos de referência dos dois temas, os de menor contraste com o texto colorido:
+ * o papel (--pv-bg) no claro e a superfície dos cartões (--pv-surface) no escuro.
+ */
+export const BG_LIGHT = "#f4f3ee";
+export const BG_DARK = "#1b1b19";
 
 /**
  * Variáveis de cor de um candidato: a cor original (filetes, marcadores) e versões
  * legíveis como texto em cada tema. O CSS escolhe --cand-ink pelo tema (classe pv-cv).
  */
 export function candVars(c: Candidate): CSSProperties {
-  return { "--cand": c.color, "--cand-l": readableOn(c.color, BG_LIGHT), "--cand-d": readableOn(c.color, BG_DARK) } as CSSProperties;
+  // 5:1 (não 4.5) deixa folga para as superfícies levemente tingidas com a cor do candidato.
+  return {
+    "--cand": c.color,
+    "--cand-on": onColor(c.color, true),
+    "--cand-l": readableOn(c.color, BG_LIGHT, 5),
+    "--cand-d": readableOn(c.color, BG_DARK, 5),
+  } as CSSProperties;
 }
 
 /** Rótulo curto do selo (o texto longo fica na legenda/metodologia). */
@@ -135,7 +171,7 @@ export function VerdictSeal({ verdict, size = "md" }: { verdict: Verdict; size?:
 export const Avatar = memo(function Avatar({ candidate, size = 40 }: { candidate: Candidate; size?: number }) {
   // Se a foto falhar ao carregar, volta para as iniciais (sem quebrar o layout).
   const [broken, setBroken] = useState<string | null>(null);
-  const photo = candidate.photo_url && /^https:\/\//i.test(candidate.photo_url) ? candidate.photo_url : null;
+  const photo = candidate.photo_url && validPhotoUrl(candidate.photo_url) ? candidate.photo_url : null;
   const showPhoto = photo && broken !== photo;
   const style: CSSProperties = {
     ...candVars(candidate),
@@ -144,7 +180,7 @@ export const Avatar = memo(function Avatar({ candidate, size = 40 }: { candidate
     fontSize: Math.round(size * 0.36),
   };
   return (
-    <span className="pv-avatar pv-cv" style={style} aria-hidden="true">
+    <span className={`pv-avatar pv-cv ${showPhoto ? "has-photo" : ""}`} style={style} aria-hidden="true">
       {showPhoto ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={photo} alt="" width={size} height={size} loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(photo)} />
@@ -155,13 +191,20 @@ export const Avatar = memo(function Avatar({ candidate, size = 40 }: { candidate
   );
 });
 
-export function TimeChip({ label, onClick }: { label: string; onClick: () => void }) {
+export function TimeChip({ label, onClick, quiet = false }: { label: string; onClick: () => void; quiet?: boolean }) {
   return (
-    <button type="button" className="pv-time" onClick={onClick} aria-label={`Assistir a partir de ${label}`}>
-      <IconPlay size={9} />
+    <button type="button" className={`pv-time ${quiet ? "is-quiet" : ""}`} onClick={onClick} aria-label={`Assistir a partir de ${label}`} title="Assistir este trecho">
+      <IconPlay size={quiet ? 8 : 9} />
       <span>{label}</span>
     </button>
   );
+}
+
+/** Nome curto para rótulos apertados (filtros, abas): "Flávio Bolsonaro" → "Flávio". */
+export function shortName(name: string): string {
+  const t = name.trim();
+  if (t.length <= 10) return t;
+  return t.split(/\s+/)[0] ?? t;
 }
 
 export function fmtPct(n: number | null): string {

@@ -33,7 +33,7 @@ function run(cmd: string, args: string[], timeoutMs = 60_000): Promise<{ stdout:
   });
 }
 
-function ytDlpBaseArgs(): string[] {
+export function ytDlpBaseArgs(): string[] {
   const args = ["--no-playlist", "--no-warnings"];
   if (process.env.YTDLP_COOKIES_FILE) args.push("--cookies", process.env.YTDLP_COOKIES_FILE);
   // Mac do usuário: usa a sessão do navegador (ex.: "chrome", "safari", "firefox", "chrome:Profile 1")

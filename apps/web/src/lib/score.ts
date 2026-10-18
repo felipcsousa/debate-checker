@@ -121,6 +121,7 @@ export function computeScoreboard(
     let speakMs = 0;
 
     for (const seg of segments) {
+      // Só o próprio candidato: "mediador", "outro", "intervalo" e falante incerto (null) nunca contam.
       if (resolveSpeaker(seg, speakerMap, editorLabels) !== candidate.id) continue;
       speakMs += Math.max(0, seg.end_ms - seg.start_ms);
       if (!isEvaluated(seg)) continue;

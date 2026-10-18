@@ -2,7 +2,7 @@
 
 import pLimit from "p-limit";
 import { z } from "zod";
-import { MEDIATOR, OTHER, resolveSpeaker, type Candidate, type Quality, type Source, type Verdict } from "@debate/shared";
+import { BREAK, MEDIATOR, OTHER, resolveSpeaker, type Candidate, type Quality, type Source, type Verdict } from "@debate/shared";
 import * as db from "./db.ts";
 import { chatJson, type UrlCitation } from "./llm.ts";
 import { errMsg, log, sleep } from "./log.ts";
@@ -66,6 +66,7 @@ export const factSchema = z.object({
 export function personName(person: string | null, label: string | null, candidates: Candidate[]): string {
   if (person === MEDIATOR) return "Mediador";
   if (person === OTHER) return "Outro participante";
+  if (person === BREAK) return "Intervalo comercial";
   if (person) {
     const c = candidates.find((x) => x.id === person);
     return c ? `Candidato ${c.name}` : person;
@@ -122,7 +123,7 @@ function squash(s: string): string {
 // ---------- atribuição de falante por segmento ----------
 
 export interface SpeakerDecision {
-  /** id do candidato | "mediador" | "outro"; null = incerto ou confiança baixa */
+  /** id do candidato | "mediador" | "outro" | "intervalo"; null = incerto ou confiança baixa */
   person: string | null;
   confidence: number;
   reason: string;
@@ -157,7 +158,7 @@ function matchCandidate(raw: string, candidates: Candidate[]): string | null {
   return NEGATION.test(raw.slice(0, hits[0]!.index)) ? null : hits[0]!.id;
 }
 
-/** Normaliza a resposta do modelo: id/nome de candidato, mediador ou outro; "incerto"/desconhecido/baixa confiança → null. */
+/** Normaliza a resposta do modelo: id/nome de candidato, mediador, outro ou intervalo; "incerto"/desconhecido/baixa confiança → null. */
 export function decideSpeaker(
   data: z.infer<typeof speakerSchema>,
   candidates: Candidate[],
@@ -165,7 +166,7 @@ export function decideSpeaker(
   minConfidence = SPEAKER_MIN_CONFIDENCE,
 ): SpeakerDecision {
   const raw = normName(data.person);
-  const person = raw === MEDIATOR || raw === OTHER ? raw : matchCandidate(raw, candidates);
+  const person = raw === MEDIATOR || raw === OTHER || raw === BREAK ? raw : matchCandidate(raw, candidates);
   const reason = data.reason.slice(0, 300);
   if (!person || data.confidence < minConfidence) return { person: null, confidence: data.confidence, reason, via };
   return { person, confidence: data.confidence, reason, via };
@@ -174,6 +175,7 @@ export function decideSpeaker(
 function shortName(person: string, candidates: Candidate[]): string {
   if (person === MEDIATOR) return "Mediador";
   if (person === OTHER) return "Outro";
+  if (person === BREAK) return "Intervalo";
   return candidates.find((c) => c.id === person)?.name ?? person;
 }
 
@@ -209,7 +211,7 @@ async function attributeWithJev(inp: AttributeInput, promptInput: Parameters<typ
 /** Resposta do Jev → decisão. Lança se faltar choice/confidence ou se a escolha estiver fora das opções (aciona o fallback de chat). */
 export function parseJevAnswer(a: DecisionAnswer | undefined, candidates: Candidate[]): SpeakerDecision {
   if (!a || a.choice === undefined || a.confidence === undefined) throw new Error("Decisions: resposta sem choice/confidence para 'speaker'");
-  if (a.choice !== MEDIATOR && a.choice !== OTHER && !candidates.some((c) => c.id === a.choice)) throw new Error(`Decisions: choice "${a.choice}" fora das opções`);
+  if (a.choice !== MEDIATOR && a.choice !== OTHER && a.choice !== BREAK && !candidates.some((c) => c.id === a.choice)) throw new Error(`Decisions: choice "${a.choice}" fora das opções`);
   return decideSpeaker({ person: a.choice, confidence: a.confidence, reason: `Jev p=${a.confidence.toFixed(2)}` }, candidates, "jev");
 }
 
@@ -233,9 +235,10 @@ export class CircuitBreaker {
 }
 const jevBreaker = new CircuitBreaker();
 
-/** Mapa por rótulo: ≥2 atribuições concordantes (≥ minConf) e nenhuma discordante ≥ minConf entre as últimas 5. */
+/** Mapa por rótulo (ignora "intervalo"): ≥2 atribuições concordantes (≥ minConf) e nenhuma discordante ≥ minConf entre as últimas 5. */
 export function mapGuess(history: { person: string | null; confidence: number }[], minConf = SPEAKER_MAP_MIN_CONFIDENCE): string | null {
-  const strong = history.slice(-5).filter((h) => h.person && h.confidence >= minConf);
+  // "intervalo" (anúncio/vinheta) vem de vozes alheias ao debate: nunca entra no mapa rótulo → pessoa, nem como discordante
+  const strong = history.filter((h) => h.person !== BREAK).slice(-5).filter((h) => h.person && h.confidence >= minConf);
   const people = new Set(strong.map((h) => h.person));
   return people.size === 1 && strong.length >= 2 ? strong[0]!.person : null;
 }
@@ -314,7 +317,7 @@ export const SPEAKER_MAP_MIN_CONFIDENCE = 0.75;
 export const SWEEP_EVERY_MS = 15_000;
 /** A análise espera no máximo isto pela atribuição de falante do próprio segmento (nunca trava a análise). */
 export const SPEAKER_WAIT_MS = 8_000;
-/** Segmento 'skipped' com este nº de palavras ou mais foi pulado por falante (mediador/outro), não por ser curto. */
+/** Segmento 'skipped' com este nº de palavras ou mais foi pulado por falante (mediador/outro/intervalo), não por ser curto. */
 export const MIN_ANALYZED_WORDS = 12;
 
 // Ids em voo neste processo (compartilhado entre execuções: um DebateRun novo não duplica o que o anterior ainda faz).
@@ -485,9 +488,12 @@ export class Analyzer {
     const debate = await db.getDebate(this.debateId);
     if (!debate) return;
     const maps = await db.getSpeakerMaps(this.debateId);
-    // rótulo mapeado pelo editor vence a IA: a chamada seria inútil
-    if (label && maps.editorLabels.has(label)) return;
-    const ctx = await this.contextLines(this.debateId, seg.start_ms, 8, debate.candidates, maps);
+    // rótulo mapeado pelo editor vence a IA, exceto para detectar intervalo (anúncios reaproveitam rótulos):
+    // nesse caso só o Jev (barato) roda e só um "intervalo" é gravado
+    const editorMapped = !!label && maps.editorLabels.has(label);
+    if (editorMapped) jevOnly = true;
+    // intervalos (anúncios/vinhetas) não entram como contexto do prompt; busca mais trechos para compensar os descartados
+    const ctx = (await this.contextLines(this.debateId, seg.start_ms, 16, debate.candidates, maps)).filter((c) => c.person !== BREAK).slice(-8);
     const labelCounts = label ? await db.labelAttributionCounts(this.debateId, label) : [];
     const d = await attributeSegment({
       candidates: debate.candidates,
@@ -498,11 +504,18 @@ export class Analyzer {
       debateTitle: debate.title,
       jevOnly,
     });
+    if (editorMapped) {
+      if (d.person === BREAK) {
+        await db.setSegmentSpeakerAi(segmentId, d.person, d.reason || null);
+        log("speaker", `seg ${segmentId} [${label}] → intervalo (rótulo do editor ignorado) ${d.reason}`);
+      }
+      return;
+    }
     await db.setSegmentSpeakerAi(segmentId, d.person, d.reason || null);
     let mapNote = "";
     // o mapa por rótulo continua como fallback; exige ≥2 atribuições seguras concordantes (sem discordante entre as 5 últimas)
     // e nunca sobrescreve linha existente (inclusive source='editor')
-    if (label) {
+    if (label && d.person !== BREAK) {
       const h = [...(this.labelHistory.get(label) ?? []), { person: d.person, confidence: d.confidence }].slice(-5);
       this.labelHistory.set(label, h);
       const guess = mapGuess(h);
@@ -526,13 +539,14 @@ export class Analyzer {
     if (!debate) return;
     const maps = await db.getSpeakerMaps(this.debateId);
     const person = resolveSpeaker(seg, maps.map, maps.editorLabels);
-    if (person === MEDIATOR || person === OTHER) {
+    if (isSkippedSpeaker(person)) {
       await db.setSegmentResult(segmentId, "skipped", null);
       log("analysis", `seg ${segmentId}: ${person} — pulado`);
       return;
     }
     const who = personName(person, seg.speaker_label, debate.candidates);
-    const ctx = await this.contextLines(this.debateId, seg.start_ms, 8, debate.candidates, maps);
+    // intervalos nunca servem de contexto nem de "pergunta" para a resposta do candidato
+    const ctx = (await this.contextLines(this.debateId, seg.start_ms, 16, debate.candidates, maps)).filter((c) => c.person !== BREAK).slice(-8);
     // pergunta: última fala do mediador; senão a última fala de outro falante
     const q =
       [...ctx].reverse().find((c) => c.person === MEDIATOR) ??
@@ -693,6 +707,11 @@ export class Analyzer {
       await db.failClaim(claimId).catch(() => undefined);
     }
   }
+}
+
+/** Falas que nunca vão para extração de afirmações nem para a nota de qualidade (analysis_status 'skipped'). */
+export function isSkippedSpeaker(person: string | null): boolean {
+  return person === MEDIATOR || person === OTHER || person === BREAK;
 }
 
 /** O falante resolvido de um segmento 'skipped' longo agora é um candidato? (editor corrigiu o mapa) */

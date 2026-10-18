@@ -5,7 +5,7 @@ import { cache } from "react";
 import { query, withClient } from "./db";
 import { SLUG_RE } from "./validate";
 
-export const DEBATE_COLS = `id, slug, title, youtube_id, source_url, source_start_s, offset_s, candidates,
+export const DEBATE_COLS = `id, slug, title, youtube_id, source_url, source_start_s, offset_s, starts_at, live_viewers, candidates,
   status, live_text, live_speaker, live_audio_ms, worker_heartbeat, rev`;
 export const SEGMENT_COLS = `id, speaker_label, speaker_override, speaker_ai, start_ms, end_ms, text, sentences,
   quality, analysis_status, rev`;
@@ -14,13 +14,17 @@ export const EDITOR_SEGMENT_COLS = `${SEGMENT_COLS}, speaker_ai_reason`;
 export const CLAIM_COLS = `id, segment_id, start_ms, quote, claim, duplicate_of, status, verdict,
   explanation, sources, confidence, edited_by_editor, rev`;
 
-type DebateRow = Omit<Debate, "worker_heartbeat"> & { worker_heartbeat: Date | string | null };
+type DebateRow = Omit<Debate, "worker_heartbeat" | "starts_at"> & {
+  worker_heartbeat: Date | string | null;
+  starts_at: Date | string | null;
+};
 
 export function toDebate(row: DebateRow): Debate {
   const hb = row.worker_heartbeat;
   return {
     ...row,
     worker_heartbeat: hb ? new Date(hb).toISOString() : null,
+    starts_at: row.starts_at ? new Date(row.starts_at).toISOString() : null,
   };
 }
 

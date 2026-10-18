@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { resolveSpeaker, type Candidate } from "@debate/shared";
-import { CircuitBreaker, decideSpeaker, formatLabelHistory, mapGuess, parseJevAnswer, shouldReanalyzeSkipped, speakerSchema } from "./analysis.ts";
+import { CircuitBreaker, decideSpeaker, formatLabelHistory, isSkippedSpeaker, mapGuess, parseJevAnswer, personName, shouldReanalyzeSkipped, speakerSchema } from "./analysis.ts";
 import { speakerDecision, speakerPrompt } from "./prompts.ts";
 import { capState, decisionResponseSchema } from "./decision.ts";
 
@@ -93,7 +93,7 @@ test("decisionResponseSchema valida a resposta do Jev; speakerDecision monta sta
   assert.ok(state.every((x) => typeof x === "string"));
   assert.match(state[state.length - 1]!, /^Fala a classificar \(rótulo \[C\]\): Quando eu governei/);
   assert.match(state.join("\n"), /Lula \(2 falas\)/);
-  assert.deepEqual(Object.keys(questions.speaker!.criteria), ["lula", "bolsonaro", "mediador", "outro"]);
+  assert.deepEqual(Object.keys(questions.speaker!.criteria), ["lula", "bolsonaro", "mediador", "outro", "intervalo"]);
 });
 
 test("capState limita o tamanho total sem esvaziar os itens curtos", () => {
@@ -154,4 +154,51 @@ test("CircuitBreaker: abre após 3 falhas seguidas, fecha após o cooldown, succ
   assert.equal(b.allow(), true);
   assert.equal(b.failure(), true); // uma falha na tentativa reabre
   assert.equal(b.allow(), false);
+});
+
+test("intervalo: decideSpeaker/parseJevAnswer aceitam, com normalização e limiar de confiança", () => {
+  const d = (person: string, confidence: number) => decideSpeaker(speakerSchema.parse({ person, confidence, reason: "r" }), cands);
+  assert.equal(d("intervalo", 0.9).person, "intervalo");
+  assert.equal(d(" Intervalo ", 0.8).person, "intervalo");
+  assert.equal(d("INTERVALO", 0.6).person, "intervalo");
+  assert.equal(d("intervalo", 0.59).person, null);
+  const j = parseJevAnswer({ type: "choice", choice: "intervalo", confidence: 0.95 }, cands);
+  assert.equal(j.person, "intervalo");
+  assert.equal(j.via, "jev");
+  assert.equal(parseJevAnswer({ type: "choice", choice: "intervalo", confidence: 0.4 }, cands).person, null);
+});
+
+test("intervalo: está nos critérios do Jev e no prompt de chat", () => {
+  const { questions } = speakerDecision(cands, { label: "C", labelHistory: "", context: [], target: "Oferecimento..." });
+  const crit = questions.speaker!.criteria;
+  assert.match(crit["intervalo"]!, /intervalo comercial/);
+  assert.match(crit["intervalo"]!, /oferecimento/);
+  assert.match(crit["intervalo"]!, /baixe o app/);
+  const user = speakerPrompt(cands, { label: "C", labelHistory: "", context: [], target: "Não perca" })[1]!.content;
+  assert.match(user, /"intervalo":/);
+  assert.match(user, /patrocínio/);
+  assert.match(user, /mediador \| outro \| intervalo \| incerto/);
+});
+
+test("intervalo: mapGuess ignora (não cria nem derruba palpite do mapa de rótulos)", () => {
+  const h = (...x: [string | null, number][]) => x.map(([person, confidence]) => ({ person, confidence }));
+  assert.equal(mapGuess(h(["intervalo", 0.99], ["intervalo", 0.99])), null);
+  assert.equal(mapGuess(h(["intervalo", 0.99], ["intervalo", 0.99], ["intervalo", 0.99])), null);
+  assert.equal(mapGuess(h(["lula", 0.9], ["intervalo", 0.99], ["lula", 0.8])), "lula");
+  assert.equal(mapGuess(h(["lula", 0.9], ["intervalo", 0.99])), null);
+  // anúncios em sequência não empurram as falas do candidato para fora da janela
+  assert.equal(mapGuess(h(["lula", 0.9], ["lula", 0.9], ...Array.from({ length: 6 }, () => ["intervalo", 0.99] as [string, number]))), "lula");
+});
+
+test("intervalo: pulado da análise como mediador/outro; nunca reanalisado; nome legível", () => {
+  assert.equal(isSkippedSpeaker("intervalo"), true);
+  assert.equal(isSkippedSpeaker("mediador"), true);
+  assert.equal(isSkippedSpeaker("outro"), true);
+  assert.equal(isSkippedSpeaker("lula"), false);
+  assert.equal(isSkippedSpeaker(null), false);
+  assert.equal(shouldReanalyzeSkipped("intervalo", cands), false);
+  // speaker_ai = intervalo vence o mapa de rótulo da IA
+  assert.equal(resolveSpeaker({ speaker_label: "C", speaker_override: null, speaker_ai: "intervalo" }, new Map([["C", "lula"]])), "intervalo");
+  assert.equal(personName("intervalo", "C", cands), "Intervalo comercial");
+  assert.equal(formatLabelHistory([{ person: "intervalo", n: 2 }], cands), "Intervalo (2 falas)");
 });

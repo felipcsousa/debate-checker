@@ -63,6 +63,14 @@ export async function PATCH(req: Request, { params }: Ctx) {
     if (!Number.isInteger(n) || n < 0) return fail(400, "source_start_s deve ser inteiro >= 0.");
     add("source_start_s", n);
   }
+  if (body.starts_at !== undefined) {
+    if (body.starts_at === null || body.starts_at === "") add("starts_at", null);
+    else {
+      const t = typeof body.starts_at === "string" ? Date.parse(body.starts_at) : NaN;
+      if (!Number.isFinite(t)) return fail(400, "starts_at inválido (use data ISO).");
+      add("starts_at", new Date(t).toISOString());
+    }
+  }
   if (body.offset_s !== undefined) {
     const n = Number(body.offset_s);
     if (!Number.isFinite(n) || Math.abs(n) > 86_400) return fail(400, "offset_s inválido.");

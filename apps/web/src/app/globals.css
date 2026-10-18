@@ -4,7 +4,7 @@
    ========================================================================== */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -49,8 +49,8 @@
   --v-sem_dados-on: #ffffff;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="dark"] {
+  color-scheme: dark;
     --bg: #121315;
     --surface: #1a1c1f;
     --surface-2: #24272b;
@@ -86,7 +86,6 @@
     --v-impreciso-on: #1a1200;
     --v-enganoso-on: #1a0a00;
     --v-sem_dados-on: #0d0f12;
-  }
 }
 
 *,
@@ -1083,6 +1082,31 @@ a.debate-link:hover .debate-link-title {
 .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* Alternador de tema (claro/escuro): o ícone visível segue <html data-theme>. */
+.theme-toggle {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.theme-toggle:hover {
+  background: var(--surface-2);
+}
+.theme-toggle .tt-sun,
+:root[data-theme="dark"] .theme-toggle .tt-moon {
+  display: none;
+}
+:root[data-theme="dark"] .theme-toggle .tt-sun {
+  display: block;
 }
 kbd {
   font-family: var(--mono);

@@ -125,6 +125,10 @@ export async function setOffset(id: number, offsetS: number): Promise<void> {
   await q("UPDATE debates SET offset_s = $2 WHERE id = $1 AND offset_s = 0", [id, offsetS], {}, "offset_s");
 }
 
+export async function setLiveViewers(id: number, viewers: number): Promise<void> {
+  await q("UPDATE debates SET live_viewers = $2 WHERE id = $1", [id, viewers], { retry: false }, "live_viewers");
+}
+
 export async function updateLive(id: number, text: string, speaker: string | null, audioMs: number): Promise<void> {
   lastWrite = Date.now();
   // throttled: se falhar, descarta (a próxima escrita traz o estado mais novo)
@@ -221,7 +225,7 @@ export async function setSegmentSpeakerAi(id: number, person: string | null, rea
 export async function labelAttributionCounts(debateId: number, label: string): Promise<{ person: string; n: number }[]> {
   const r = await q<{ person: string; n: number }>(
     `SELECT speaker_ai AS person, count(*)::bigint AS n FROM segments
-      WHERE debate_id = $1 AND speaker_label = $2 AND speaker_ai IS NOT NULL
+      WHERE debate_id = $1 AND speaker_label = $2 AND speaker_ai IS NOT NULL AND speaker_ai <> 'intervalo'
       GROUP BY speaker_ai ORDER BY n DESC`,
     [debateId, label],
   );

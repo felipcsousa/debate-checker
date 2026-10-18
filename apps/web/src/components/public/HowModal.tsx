@@ -87,6 +87,13 @@ export function HowModal({ open, onClose }: { open: boolean; onClose: () => void
             ))}
           </ul>
           <p className="pv-how-ai">{AI_NOTICE} O placar é uma leitura automática e não representa a opinião de ninguém.</p>
+          <p className="pv-how-credits">
+            Fotos dos candidatos via Wikimedia Commons: Lula, por Palácio do Planalto (
+            <a href="https://creativecommons.org/licenses/by/2.0/deed.pt-br" target="_blank" rel="noopener noreferrer">
+              CC BY 2.0
+            </a>
+            ); Flávio Bolsonaro, por Agência Senado (uso livre com atribuição).
+          </p>
         </div>
       </div>
     </dialog>

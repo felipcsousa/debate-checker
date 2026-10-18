@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Candidate, Debate } from "@debate/shared";
 import { EditorGate, type EditorApi } from "./EditorAuth";
 import { StatusBadge } from "./Shared";
+import { ThemeToggle } from "./ThemeToggle";
 import { slugify } from "@/lib/format";
 
 export function EditorHome() {
@@ -29,9 +30,12 @@ function HomeInner({ api, logout }: { api: EditorApi; logout: () => void }) {
       <header className="masthead">
         <div className="masthead-top">
           <p className="kicker">Painel do editor</p>
-          <button className="btn small" onClick={logout}>
-            Sair
-          </button>
+          <span className="row-gap">
+            <ThemeToggle />
+            <button className="btn small" onClick={logout}>
+              Sair
+            </button>
+          </span>
         </div>
         <h1 className="title">Debates</h1>
       </header>

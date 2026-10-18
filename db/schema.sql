@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS debates (
   source_start_s  integer NOT NULL DEFAULT 0, -- para vídeos gravados: começa a captura nesse segundo
   -- Posição no vídeo = audio_ms/1000 + offset_s. Ajustado no painel do editor.
   offset_s        real NOT NULL DEFAULT 0,
+  starts_at       timestamptz,                -- horário previsto de início (contagem regressiva na página pública)
   -- candidates: [{ "id": "lula", "name": "Lula", "color": "#c0392b" }, ...]
   candidates      jsonb NOT NULL DEFAULT '[]',
   -- idle | live | stopping | ended. O editor muda; o worker obedece.
@@ -33,6 +34,9 @@ CREATE TABLE IF NOT EXISTS debates (
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE debates ADD COLUMN IF NOT EXISTS starts_at timestamptz;
+-- Espectadores simultâneos da live no YouTube (lido pelo worker); null = desconhecido.
+ALTER TABLE debates ADD COLUMN IF NOT EXISTS live_viewers integer;
 
 -- Rótulo do diarizador ("A", "B", ...) → pessoa (id do candidato, "mediador" ou "outro").
 CREATE TABLE IF NOT EXISTS speaker_map (

@@ -1,4 +1,5 @@
-import { MEDIATOR, OTHER, type Candidate } from "@debate/shared";
+import { BREAK, MEDIATOR, OTHER, type Candidate } from "@debate/shared";
+import { validPhotoUrl } from "./photo";
 
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
@@ -30,16 +31,6 @@ export function parseYoutubeId(input: string): string | null {
 }
 
 /** Foto do candidato: só https:// (evita conteúdo misto e esquemas como javascript:/data:). */
-function validPhotoUrl(v: string): boolean {
-  if (v.length > 500 || !/^https:\/\//i.test(v)) return false;
-  try {
-    const u = new URL(v);
-    return u.protocol === "https:" && u.hostname.length > 0;
-  } catch {
-    return false;
-  }
-}
-
 export function parseCandidates(input: unknown): Candidate[] | string {
   if (!Array.isArray(input)) return "candidates deve ser uma lista.";
   if (input.length < 1 || input.length > 3) return "Informe de 1 a 3 candidatos.";
@@ -51,7 +42,7 @@ export function parseCandidates(input: unknown): Candidate[] | string {
     const name = typeof c?.name === "string" ? c.name.trim() : "";
     let color = typeof c?.color === "string" ? c.color.trim() : "";
     if (!CAND_ID_RE.test(id)) return `Candidato ${i + 1}: id inválido (use letras minúsculas, números, - ou _).`;
-    if (id === MEDIATOR || id === OTHER) return `Candidato ${i + 1}: id "${id}" é reservado.`;
+    if (id === MEDIATOR || id === OTHER || id === BREAK) return `Candidato ${i + 1}: id "${id}" é reservado.`;
     if (seen.has(id)) return `Candidato ${i + 1}: id repetido.`;
     if (!name || name.length > 60) return `Candidato ${i + 1}: nome obrigatório (até 60 caracteres).`;
     if (!color) color = FALLBACK_COLORS[i % FALLBACK_COLORS.length];
@@ -65,7 +56,7 @@ export function parseCandidates(input: unknown): Candidate[] | string {
     const rawPhoto = c?.photo_url;
     if (rawPhoto != null && typeof rawPhoto !== "string") return `Candidato ${i + 1}: URL da foto deve ser texto.`;
     const photo = (rawPhoto ?? "").trim();
-    if (photo && !validPhotoUrl(photo)) return `Candidato ${i + 1}: URL da foto deve começar com https:// e ser um endereço válido.`;
+    if (photo && !validPhotoUrl(photo)) return `Candidato ${i + 1}: URL da foto deve começar com https:// (ou ser um caminho do site, como /candidates/foto.jpg).`;
 
     seen.add(id);
     const cand: Candidate = { id, name, color: color.toLowerCase() };
@@ -86,5 +77,5 @@ export function optString(v: unknown, max = 2000): string | null | undefined | "
 }
 
 export function validPerson(person: string, candidates: Candidate[]): boolean {
-  return person === MEDIATOR || person === OTHER || candidates.some((c) => c.id === person);
+  return person === MEDIATOR || person === OTHER || person === BREAK || candidates.some((c) => c.id === person);
 }

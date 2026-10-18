@@ -1,23 +1,58 @@
 "use client";
 
 import { memo, type CSSProperties } from "react";
-import type { DebateStatus } from "@debate/shared";
-import { STATUS_LABEL, fmtTime } from "@/lib/format";
+import type { Verdict } from "@debate/shared";
+import { fmtTime } from "@/lib/format";
 import { initials } from "@/lib/color";
 import type { CandidateScore, Headline } from "@/lib/score";
-import { Avatar, IconInfo, candVars, fmtPct } from "./ui";
+import { Avatar, IconInfo, VERDICT_ICON, VERDICT_SHORT, candVars, fmtPct } from "./ui";
 
-/** Bloco lateral do placar: identidade do candidato e a nota. */
-function CandBlock({ score, side, loaded }: { score: CandidateScore; side: "a" | "b"; loaded: boolean }) {
+/** Ordem do placar de vereditos: o que pesa contra primeiro. */
+const TALLY: Verdict[] = ["falso", "enganoso", "impreciso", "verdadeiro", "sem_dados"];
+
+export function Tally({ score, compact = false }: { score: CandidateScore; compact?: boolean }) {
+  const items = TALLY.filter((v) => score.verdicts[v] > 0);
+  if (items.length === 0) return <span className="pv-tally is-empty">{compact ? "sem checagens" : "Nenhuma checagem ainda"}</span>;
+  const label = items.map((v) => `${score.verdicts[v]} ${VERDICT_SHORT[v].toLowerCase()}`).join(", ");
+  return (
+    <span className="pv-tally" role="img" aria-label={`Checagens: ${label}`}>
+      {items.map((v) => {
+        const Icon = VERDICT_ICON[v];
+        return (
+          <span key={v} className={`pv-tally-i pv-v-${v}`} title={`${score.verdicts[v]} ${VERDICT_SHORT[v].toLowerCase()}`}>
+            <Icon size={11} />
+            <b>{score.verdicts[v]}</b>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** Bloco lateral do placar: identidade, quem fala agora, nota e vereditos. */
+function CandBlock({ score, side, loaded, speaking }: { score: CandidateScore; side: "a" | "b"; loaded: boolean; speaking: boolean }) {
   const c = score.candidate;
   return (
-    <div className={`pv-cb is-${side} pv-cv`} style={candVars(c)}>
-      <Avatar candidate={c} size={44} />
+    <div className={`pv-cb is-${side} pv-cv ${speaking ? "is-speaking" : ""}`} style={candVars(c)}>
+      <span className="pv-cb-av">
+        <Avatar candidate={c} size={52} />
+      </span>
       <div className="pv-cb-id">
         <span className="pv-cb-name" title={c.name}>
           {c.name}
+          {c.party && <small>{c.party}</small>}
         </span>
-        {c.party && <span className="pv-cb-party">{c.party}</span>}
+        <span className="pv-cb-sub">
+          {speaking ? (
+            <span className="pv-cb-speaking">
+              <span className="pv-live-dot" aria-hidden="true" />
+              com a palavra
+            </span>
+          ) : (
+            <span className="pv-cb-time">{score.speakMs > 0 ? `${fmtTime(score.speakMs / 1000)} de fala` : "ainda não falou"}</span>
+          )}
+        </span>
+        {loaded && <Tally score={score} compact />}
       </div>
       <div className="pv-cb-score">
         <b className="pv-cb-num">{loaded ? fmtPct(score.overall) : "—"}</b>
@@ -41,7 +76,7 @@ function HeadlineText({ headline }: { headline: Headline }) {
   );
 }
 
-const TICKS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+const TICKS = [0, 25, 50, 75, 100];
 
 /** Régua 0–100: cada candidato é um marcador na sua nota (as notas são independentes, não fatias). */
 function Scale({ scores, loaded }: { scores: CandidateScore[]; loaded: boolean }) {
@@ -56,18 +91,14 @@ function Scale({ scores, loaded }: { scores: CandidateScore[]; loaded: boolean }
     <div className="pv-scale" role="img" aria-label={`Notas do debate numa escala de 0 a 100. ${label}`}>
       <div className="pv-scale-track">
         {TICKS.map((t) => (
-          <span key={t} className={`pv-scale-tick ${t % 50 === 0 ? "is-major" : ""}`} style={{ left: `${t}%` }} />
+          <span key={t} className="pv-scale-tick" style={{ left: `${t}%` }} />
         ))}
         {lo != null && hi != null && hi > lo && <span className="pv-scale-gap" style={{ left: `${lo}%`, width: `${hi - lo}%` }} />}
         {placed.map((s) => {
           const v = Math.max(0, Math.min(100, s.overall!));
-          const end = hi != null && lo != null && hi > lo && s.overall === lo;
+          const low = hi != null && lo != null && hi > lo && s.overall === lo;
           return (
-            <span
-              key={s.candidate.id}
-              className={`pv-scale-mk pv-cv ${end ? "is-low" : ""}`}
-              style={{ ...candVars(s.candidate), left: `${v}%` } as CSSProperties}
-            >
+            <span key={s.candidate.id} className={`pv-scale-mk pv-cv ${low ? "is-low" : ""}`} style={{ ...candVars(s.candidate), left: `${v}%` } as CSSProperties}>
               <em>{initials(s.candidate.name)}</em>
             </span>
           );
@@ -85,52 +116,46 @@ function Scale({ scores, loaded }: { scores: CandidateScore[]; loaded: boolean }
 export const Scorebar = memo(function Scorebar({
   scores,
   headline,
-  status,
-  elapsedS,
   loaded,
-  evaluated,
-  checked,
+  speakingId,
   onHow,
 }: {
   scores: CandidateScore[];
   headline: Headline;
-  status: DebateStatus;
-  elapsedS: number;
   loaded: boolean;
-  evaluated: number;
-  checked: number;
+  /** candidato com a palavra agora (ao vivo) */
+  speakingId: string | null;
   onHow: () => void;
 }) {
   const first = scores[0];
   const last = scores.length > 1 ? scores[scores.length - 1] : null;
+  const middle = scores.slice(1, -1);
 
   return (
     <section className="pv-score" aria-label="Placar do debate">
       <div className="pv-score-grid">
-        {first && <CandBlock score={first} side="a" loaded={loaded} />}
+        {first && <CandBlock score={first} side="a" loaded={loaded} speaking={speakingId === first.candidate.id} />}
         <div className="pv-score-mid">
+          <p className="pv-score-eyebrow">Placar do debate</p>
           <p className="pv-headline" role="status" aria-live="polite">
             {loaded ? <HeadlineText headline={headline} /> : <span className="pv-dim">Carregando placar…</span>}
           </p>
           <Scale scores={scores} loaded={loaded} />
-          <p className="pv-score-meta">
-            <span className={`pv-live pv-live-${status}`}>
-              {status === "live" && <span className="pv-live-dot" aria-hidden="true" />}
-              {STATUS_LABEL[status]}
-            </span>
-            {elapsedS > 0 && <span className="pv-tabular">{fmtTime(elapsedS)} de debate</span>}
-            {loaded && (
-              <span className="pv-hide-md">
-                {checked} {checked === 1 ? "checagem" : "checagens"}, {evaluated} {evaluated === 1 ? "fala avaliada" : "falas avaliadas"}
-              </span>
-            )}
-            <button type="button" className="pv-link pv-how" onClick={onHow}>
-              <IconInfo size={14} />
-              Como calculamos
-            </button>
-          </p>
+          {middle.length > 0 && (
+            <p className="pv-score-more">
+              {middle.map((s) => (
+                <span key={s.candidate.id} className="pv-cv" style={candVars(s.candidate)}>
+                  {s.candidate.name} <b>{loaded ? fmtPct(s.overall) : "—"}</b>
+                </span>
+              ))}
+            </p>
+          )}
+          <button type="button" className="pv-link pv-how" onClick={onHow}>
+            <IconInfo size={14} />
+            Como calculamos
+          </button>
         </div>
-        {last && <CandBlock score={last} side="b" loaded={loaded} />}
+        {last && <CandBlock score={last} side="b" loaded={loaded} speaking={speakingId === last.candidate.id} />}
       </div>
     </section>
   );
