@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { isRunning, type Candidate, type DebateStatus } from "@debate/shared";
-import { query } from "@/lib/db";
+import { getHomeRowsCached, type HomeRow } from "@/lib/feed";
 import { METRICS } from "@/lib/score";
 import { VERDICT_HELP, VERDICT_ORDER } from "@/lib/format";
 import { AI_NOTICE } from "@/components/Shared";
@@ -10,14 +10,7 @@ import "@/styles/public/home.css";
 
 export const dynamic = "force-dynamic";
 
-interface Row {
-  slug: string;
-  title: string;
-  status: DebateStatus;
-  starts_at: Date | null;
-  candidates: Candidate[];
-  created_at: Date;
-}
+type Row = HomeRow;
 
 /** Debates de teste e demonstração não aparecem na home (as páginas continuam no ar pelo link). */
 const HIDDEN_SLUG = /^(teste|demo)/;
@@ -271,7 +264,7 @@ export default async function Home() {
   let rows: Row[] = [];
   let failed = false;
   try {
-    rows = await query<Row>(`SELECT slug, title, status, starts_at, candidates, created_at FROM debates`);
+    rows = await getHomeRowsCached();
   } catch (e) {
     console.error("[home] falha ao listar debates:", (e as Error).message);
     failed = true;

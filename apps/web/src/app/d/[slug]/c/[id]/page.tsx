@@ -1,6 +1,7 @@
 import { VERDICT_LABEL } from "@debate/shared";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { slugExists } from "@/lib/feed";
 import { SLUG_RE } from "@/lib/validate";
 import { getBaseUrl, getShareClaim, getShareDebate, truncate } from "@/lib/share-server";
 import { Redirect } from "./Redirect";
@@ -45,7 +46,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ClaimSharePage({ params }: Props) {
   const { slug, id } = await params;
-  if (!SLUG_RE.test(slug)) notFound();
+  if (!SLUG_RE.test(slug) || !/^\d{1,12}$/.test(id)) notFound();
+  // Debate inexistente: 404 (se só a checagem não existe, ainda redireciona para o debate).
+  if (!(await slugExists(slug))) notFound();
   // URL relativa: segue o domínio de quem abriu o link.
   const target = `/d/${slug}?c=${encodeURIComponent(id)}`;
   return (

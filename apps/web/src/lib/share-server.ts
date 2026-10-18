@@ -1,7 +1,7 @@
 import { buildSpeakerMaps, resolveSpeaker, type Candidate, type Debate, type Verdict } from "@debate/shared";
 import { cache } from "react";
 import { query } from "./db";
-import { getDebateRowBySlug } from "./feed";
+import { getDebateRowBySlug, slugExists } from "./feed";
 import { SLUG_RE } from "./validate";
 
 export const FALLBACK_BASE_URL = "https://web-0e6d74-debate.guaracloud.com";
@@ -39,6 +39,7 @@ export function hostOf(baseUrl: string): string {
 /** Debate por slug (deduplicado na renderização). */
 export const getShareDebate = cache(async (slug: string): Promise<(Debate & { id: number }) | null> => {
   if (!SLUG_RE.test(slug)) return null;
+  if (!(await slugExists(slug))) return null;
   return getDebateRowBySlug(slug).catch(() => null);
 });
 

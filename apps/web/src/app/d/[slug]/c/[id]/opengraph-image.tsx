@@ -1,5 +1,7 @@
 import { VERDICT_LABEL, type Verdict } from "@debate/shared";
+import { notFound } from "next/navigation";
 import { ImageResponse } from "next/og";
+import { slugExists } from "@/lib/feed";
 import { OG_VERDICT_COLOR, getBaseUrl, getShareClaim, getShareDebate, hostOf, truncate } from "@/lib/share-server";
 
 export const revalidate = 60;
@@ -23,6 +25,8 @@ function Glyph({ verdict }: { verdict: Verdict }) {
 export default async function Image({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   const [debate, claim, base] = await Promise.all([getShareDebate(slug), getShareClaim(slug, id), getBaseUrl()]);
+  // 404 para slug inexistente ou checagem inexistente num debate lido; banco fora do ar gera a imagem genérica.
+  if ((debate && !claim) || (!debate && !(await slugExists(slug)))) notFound();
   const host = hostOf(base);
   const accent = claim?.candidate?.color ?? "#444444";
   const verdict: Verdict = claim?.verdict ?? "sem_dados";

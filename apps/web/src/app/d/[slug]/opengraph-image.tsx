@@ -1,4 +1,6 @@
+import { notFound } from "next/navigation";
 import { ImageResponse } from "next/og";
+import { slugExists } from "@/lib/feed";
 import { getBaseUrl, getShareDebate, hostOf, truncate } from "@/lib/share-server";
 
 export const revalidate = 60;
@@ -9,6 +11,8 @@ export const contentType = "image/png";
 export default async function Image({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const [debate, base] = await Promise.all([getShareDebate(slug), getBaseUrl()]);
+  // 404 só para slug inexistente; banco fora do ar (debate null) ainda gera a imagem genérica.
+  if (!debate && !(await slugExists(slug))) notFound();
   const host = hostOf(base);
   const cands = (debate?.candidates ?? []).slice(0, 4);
   const nameSize = cands.length > 3 ? 44 : cands.length > 2 ? 54 : 70;
