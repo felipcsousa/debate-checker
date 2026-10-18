@@ -135,7 +135,7 @@ A zona `debates.cc` fica na nossa conta Cloudflare, na frente da Cloudflare da G
 |------|-------|
 | Redirect | `debates.cc/*` → `https://www.debates.cc/*` (301, mantém a query string) |
 | Cache | `/api/*` e `/editor*`: sem cache |
-| Cache | `/f/*` (feed `.js`) e `/d/*` (páginas): cache na borda respeitando o `s-maxage` da origem (2 s no live, 10 s no snapshot, 30 s no HTML em ISR) |
+| Cache | `/` (home), `/f/*` (feed `.js`) e `/d/*` (páginas): cache na borda respeitando o `s-maxage` da origem (2 s no live, 10 s no snapshot, 30 s no HTML em ISR); query string fora da chave de cache, para `?qualquercoisa` não furar o cache |
 | Cache | `/_next/static/*` e `/candidates/*`: respeita a origem (imutável) |
 | WAF | Bloqueia métodos de escrita fora de `/api/` |
 | WAF | Bloqueia sondagens comuns (`/.env`, `/.git`, `wp-admin` etc.) |
