@@ -7,7 +7,7 @@ import { STATUS_LABEL, fmtTime } from "@/lib/format";
 import { ThemeToggle } from "../ThemeToggle";
 import { ShareMenu } from "./ShareMenu";
 import { IconShare } from "./ui";
-import { MIN_VIEWERS_SHOWN, Viewers } from "./Viewers";
+import { Viewers } from "./Viewers";
 
 function ShareButton({ title, candidates }: { title: string; candidates: Candidate[] }) {
   return (
@@ -36,8 +36,7 @@ export const TopBar = memo(function TopBar({
   status: DebateStatus;
   elapsedS: number;
   showClock: boolean;
-  /** pessoas assistindo agora (valor real do YouTube) ou null */
-  viewers: number | null;
+  viewers: { count: number; waiting: boolean } | null;
 }) {
   return (
     <header className="pv-top">
@@ -58,7 +57,7 @@ export const TopBar = memo(function TopBar({
           </span>
         )}
       </span>
-      {status === "live" && viewers != null && viewers >= MIN_VIEWERS_SHOWN && <Viewers count={viewers} />}
+      {viewers && <Viewers count={viewers.count} waiting={viewers.waiting} />}
       <ShareButton title={title} candidates={candidates} />
       <ThemeToggle className="pv-iconbtn pv-theme" />
     </header>

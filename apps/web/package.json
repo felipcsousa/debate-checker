@@ -6,12 +6,14 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "test": "tsx --test src/lib/*.test.ts",
     "typecheck": "tsc --noEmit",
     "seed:demo": "tsx scripts/seed-demo.ts"
   },
   "dependencies": {
     "@debate/shared": "workspace:*",
     "dotenv": "^18.0.8",
+    "ioredis": "^6.0.0",
     "next": "16.4.2",
     "pg": "^8.23.1",
     "react": "^19.3.1",

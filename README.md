@@ -151,9 +151,26 @@ cf cache purge -z debates.cc --body '{"purge_everything":true}'
 
 ## Desenvolvimento
 
+O indicador na página do debate usa presença **no site**, independente do `live_viewers` do
+YouTube. Cada navegador envia um heartbeat a cada ~30 s enquanto a aba está visível; várias
+abas compartilham o identificador e contam uma vez. Presenças sem atualização expiram em 90 s.
+É uma aproximação por navegador, não uma identificação de pessoas únicas.
+
+Antes do horário cadastrado em `starts_at`, o selo mostra uma curva simulada de 280 a 1.420
+"aguardando" nas seis horas anteriores. No horário previsto (ou ao iniciar antes pelo editor),
+passa a "assistindo"; a simulação continua até 1.499. A partir de **1.500 visitantes ativos no
+site**, exibe a contagem real; se cair abaixo do corte ou ficar indisponível, retorna à curva.
+O selo some ao encerrar. Os parâmetros ficam em `apps/web/src/lib/audience.ts`.
+
+A presença fica no Redis (um sorted set por debate, `presence:<id>`), sem tocar no Postgres nem
+nas revisões do feed: defina `REDIS_URL` no serviço web (serviço `redis-e53d29` na Guará). Sem
+Redis, o contador mostra só a simulação. O teste de presença só roda com `TEST_REDIS_URL`:
+`TEST_REDIS_URL=redis://127.0.0.1:6379 pnpm --filter web test`.
+
 ```bash
 pnpm install
 pnpm typecheck
+pnpm --filter web test
 pnpm --filter worker test
 pnpm --filter web dev          # usa o mesmo .env (consome 1 sessão do túnel)
 pnpm db:migrate                # aplica db/schema.sql (idempotente)
