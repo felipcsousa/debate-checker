@@ -17,35 +17,35 @@ export const METRICS: MetricDef[] = [
     label: "Veracidade",
     weight: 40,
     unit: "checagem",
-    help: "Média dos vereditos: verdadeiro vale 1, impreciso 0,5, enganoso 0,25 e falso 0. “Sem dados” fica de fora. Entram 3 “checagens fictícias” de nota 50, que puxam amostras pequenas para o meio; quem já falou e não tem checagem fica com 50. Repetir uma afirmação falsa ou enganosa que o próprio candidato já fez conta de novo; repetir uma verdadeira, não.",
+    help: "Média dos vereditos: verdadeiro vale 1, impreciso 0,5, enganoso 0,25 e falso 0. “Sem dados” fica de fora, e vereditos com pouca confiança pesam menos. Entram 3 “checagens fictícias” de nota 50, que puxam amostras pequenas para o meio. O peso dela na nota cresce com o número de checagens: quem não tem nenhuma aparece com 50, mas esse 50 não entra na nota. Repetir uma afirmação falsa ou enganosa que o próprio candidato já fez conta de novo; repetir uma verdadeira, não.",
   },
   {
     key: "direct",
     label: "Respostas diretas",
     weight: 25,
     unit: "fala",
-    help: "Por fala: metade pela resposta à pergunta feita e metade pela ausência de evasão. Sem pergunta identificável, conta só a evasão. Falas pesam pela duração, de 3 s a 60 s.",
+    help: "Por fala: metade pela resposta à pergunta feita e metade pela ausência de evasão. Sem pergunta identificável, conta só a evasão. Falas pesam pela duração, de 3 s a 60 s, e 60 s fictícios de nota 50 puxam poucas falas para o meio.",
   },
   {
     key: "substance",
     label: "Substância",
     weight: 20,
     unit: "fala",
-    help: "Quanto a fala traz dados, propostas e fatos concretos em vez de slogans (nota de 0 a 10 vezes 10). Falas pesam pela duração, de 3 s a 60 s.",
+    help: "Quanto a fala traz dados, propostas e fatos concretos em vez de slogans (nota de 0 a 10 vezes 10). Falas pesam pela duração, de 3 s a 60 s, e 60 s fictícios de nota 50 puxam poucas falas para o meio.",
   },
   {
     key: "clarity",
     label: "Clareza",
     weight: 10,
     unit: "fala",
-    help: "Quão clara e compreensível foi a fala (nota de 0 a 10 vezes 10). Falas pesam pela duração, de 3 s a 60 s.",
+    help: "Quão clara e compreensível foi a fala (nota de 0 a 10 vezes 10). Falas pesam pela duração, de 3 s a 60 s, e 60 s fictícios de nota 50 puxam poucas falas para o meio.",
   },
   {
     key: "respect",
     label: "Respeito",
     weight: 5,
     unit: "fala",
-    help: "100 menos a fração do tempo avaliado em falas com ataque pessoal. Falas pesam pela duração, de 3 s a 60 s.",
+    help: "100 menos a fração do tempo avaliado em falas com ataque pessoal. Falas pesam pela duração, de 3 s a 60 s, e 60 s fictícios sem ataque puxam poucas falas para 100.",
   },
 ];
 
@@ -54,6 +54,8 @@ export interface MetricValue {
   value: number | null;
   /** Quantidade de checagens/falas que entraram no cálculo. */
   n: number;
+  /** Peso efetivo na nota final (0 quando value é null; na veracidade, cai com poucas checagens). */
+  weight: number;
 }
 
 export interface CandidateScore {
@@ -95,6 +97,12 @@ function num(v: unknown, min: number, max: number): number | null {
 /** Veracidade: média encolhida para a nota neutra, como se houvesse K checagens fictícias de nota PRIOR. */
 const VERACITY_PRIOR = 50;
 const VERACITY_K = 3;
+/** Peso mínimo de uma checagem com confiança baixa (confiança nula = análises antigas, peso cheio). */
+const CONF_MIN_WEIGHT = 0.25;
+/** Peso efetivo da veracidade na nota: base · r, com r = Σcw / (Σcw + VERACITY_WEIGHT_K). */
+const VERACITY_WEIGHT_K = 3;
+/** Direct/substância/clareza/respeito: segundos fictícios de nota 50 (respeito: de ataque zero) que encolhem poucas falas. */
+const METRIC_PRIOR_W_S = 60;
 /** Peso de cada fala nas métricas de qualidade: duração em segundos, limitada a [3, 60]. */
 const MIN_WEIGHT_S = 3;
 const MAX_WEIGHT_S = 60;
@@ -111,7 +119,8 @@ const wAdd = (a: Weighted, v: number, w: number) => {
   a.w += w;
   a.n++;
 };
-const wAvg = (a: Weighted): number | null => (a.w > 0 ? a.sum / a.w : null);
+/** Média ponderada encolhida para 50; sem nenhuma fala (w = 0) continua null: o prior não cria nota do nada. */
+const wAvg = (a: Weighted): number | null => (a.w > 0 ? (a.sum + METRIC_PRIOR_W_S * 50) / (a.w + METRIC_PRIOR_W_S) : null);
 
 export function isEvaluated(seg: Segment): seg is Segment & { quality: Quality } {
   return seg.analysis_status === "done" && !!seg.quality;
@@ -127,6 +136,14 @@ function isFinishedClaim(c: Claim): boolean {
  * `done` com `quality`; só checagens `done` e não ocultas. Duplicadas: repetir a
  * afirmação de outro falante conta como original; repetir a própria só conta de
  * novo se for falsa ou enganosa.
+ *
+ * Veracidade = (Σ cw·valor·100 + K·50) / (Σ cw + K), K = VERACITY_K, onde cw é a confiança do
+ * veredito limitada a [CONF_MIN_WEIGHT, 1] (nula = 1). Seu peso na nota é 40·r, r = Σcw / (Σcw + VERACITY_WEIGHT_K):
+ * sem checagem ela sai da nota e as outras métricas são renormalizadas. Racional: promessas não são
+ * checáveis, então quem fala de propostas não é punido, mas quem não se expõe também não ganha nota
+ * neutra cheia; substância e respostas diretas passam a decidir.
+ * Direct, substância e clareza = (Σ v·w + P·50) / (Σ w + P); respeito = 100·(1 − ataque / (tempo + P)),
+ * com P = METRIC_PRIOR_W_S. Sem nenhuma fala na métrica, o valor é null.
  */
 export function computeScoreboard(
   candidates: Candidate[],
@@ -182,6 +199,7 @@ export function computeScoreboard(
 
     const verdicts = emptyVerdicts();
     let truthSum = 0;
+    let truthW = 0;
     let truthN = 0;
     let checked = 0;
     let failed = 0;
@@ -198,28 +216,37 @@ export function computeScoreboard(
       checked++;
       const v = VERDICT_VALUE[c.verdict!];
       if (v != null) {
-        truthSum += v * 100;
+        const conf = num(c.confidence, 0, 1);
+        const cw = conf == null ? 1 : Math.max(CONF_MIN_WEIGHT, conf);
+        truthSum += cw * v * 100;
+        truthW += cw;
         truthN++;
       }
     }
-    // Sem nenhuma checagem, quem falou fica na nota neutra; quem não falou continua "sem nota".
-    const veracity = truthN > 0 || evaluated > 0 ? (truthSum + VERACITY_K * VERACITY_PRIOR) / (truthN + VERACITY_K) : null;
+    // Sem nenhuma checagem, quem falou exibe a nota neutra, mas ela não entra na nota final (peso 0).
+    const veracity = truthN > 0 || evaluated > 0 ? (truthSum + VERACITY_K * VERACITY_PRIOR) / (truthW + VERACITY_K) : null;
+    const base = (key: MetricKey) => METRICS.find((m) => m.key === key)!.weight;
+    const fixedW = (key: MetricKey, value: number | null) => (value == null ? 0 : base(key));
+    const directV = wAvg(direct);
+    const substanceV = wAvg(substance);
+    const clarityV = wAvg(clarity);
+    const respect = totalW > 0 ? 100 * (1 - attackW / (totalW + METRIC_PRIOR_W_S)) : null;
 
     const metrics: Record<MetricKey, MetricValue> = {
-      veracity: { value: veracity, n: truthN },
-      direct: { value: wAvg(direct), n: direct.n },
-      substance: { value: wAvg(substance), n: substance.n },
-      clarity: { value: wAvg(clarity), n: clarity.n },
-      respect: { value: totalW > 0 ? 100 * (1 - attackW / totalW) : null, n: evaluated },
+      veracity: { value: veracity, n: truthN, weight: veracity == null ? 0 : (base("veracity") * truthW) / (truthW + VERACITY_WEIGHT_K) },
+      direct: { value: directV, n: direct.n, weight: fixedW("direct", directV) },
+      substance: { value: substanceV, n: substance.n, weight: fixedW("substance", substanceV) },
+      clarity: { value: clarityV, n: clarity.n, weight: fixedW("clarity", clarityV) },
+      respect: { value: respect, n: evaluated, weight: fixedW("respect", respect) },
     };
 
     let wsum = 0;
     let acc = 0;
     for (const m of METRICS) {
-      const v = metrics[m.key].value;
-      if (v == null) continue;
-      acc += v * m.weight;
-      wsum += m.weight;
+      const { value, weight } = metrics[m.key];
+      if (value == null || weight <= 0) continue;
+      acc += value * weight;
+      wsum += weight;
     }
     return { candidate, metrics, overall: wsum ? acc / wsum : null, speakMs, checked, failed, evaluated, verdicts };
   });
