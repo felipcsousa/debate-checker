@@ -6,9 +6,7 @@ import { VERDICT_HELP, VERDICT_ORDER } from "@/lib/format";
 import { AI_NOTICE } from "@/components/Shared";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Avatar, VerdictSeal } from "@/components/public/ui";
-import { PUBLIC_FONTS } from "./fonts";
-import "./public.css";
-import "./home.css";
+import "@/styles/public/home.css";
 
 export const dynamic = "force-dynamic";
 
@@ -307,184 +305,182 @@ export default async function Home() {
   const nextLive = next && (next.status === "live" || next.status === "stopping");
 
   return (
-    <div className={PUBLIC_FONTS}>
-      <div className="pv hm">
-        <header className="pv-top hm-top">
-          <a className="pv-brand" href="/" aria-label="Checagem ao vivo: início">
-            <span className="pv-brand-mark" aria-hidden="true">
-              <i />
-            </span>
-            <span className="pv-brand-text">Checagem ao vivo</span>
-          </a>
-          <span className="pv-grow" />
-          <nav className="hm-nav" aria-label="Seções">
-            <a href="#agenda">Agenda</a>
-            <a href="#como-funciona">Como funciona</a>
-          </nav>
-          <ThemeToggle className="pv-iconbtn pv-theme" />
-        </header>
+    <div className="pv hm">
+      <header className="pv-top hm-top">
+        <a className="pv-brand" href="/" aria-label="Checagem ao vivo: início">
+          <span className="pv-brand-mark" aria-hidden="true">
+            <i />
+          </span>
+          <span className="pv-brand-text">Checagem ao vivo</span>
+        </a>
+        <span className="pv-grow" />
+        <nav className="hm-nav" aria-label="Seções">
+          <a href="#agenda">Agenda</a>
+          <a href="#como-funciona">Como funciona</a>
+        </nav>
+        <ThemeToggle className="pv-iconbtn pv-theme" />
+      </header>
 
-        <main>
-          <section className="hm-hero hm-wrap" aria-labelledby="hm-h1">
-            <div className="hm-hero-text">
-              <p className="hm-kicker">Eleições 2026 · 2º turno</p>
-              <h1 id="hm-h1" className="hm-h1">
-                O debate na tela. <em>Os fatos ao lado.</em>
-              </h1>
-              <p className="hm-lede">
-                Assista aos debates presidenciais com a transcrição de cada fala, a checagem das afirmações com fontes e um
-                placar da qualidade das respostas, tudo atualizado enquanto os candidatos falam.
-              </p>
-              <div className="hm-actions">
-                {next ? (
-                  <Link href={next.href!} className="hm-btn is-primary">
-                    {nextLive && <span className="pv-live-dot" aria-hidden="true" />}
-                    <span>
-                      {nextLive
-                        ? `Acompanhar ao vivo: ${next.broadcaster}`
-                        : `Debate da ${next.broadcaster}${next.day ? `, ${(relativeDay(next.day, today) ?? shortDate(next.day)).toLowerCase()}` : ""}${next.time ? ` às ${next.time}` : ""}`}
-                    </span>
-                    <Arrow />
-                  </Link>
-                ) : null}
-                <a href="#como-funciona" className="hm-btn">
-                  Como funciona
-                </a>
-              </div>
+      <main>
+        <section className="hm-hero hm-wrap" aria-labelledby="hm-h1">
+          <div className="hm-hero-text">
+            <p className="hm-kicker">Eleições 2026 · 2º turno</p>
+            <h1 id="hm-h1" className="hm-h1">
+              O debate na tela. <em>Os fatos ao lado.</em>
+            </h1>
+            <p className="hm-lede">
+              Assista aos debates presidenciais com a transcrição de cada fala, a checagem das afirmações com fontes e um
+              placar da qualidade das respostas, tudo atualizado enquanto os candidatos falam.
+            </p>
+            <div className="hm-actions">
+              {next ? (
+                <Link href={next.href!} className="hm-btn is-primary">
+                  {nextLive && <span className="pv-live-dot" aria-hidden="true" />}
+                  <span>
+                    {nextLive
+                      ? `Acompanhar ao vivo: ${next.broadcaster}`
+                      : `Debate da ${next.broadcaster}${next.day ? `, ${(relativeDay(next.day, today) ?? shortDate(next.day)).toLowerCase()}` : ""}${next.time ? ` às ${next.time}` : ""}`}
+                  </span>
+                  <Arrow />
+                </Link>
+              ) : null}
+              <a href="#como-funciona" className="hm-btn">
+                Como funciona
+              </a>
             </div>
-            <Specimen />
-          </section>
+          </div>
+          <Specimen />
+        </section>
 
-          <section id="agenda" className="hm-section hm-wrap" aria-labelledby="hm-agenda">
-            <div className="hm-section-head">
-              <h2 id="hm-agenda">Agenda</h2>
-              <p>Horários de Brasília.</p>
-            </div>
-            {failed ? (
-              <p className="hm-empty">Não foi possível carregar a agenda agora. Tente novamente em instantes.</p>
-            ) : upcoming.length === 0 ? (
-              <p className="hm-empty">Nenhum debate marcado no momento.</p>
-            ) : (
+        <section id="agenda" className="hm-section hm-wrap" aria-labelledby="hm-agenda">
+          <div className="hm-section-head">
+            <h2 id="hm-agenda">Agenda</h2>
+            <p>Horários de Brasília.</p>
+          </div>
+          {failed ? (
+            <p className="hm-empty">Não foi possível carregar a agenda agora. Tente novamente em instantes.</p>
+          ) : upcoming.length === 0 ? (
+            <p className="hm-empty">Nenhum debate marcado no momento.</p>
+          ) : (
+            <ul className="hm-cards">
+              {upcoming.map((e) => (
+                <li key={e.key}>
+                  <DebateCard e={e} today={today} />
+                </li>
+              ))}
+            </ul>
+          )}
+          {past.length > 0 && (
+            <>
+              <h3 className="hm-sub">Já aconteceram</h3>
               <ul className="hm-cards">
-                {upcoming.map((e) => (
+                {past.map((e) => (
                   <li key={e.key}>
                     <DebateCard e={e} today={today} />
                   </li>
                 ))}
               </ul>
-            )}
-            {past.length > 0 && (
-              <>
-                <h3 className="hm-sub">Já aconteceram</h3>
-                <ul className="hm-cards">
-                  {past.map((e) => (
-                    <li key={e.key}>
-                      <DebateCard e={e} today={today} />
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </section>
+            </>
+          )}
+        </section>
 
-          <section id="como-funciona" className="hm-section hm-wrap" aria-labelledby="hm-how">
-            <div className="hm-section-head">
-              <h2 id="hm-how">Como funciona</h2>
-              <p>Do áudio da transmissão à checagem na sua tela, em segundos.</p>
-            </div>
-            <ol className="hm-steps">
-              {STEPS.map((s, i) => (
-                <li key={s.t}>
-                  <span className="hm-step-n pv-tabular" aria-hidden="true">
-                    {String(i + 1).padStart(2, "0")}
-                  </span>
-                  <h3>{s.t}</h3>
-                  <p>{s.d}</p>
-                </li>
-              ))}
-            </ol>
+        <section id="como-funciona" className="hm-section hm-wrap" aria-labelledby="hm-how">
+          <div className="hm-section-head">
+            <h2 id="hm-how">Como funciona</h2>
+            <p>Do áudio da transmissão à checagem na sua tela, em segundos.</p>
+          </div>
+          <ol className="hm-steps">
+            {STEPS.map((s, i) => (
+              <li key={s.t}>
+                <span className="hm-step-n pv-tabular" aria-hidden="true">
+                  {String(i + 1).padStart(2, "0")}
+                </span>
+                <h3>{s.t}</h3>
+                <p>{s.d}</p>
+              </li>
+            ))}
+          </ol>
 
-            <div className="hm-explain">
-              <div className="hm-panel">
-                <h3>Os vereditos</h3>
-                <ul className="hm-verdicts">
-                  {VERDICT_ORDER.map((v) => (
-                    <li key={v}>
-                      <VerdictSeal verdict={v} size="sm" />
-                      <span>{VERDICT_HELP[v]}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="hm-panel">
-                <h3>O placar</h3>
-                <p className="hm-panel-lede">Uma média ponderada de cinco métricas, calculada para cada candidato.</p>
-                <div className="hm-weights" aria-hidden="true">
-                  {METRICS.map((m) => (
-                    <i key={m.key} style={{ flexGrow: m.weight }} />
-                  ))}
-                </div>
-                <ul className="hm-metrics">
-                  {METRICS.map((m) => (
-                    <li key={m.key}>
-                      <span className="hm-metric-sw" aria-hidden="true" />
-                      <span className="hm-metric-name">{m.label}</span>
-                      <span className="hm-metric-w pv-tabular">{m.weight}%</span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="hm-panel-foot">
-                  Só contam falas já avaliadas e checagens concluídas. Afirmações repetidas não contam duas vezes.
-                </p>
-              </div>
-            </div>
-          </section>
-
-          <section className="hm-section hm-wrap" aria-labelledby="hm-why">
-            <div className="hm-section-head">
-              <h2 id="hm-why">Por que</h2>
-            </div>
-            <div className="hm-why">
-              <p className="hm-why-quote">
-                Num debate, uma frase errada leva segundos para ser dita e dias para ser corrigida. A ideia é mostrar o contexto
-                enquanto ela ainda está no ar.
-              </p>
-              <ul className="hm-principles">
-                <li>
-                  <h3>Mesmos critérios para todos</h3>
-                  <p>Os candidatos são avaliados pelas mesmas regras, aplicadas automaticamente a cada fala.</p>
-                </li>
-                <li>
-                  <h3>Fontes à vista</h3>
-                  <p>Todo veredito vem com os links consultados. Não precisa acreditar: dá para conferir.</p>
-                </li>
-                <li>
-                  <h3>Gente acompanhando</h3>
-                  <p>Durante o debate, uma pessoa da equipe corrige quem está falando e retira checagens erradas.</p>
-                </li>
+          <div className="hm-explain">
+            <div className="hm-panel">
+              <h3>Os vereditos</h3>
+              <ul className="hm-verdicts">
+                {VERDICT_ORDER.map((v) => (
+                  <li key={v}>
+                    <VerdictSeal verdict={v} size="sm" />
+                    <span>{VERDICT_HELP[v]}</span>
+                  </li>
+                ))}
               </ul>
             </div>
-          </section>
-        </main>
-
-        <footer className="hm-foot">
-          <div className="hm-wrap">
-            <p className="hm-foot-ai" role="note">
-              <span className="hm-ai-mark" aria-hidden="true">
-                IA
-              </span>
-              <span>{AI_NOTICE} O placar é uma leitura automática e não representa a opinião de ninguém.</span>
-            </p>
-            <p className="hm-foot-credits">
-              Fotos dos candidatos via Wikimedia Commons: Lula, por Palácio do Planalto (
-              <a href="https://creativecommons.org/licenses/by/2.0/deed.pt-br" target="_blank" rel="noopener noreferrer">
-                CC BY 2.0
-              </a>
-              ); Flávio Bolsonaro, por Agência Senado.
-            </p>
+            <div className="hm-panel">
+              <h3>O placar</h3>
+              <p className="hm-panel-lede">Uma média ponderada de cinco métricas, calculada para cada candidato.</p>
+              <div className="hm-weights" aria-hidden="true">
+                {METRICS.map((m) => (
+                  <i key={m.key} style={{ flexGrow: m.weight }} />
+                ))}
+              </div>
+              <ul className="hm-metrics">
+                {METRICS.map((m) => (
+                  <li key={m.key}>
+                    <span className="hm-metric-sw" aria-hidden="true" />
+                    <span className="hm-metric-name">{m.label}</span>
+                    <span className="hm-metric-w pv-tabular">{m.weight}%</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="hm-panel-foot">
+                Só contam falas já avaliadas e checagens concluídas. Afirmações repetidas não contam duas vezes.
+              </p>
+            </div>
           </div>
-        </footer>
-      </div>
+        </section>
+
+        <section className="hm-section hm-wrap" aria-labelledby="hm-why">
+          <div className="hm-section-head">
+            <h2 id="hm-why">Por que</h2>
+          </div>
+          <div className="hm-why">
+            <p className="hm-why-quote">
+              Num debate, uma frase errada leva segundos para ser dita e dias para ser corrigida. A ideia é mostrar o contexto
+              enquanto ela ainda está no ar.
+            </p>
+            <ul className="hm-principles">
+              <li>
+                <h3>Mesmos critérios para todos</h3>
+                <p>Os candidatos são avaliados pelas mesmas regras, aplicadas automaticamente a cada fala.</p>
+              </li>
+              <li>
+                <h3>Fontes à vista</h3>
+                <p>Todo veredito vem com os links consultados. Não precisa acreditar: dá para conferir.</p>
+              </li>
+              <li>
+                <h3>Gente acompanhando</h3>
+                <p>Durante o debate, uma pessoa da equipe corrige quem está falando e retira checagens erradas.</p>
+              </li>
+            </ul>
+          </div>
+        </section>
+      </main>
+
+      <footer className="hm-foot">
+        <div className="hm-wrap">
+          <p className="hm-foot-ai" role="note">
+            <span className="hm-ai-mark" aria-hidden="true">
+              IA
+            </span>
+            <span>{AI_NOTICE} O placar é uma leitura automática e não representa a opinião de ninguém.</span>
+          </p>
+          <p className="hm-foot-credits">
+            Fotos dos candidatos via Wikimedia Commons: Lula, por Palácio do Planalto (
+            <a href="https://creativecommons.org/licenses/by/2.0/deed.pt-br" target="_blank" rel="noopener noreferrer">
+              CC BY 2.0
+            </a>
+            ); Flávio Bolsonaro, por Agência Senado.
+          </p>
+        </div>
+      </footer>
     </div>
   );
 }

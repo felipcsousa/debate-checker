@@ -19,10 +19,16 @@
   display: contents;
 }
 
-body:has(.pv) {
+html {
+  -webkit-text-size-adjust: 100%;
+}
+/* Fundo da tela fora de .pv (rolagem elástica): o mesmo --pv-bg de cada tema. Especificidade
+   de elemento: no 404 de /d/<slug> o editor.css vem depois e manda no fundo. */
+body {
+  margin: 0;
   background: #f4f3ee;
 }
-:root[data-theme="dark"] body:has(.pv) {
+:where(:root[data-theme="dark"]) body {
   background: #0f0f0e;
 }
 
@@ -116,9 +122,9 @@ body:has(.pv) {
 
 /* --------------------------------- base ---------------------------------- */
 
-.pv *,
-.pv *::before,
-.pv *::after {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 :where(.pv h1, .pv h2, .pv h3, .pv p, .pv ul, .pv ol, .pv blockquote, .pv dl, .pv dd, .pv figure) {
@@ -2552,7 +2558,8 @@ details[open] > summary .pv-chev {
    ========================================================================= */
 
 @media (min-width: 1024px) {
-  .pv {
+  /* Só a página do debate (DebateView) trava na altura da tela; a home rola normalmente. */
+  .pv-room {
     height: 100dvh;
     min-height: 0;
     overflow: hidden;

@@ -9,13 +9,6 @@
   --hm-max: 1120px;
   --hm-gutter: 24px;
 }
-/* A página do debate trava a altura na tela no desktop; a home rola normalmente. */
-.pv.hm {
-  height: auto;
-  min-height: 100dvh;
-  overflow: visible;
-  overflow-x: clip;
-}
 
 .hm-wrap {
   width: 100%;

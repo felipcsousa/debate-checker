@@ -241,7 +241,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   const cols = candidates.length;
 
   return (
-    <div ref={rootRef} className="pv" data-phase={phase} data-pane={pane} data-pin={pinned ? "on" : "off"} data-cols={cols}>
+    <div ref={rootRef} className="pv pv-room" data-phase={phase} data-pane={pane} data-pin={pinned ? "on" : "off"} data-cols={cols}>
       <TopBar title={debate.title} candidates={candidates} status={status} elapsedS={elapsedS} showClock={phase === "live"} viewers={debate.live_viewers ?? null} />
 
       {error && loaded && (

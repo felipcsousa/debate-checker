@@ -1,4 +1,5 @@
 import Link from "next/link";
+import "@/styles/editor.css";
 
 export default function NotFound() {
   return (
