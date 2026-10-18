@@ -46,6 +46,8 @@ body:has(.pv) {
   --pv-shadow-lg: 0 2px 4px rgba(30, 28, 20, 0.05), 0 18px 40px -16px rgba(30, 28, 20, 0.22);
   --pv-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --pv-pad: 24px;
+  /* Recuo interno da coluna da transcrição: cabeçalho, cartões e falas começam aqui. */
+  --pv-col: 20px;
   --pv-r: 12px;
   --pv-feed-w: clamp(360px, 34vw, 540px);
   --pv-stick: 0px;
@@ -403,7 +405,7 @@ body:has(.pv) {
   gap: 4px 16px;
   min-width: 0;
   padding: 14px var(--pv-pad) 14px;
-  border-top: 4px solid var(--cand);
+  border-top: 3px solid var(--cand);
 }
 .pv-cb.is-b {
   grid-template-areas: "sc id av";
@@ -446,7 +448,7 @@ body:has(.pv) {
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.012em;
-  color: var(--cand-ink);
+  color: var(--pv-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -454,9 +456,9 @@ body:has(.pv) {
 .pv-cb-name small {
   margin-left: 8px;
   font-family: var(--sans);
-  font-size: 12px;
-  font-weight: 750;
-  letter-spacing: 0.05em;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--pv-ink-3);
 }
 .pv-cb.is-b .pv-cb-name small {
@@ -486,7 +488,8 @@ body:has(.pv) {
 .pv-tally {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 2px 12px;
+  margin-top: 2px;
 }
 .pv-cb.is-b .pv-tally {
   justify-content: flex-end;
@@ -498,17 +501,15 @@ body:has(.pv) {
 .pv-tally-i {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--v-bg);
-  color: var(--v-fg);
-  font-size: 11.5px;
+  gap: 4px;
+  height: 18px;
+  color: var(--v-mk);
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
 .pv-tally-i b {
-  font-weight: 750;
+  font-weight: 700;
+  color: var(--pv-ink-2);
 }
 .pv-cb-score {
   grid-area: sc;
@@ -524,7 +525,7 @@ body:has(.pv) {
   font-weight: 750;
   line-height: 0.9;
   letter-spacing: -0.04em;
-  color: var(--cand-ink);
+  color: var(--pv-ink);
   font-variant-numeric: tabular-nums lining-nums;
 }
 .pv-cb-score small {
@@ -561,7 +562,6 @@ body:has(.pv) {
   text-wrap: balance;
 }
 .pv-hl-name {
-  color: var(--cand-ink);
   font-weight: 750;
 }
 .pv-scale {
@@ -698,7 +698,7 @@ body:has(.pv) {
 }
 .pv-pane-score {
   min-width: 0;
-  padding: 18px 18px 28px;
+  padding: 18px var(--pv-col) 28px;
 }
 .pv-notice {
   display: flex;
@@ -809,9 +809,6 @@ body:has(.pv) {
   height: 3px;
   background: var(--pv-rule-2);
 }
-.pv-now.has-cand {
-  background: color-mix(in srgb, var(--cand) 6%, var(--pv-surface));
-}
 .pv-now.has-cand::before {
   background: var(--cand);
 }
@@ -827,14 +824,9 @@ body:has(.pv) {
 }
 .pv-now-eyebrow {
   flex: none;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--pv-ink-3);
-}
-.pv-now.is-speaking .pv-now-eyebrow {
-  color: var(--pv-live);
 }
 .pv-now-who {
   display: inline-flex;
@@ -847,8 +839,8 @@ body:has(.pv) {
 .pv-now-who b {
   min-width: 0;
   font-size: 14.5px;
-  font-weight: 750;
-  color: var(--cand-ink, var(--pv-ink));
+  font-weight: 700;
+  color: var(--pv-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -871,7 +863,7 @@ body:has(.pv) {
   width: 3px;
   height: 100%;
   border-radius: 1px;
-  background: var(--pv-live);
+  background: var(--cand, var(--pv-ink-3));
   transform-origin: bottom;
   transform: scaleY(0.45);
 }
@@ -961,7 +953,7 @@ body:has(.pv) {
   position: relative;
   display: grid;
   gap: 10px;
-  padding: 14px 18px 12px;
+  padding: 14px var(--pv-col) 12px;
   border-bottom: 1px solid var(--pv-rule);
   background: var(--pv-surface);
   scroll-margin-top: calc(var(--pv-stick) + 50px);
@@ -991,6 +983,7 @@ body:has(.pv) {
 .pv-filters {
   display: flex;
   flex-wrap: wrap;
+  justify-content: space-between;
   gap: 8px;
 }
 .pv-seg {
@@ -1005,8 +998,8 @@ body:has(.pv) {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  height: 30px;
-  padding: 0 11px;
+  height: 28px;
+  padding: 0 10px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -1068,7 +1061,7 @@ body:has(.pv) {
 .pv-loading {
   display: grid;
   gap: 14px;
-  padding: 20px 18px;
+  padding: 20px var(--pv-col);
 }
 .pv-loading span {
   display: block;
@@ -1077,7 +1070,7 @@ body:has(.pv) {
   background: var(--pv-sunken);
 }
 .pv-empty {
-  padding: 28px 18px;
+  padding: 28px var(--pv-col);
   font-size: 14.5px;
   line-height: 1.55;
   color: var(--pv-ink-3);
@@ -1085,8 +1078,8 @@ body:has(.pv) {
 }
 .pv-more {
   display: block;
-  width: calc(100% - 36px);
-  margin: 16px 18px 24px;
+  width: calc(100% - 2 * var(--pv-col));
+  margin: 16px var(--pv-col) 24px;
   height: 40px;
   border: 1px solid var(--pv-rule-2);
   border-radius: 999px;
@@ -1109,7 +1102,7 @@ body:has(.pv) {
 }
 .pv-turn {
   position: relative;
-  padding: 16px 18px 16px 22px;
+  padding: 16px var(--pv-col);
   border-bottom: 1px solid var(--pv-rule);
   content-visibility: auto;
   contain-intrinsic-size: auto 220px;
@@ -1117,28 +1110,29 @@ body:has(.pv) {
 .pv-turn.is-cand::before {
   content: "";
   position: absolute;
-  left: 9px;
+  left: calc(var(--pv-col) - 11px);
   top: 16px;
   bottom: 16px;
-  width: 3px;
-  border-radius: 2px;
+  width: 2px;
+  border-radius: 1px;
   background: var(--cand);
 }
 .pv-turn.is-live {
-  background: color-mix(in srgb, var(--cand) 5%, var(--pv-surface));
+  background: var(--pv-surface-2);
 }
 .pv-turn-head {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  margin-bottom: 6px;
+  min-height: 22px;
+  margin-bottom: 4px;
 }
 .pv-turn-name {
   min-width: 0;
-  font-size: 14px;
-  font-weight: 750;
-  color: var(--cand-ink, var(--pv-ink));
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--pv-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1155,11 +1149,9 @@ body:has(.pv) {
   align-items: center;
   gap: 5px;
   flex: none;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--pv-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pv-ink-3);
 }
 .pv-turn-live .pv-live-dot {
   background: var(--cand);
@@ -1205,19 +1197,15 @@ body:has(.pv) {
   margin-right: 2px;
 }
 .pv-hl {
-  padding: 0 1px;
-  border-radius: 2px;
-  background: transparent;
-  background: color-mix(in srgb, var(--v-mk) 16%, transparent);
-  box-shadow: inset 0 -2px 0 var(--v-mk);
+  background: none;
   color: inherit;
+  text-decoration: underline solid var(--v-mk);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.24em;
 }
 .pv-hl.is-working {
-  background: none;
-  box-shadow: none;
   text-decoration: underline dotted var(--pv-ink-3);
-  text-decoration-thickness: 2px;
-  text-underline-offset: 0.22em;
+  text-decoration-thickness: 1.5px;
 }
 
 /* --------------------------------- cartões -------------------------------- */
@@ -1247,24 +1235,32 @@ body:has(.pv) {
 }
 .pv-time.is-quiet {
   height: 22px;
+  margin-right: -6px;
   padding: 0 6px;
   border-color: transparent;
-  background: var(--pv-sunken);
-  font-size: 11.5px;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--pv-ink-3);
 }
+.pv-time.is-quiet svg {
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
 .pv-time.is-quiet:hover {
-  background: var(--pv-strong);
-  color: var(--pv-bg);
+  border-color: transparent;
+  background: var(--pv-sunken);
+  color: var(--pv-ink);
+}
+.pv-time.is-quiet:hover svg {
+  opacity: 1;
 }
 .pv-kind {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--pv-ink-3);
 }
 .pv-seal {
@@ -1295,9 +1291,13 @@ body:has(.pv) {
   display: inline-flex;
 }
 .pv-checking {
-  --v-bg: var(--pv-sunken);
-  --v-fg: var(--pv-ink-2);
+  display: inline-flex;
+  align-items: center;
   gap: 7px;
+  height: 22px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--pv-ink-3);
 }
 .pv-pulse {
   display: inline-block;
@@ -1311,7 +1311,7 @@ body:has(.pv) {
   position: relative;
   scroll-margin-top: 132px;
   margin: 12px 0 4px;
-  padding: 12px 14px 12px 16px;
+  padding: 11px 14px 12px 16px;
   border: 1px solid var(--pv-rule);
   border-radius: 10px;
   background: var(--pv-surface-2);
@@ -1323,11 +1323,8 @@ body:has(.pv) {
   left: 0;
   top: 0;
   bottom: 0;
-  width: 4px;
+  width: 3px;
   background: var(--v-mk, var(--pv-rule-2));
-}
-.pv-claim.is-working::before {
-  background: repeating-linear-gradient(180deg, var(--pv-rule-2) 0 6px, transparent 6px 10px);
 }
 .pv-feed.is-claims .pv-claim {
   margin: 0;
@@ -1350,17 +1347,16 @@ body:has(.pv) {
 .pv-claim-who b {
   min-width: 0;
   font-size: 13.5px;
-  font-weight: 750;
-  color: var(--cand-ink);
+  font-weight: 700;
+  color: var(--pv-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .pv-quote {
-  margin-top: 9px;
+  margin-top: 8px;
   font-family: var(--serif);
-  font-size: 16px;
-  font-style: italic;
+  font-size: 15.5px;
   line-height: 1.5;
   color: var(--pv-ink);
   text-wrap: pretty;
@@ -1384,6 +1380,9 @@ body:has(.pv) {
 }
 .pv-skel span:last-child {
   width: 62%;
+}
+.pv-skel span:only-child {
+  width: 100%;
 }
 .pv-dup-note {
   margin-top: 6px;
@@ -1474,50 +1473,41 @@ details[open] > summary .pv-chev {
 .pv-assess summary {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+  align-items: baseline;
+  gap: 4px 10px;
   cursor: pointer;
   list-style: none;
 }
 .pv-assess summary::-webkit-details-marker {
   display: none;
 }
-.pv-assess-tag {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+.pv-assess-line {
+  display: inline;
   color: var(--pv-ink-3);
-}
-.pv-assess-pills {
-  display: contents;
 }
 .pv-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: var(--pv-sunken);
-  color: var(--pv-ink-3);
   white-space: nowrap;
 }
+.pv-pill + .pv-pill::before {
+  content: "·";
+  margin: 0 3px 0 7px;
+  color: var(--pv-rule-2);
+}
 .pv-pill b {
-  font-weight: 750;
-  color: var(--pv-ink);
+  font-weight: 700;
+  color: var(--pv-ink-2);
   font-variant-numeric: tabular-nums;
 }
 .pv-pill.is-flag,
-.pv-pill.is-attack {
-  background: var(--pv-warn-bg);
-  color: var(--pv-warn-fg);
-}
+.pv-pill.is-attack,
 .pv-pill.is-flag b {
   color: var(--pv-warn-fg);
 }
 .pv-pill.is-attack {
-  font-weight: 750;
+  font-weight: 650;
 }
 .pv-assess-more {
   display: inline-flex;
@@ -1559,12 +1549,12 @@ details[open] > summary .pv-chev {
 
 .pv-spot {
   position: relative;
-  margin: 16px 16px 14px;
-  padding: 12px 16px 14px 20px;
+  margin: 16px var(--pv-col) 14px;
+  padding: 12px 16px 14px 19px;
   border: 1px solid var(--pv-rule);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--pv-surface);
-  box-shadow: var(--pv-shadow-lg);
+  box-shadow: var(--pv-shadow);
   overflow: hidden;
 }
 .pv-spot::before {
@@ -1573,7 +1563,7 @@ details[open] > summary .pv-chev {
   left: 0;
   top: 0;
   bottom: 0;
-  width: 5px;
+  width: 3px;
   background: var(--v-mk, var(--pv-rule-2));
 }
 .pv-spot.is-waiting {
@@ -1630,13 +1620,17 @@ details[open] > summary .pv-chev {
   display: flex;
   align-items: center;
   gap: 7px;
+  width: 100%;
   min-width: 0;
+}
+.pv-spot-who .pv-seal {
+  margin-right: 4px;
 }
 .pv-spot-who b {
   min-width: 0;
   font-size: 13.5px;
-  font-weight: 750;
-  color: var(--cand-ink);
+  font-weight: 700;
+  color: var(--pv-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1702,11 +1696,12 @@ details[open] > summary .pv-chev {
 .pv-sum-c {
   display: grid;
   gap: 10px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  border-top: 4px solid var(--cand);
-  background: var(--pv-surface-2);
-  background: color-mix(in srgb, var(--cand) 5%, var(--pv-surface-2));
+  align-content: start;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--pv-rule);
+  border-top: 3px solid var(--cand);
+  border-radius: 10px;
+  background: var(--pv-surface);
 }
 .pv-sum-id {
   display: flex;
@@ -1722,7 +1717,7 @@ details[open] > summary .pv-chev {
   font-family: var(--serif);
   font-size: 18px;
   font-weight: 700;
-  color: var(--cand-ink);
+  color: var(--pv-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1742,34 +1737,51 @@ details[open] > summary .pv-chev {
   font-weight: 750;
   line-height: 1;
   letter-spacing: -0.04em;
-  color: var(--cand-ink);
+  color: var(--pv-ink);
   font-variant-numeric: tabular-nums;
 }
 .pv-sum-num small {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--pv-ink-3);
 }
+/* Fichas em linhas rótulo → valor: nada quebra linha em coluna estreita. */
 .pv-sum-facts {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px 12px;
+  border-top: 1px solid var(--pv-rule);
 }
-.pv-sum-facts .is-wide {
-  grid-column: 1 / -1;
+.pv-sum-facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--pv-rule);
+}
+.pv-sum-facts > div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 .pv-sum-facts dt {
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12.5px;
+  font-weight: 500;
   color: var(--pv-ink-3);
+  white-space: nowrap;
 }
 .pv-sum-facts dd {
-  margin-top: 2px;
-  font-size: 15px;
+  font-size: 13.5px;
   font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+/* Checagens: rótulo em cima, contagem inteira embaixo (não cabe ao lado). */
+.pv-sum-facts > div.is-tally {
+  display: grid;
+  gap: 4px;
+}
+.pv-sum-facts > div.is-tally dd {
+  text-align: left;
 }
 .pv-sum-facts dd small {
   font-weight: 500;
@@ -1790,10 +1802,6 @@ details[open] > summary .pv-chev {
   margin-top: 6px;
 }
 .pv-sum-hl li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
   padding: 12px 0;
   border-bottom: 1px solid var(--pv-rule);
 }
@@ -1810,17 +1818,26 @@ details[open] > summary .pv-chev {
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.pv-sum-hl-who .pv-seal {
+  margin-right: 4px;
 }
 .pv-sum-hl-who b {
+  min-width: 0;
   font-size: 13.5px;
-  font-weight: 750;
-  color: var(--cand-ink);
+  font-weight: 700;
+  color: var(--pv-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .pv-sum-hl-quote {
+  margin-top: 2px;
   font-family: var(--serif);
   font-size: 16px;
   line-height: 1.45;
-  font-style: italic;
 }
 
 /* ------------------ linha do tempo, métricas, metodologia ------------------ */
@@ -2287,17 +2304,18 @@ details[open] > summary .pv-chev {
   flex: none;
   height: 28px;
   margin-left: auto;
-  padding: 0 10px;
-  border: 1px solid var(--pv-rule-2);
+  margin-right: -8px;
+  padding: 0 8px;
+  border: 1px solid transparent;
   border-radius: 999px;
-  background: var(--pv-surface);
+  background: transparent;
   font-size: 12.5px;
   font-weight: 650;
-  color: var(--pv-ink-2);
+  color: var(--pv-ink-3);
   transition: border-color 0.15s, color 0.15s;
 }
 .pv-claim-share:hover {
-  border-color: var(--pv-ink-3);
+  background: var(--pv-sunken);
   color: var(--pv-ink);
 }
 .pv-spot-actions {
@@ -2563,6 +2581,19 @@ details[open] > summary .pv-chev {
     top: 0;
     z-index: 5;
   }
+
+  /* As laterais do placar têm a largura da coluna da transcrição, para o filete do
+     candidato da direita continuar exatamente no filete da coluna. O filete fica no
+     bloco da direita (não no centro) para cair no mesmo pixel que a borda de .pv-side. */
+  .pv-score-grid {
+    grid-template-columns: var(--pv-feed-w) minmax(0, 1fr) var(--pv-feed-w);
+  }
+  .pv-score-mid {
+    border-right: 0;
+  }
+  .pv-cb.is-b {
+    box-shadow: inset 1px 0 0 var(--pv-rule);
+  }
 }
 
 /* Telas baixas de desktop: placar mais enxuto, mais espaço para o vídeo. */
@@ -2593,9 +2624,6 @@ details[open] > summary .pv-chev {
   }
 }
 @media (min-width: 1024px) and (max-width: 1199px) {
-  .pv-score-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(240px, 0.9fr) minmax(0, 1fr);
-  }
   .pv-cb-num {
     font-size: 44px;
   }
@@ -2610,6 +2638,7 @@ details[open] > summary .pv-chev {
 @media (max-width: 1023px) {
   .pv {
     --pv-pad: 16px;
+    --pv-col: 16px;
   }
   .pv-main,
   .pv-stagecol,
@@ -2707,7 +2736,7 @@ details[open] > summary .pv-chev {
   }
 
   .pv-feed-head {
-    padding: 12px var(--pv-pad) 10px;
+    padding: 12px var(--pv-col) 10px;
   }
   .pv-feed-title h2 {
     font-size: 18px;
@@ -2719,11 +2748,8 @@ details[open] > summary .pv-chev {
     position: fixed;
     top: calc(var(--pv-stick) + 58px);
   }
-  .pv-turn {
-    padding-right: var(--pv-pad);
-  }
   .pv-spot {
-    margin: 12px 12px 10px;
+    margin: 12px var(--pv-col) 10px;
   }
 
   /* placar compacto */
@@ -2760,7 +2786,7 @@ details[open] > summary .pv-chev {
 @media (max-width: 719px) {
   .pv-top {
     gap: 8px;
-    padding-inline: 12px;
+    padding-inline: var(--pv-pad);
   }
   .pv-title {
     display: none;
@@ -2781,7 +2807,7 @@ details[open] > summary .pv-chev {
       "id id";
     align-items: center;
     gap: 6px 10px;
-    padding: 10px 12px 10px;
+    padding: 10px var(--pv-pad) 10px;
   }
   .pv-cb.is-b {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -2838,12 +2864,6 @@ details[open] > summary .pv-chev {
   .pv-text {
     font-size: 16.5px;
   }
-  .pv-turn {
-    padding-left: 20px;
-  }
-  .pv-turn.is-cand::before {
-    left: 8px;
-  }
   .pv-claim {
     padding: 11px 12px 11px 14px;
   }
@@ -2855,10 +2875,6 @@ details[open] > summary .pv-chev {
   }
   .pv-sum-num b {
     font-size: 40px;
-  }
-  .pv-sum-hl li {
-    grid-template-columns: 1fr;
-    gap: 6px;
   }
   .pv-modal-box > header,
   .pv-modal-body {

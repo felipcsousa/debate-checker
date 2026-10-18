@@ -81,7 +81,7 @@ export const Summary = memo(function Summary({
                 <dt>Falas avaliadas</dt>
                 <dd>{s.evaluated}</dd>
               </div>
-              <div className="is-wide">
+              <div className="is-tally">
                 <dt>Checagens</dt>
                 <dd>
                   <Tally score={s} />
@@ -100,10 +100,12 @@ export const Summary = memo(function Summary({
               const c = scores[i.cand]?.candidate;
               return (
                 <li key={i.claim.id} className="pv-cv" style={c ? candVars(c) : undefined}>
-                  <VerdictSeal verdict={i.claim.verdict!} size="sm" />
                   <div>
                     <p className="pv-sum-hl-who">
+                      <VerdictSeal verdict={i.claim.verdict!} size="sm" />
+                      <i className="pv-dot" aria-hidden="true" />
                       <b>{c?.name}</b>
+                      <span className="pv-grow" />
                       <TimeChip label={fmtTime(videoSeconds(i.claim.start_ms, { offset_s: offset }))} onClick={() => onSeekMs(i.claim.start_ms)} quiet />
                     </p>
                     <p className="pv-sum-hl-quote">“{i.claim.quote}”</p>

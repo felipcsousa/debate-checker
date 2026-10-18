@@ -6,7 +6,7 @@ import { fmtTime } from "@/lib/format";
 import { isEvaluated } from "@/lib/score";
 import { splitByQuotes, type ClaimItem, type Turn } from "@/lib/live";
 import { Assessment, ClaimCard, isWorking } from "./Cards";
-import { Avatar, IconArrowUp, TimeChip, candVars, shortName } from "./ui";
+import { IconArrowUp, TimeChip, candVars, shortName } from "./ui";
 
 export type FeedView = "all" | "claims";
 
@@ -137,9 +137,7 @@ const TurnBlock = memo(function TurnBlock({ turn, cand, live, offset, arrival, c
   return (
     <li className={`pv-turn ${kind} ${cand ? "pv-cv" : ""} ${live ? "is-live" : ""} ${fresh ? "is-fresh" : ""}`} style={cand ? candVars(cand) : undefined}>
       <header className="pv-turn-head">
-        {cand && <Avatar candidate={cand} size={26} />}
         <span className="pv-turn-name">{cand ? cand.name : turnLabel(turn.who)}</span>
-        {cand?.party && <span className="pv-turn-party">{cand.party}</span>}
         {live && (
           <span className="pv-turn-live">
             <span className="pv-live-dot" aria-hidden="true" />
@@ -147,7 +145,7 @@ const TurnBlock = memo(function TurnBlock({ turn, cand, live, offset, arrival, c
           </span>
         )}
         <span className="pv-grow" />
-        <TimeChip label={fmtTime(videoSeconds(turn.startMs, { offset_s: offset }))} onClick={() => onSeekMs(turn.startMs)} quiet={!cand} />
+        <TimeChip label={fmtTime(videoSeconds(turn.startMs, { offset_s: offset }))} onClick={() => onSeekMs(turn.startMs)} quiet />
       </header>
       {turn.segs.map((s, i) => (
         <Para
@@ -352,15 +350,8 @@ export const Feed = memo(function Feed({
       {children}
 
       <div ref={headRef} className="pv-feed-head">
-        <div className="pv-feed-title">
-          <h2>{view === "claims" ? "Checagens" : "Transcrição"}</h2>
-          {isLive && (
-            <span className="pv-feed-live">
-              <span className="pv-live-dot" aria-hidden="true" />
-              ao vivo
-            </span>
-          )}
-        </div>
+        {/* O título visível já está na aba ("Ao vivo") e no status do topo. */}
+        <h2 className="sr-only">{view === "claims" ? "Checagens" : "Transcrição"}</h2>
         <div className="pv-filters">
           <div className="pv-seg" role="group" aria-label="Mostrar">
             <button type="button" aria-pressed={view === "all"} onClick={() => setView("all")}>

@@ -4,7 +4,7 @@ import { memo } from "react";
 import { videoSeconds, type Candidate, type Claim, type Quality } from "@debate/shared";
 import { fmtTime } from "@/lib/format";
 import { shareClaim } from "@/lib/share";
-import { Avatar, IconChevron, IconExternal, IconRepeat, IconShare, IconWarn, TimeChip, VerdictSeal, candVars } from "./ui";
+import { IconChevron, IconExternal, IconRepeat, IconShare, IconWarn, TimeChip, VerdictSeal, candVars } from "./ui";
 
 export function hostOf(url: string): string {
   try {
@@ -98,27 +98,30 @@ export const ClaimCard = memo(function ClaimCard({
       aria-label={`Checagem: ${c.quote}`}
     >
       <header className="pv-claim-top">
-        {showWho ? (
-          <span className="pv-claim-who">
-            <Avatar candidate={cand} size={22} />
-            <b>{cand.name}</b>
-          </span>
-        ) : (
-          <span className="pv-kind">{dup ? <><IconRepeat size={12} /> Repetição</> : "Checagem"}</span>
-        )}
-        <TimeChip label={time} onClick={() => onSeekMs(c.start_ms)} quiet={!showWho} />
-        <span className="pv-grow" />
         {c.status === "done" && c.verdict && (
           <span className={freshVerdict ? "pv-seal-pop" : undefined}>
-            <VerdictSeal verdict={c.verdict} size={dup ? "sm" : "md"} />
+            <VerdictSeal verdict={c.verdict} size="sm" />
           </span>
         )}
         {working && (
-          <span className="pv-seal pv-checking" role="status">
+          <span className="pv-checking" role="status">
             <span className="pv-pulse" aria-hidden="true" />
             Verificando
           </span>
         )}
+        {dup && (
+          <span className="pv-kind">
+            <IconRepeat size={12} /> Repetição
+          </span>
+        )}
+        {showWho && (
+          <span className="pv-claim-who">
+            <i className="pv-dot" aria-hidden="true" />
+            <b>{cand.name}</b>
+          </span>
+        )}
+        <span className="pv-grow" />
+        <TimeChip label={time} onClick={() => onSeekMs(c.start_ms)} quiet />
       </header>
 
       <blockquote className={`pv-quote ${dup ? "is-small" : ""}`}>“{c.quote}”</blockquote>
@@ -126,7 +129,6 @@ export const ClaimCard = memo(function ClaimCard({
       {working && (
         <p className="pv-working-note">
           <span className="pv-skel" aria-hidden="true">
-            <span />
             <span />
           </span>
           <span className="sr-only">A IA está buscando fontes para esta afirmação.</span>
@@ -163,28 +165,30 @@ export const ClaimCard = memo(function ClaimCard({
 
 /** Avaliação da IA de uma fala: uma linha de dados + justificativa expansível. */
 export const Assessment = memo(function Assessment({ q }: { q: Quality }) {
-  const pills: { label: string; value: string; flag: boolean }[] = [
-    { label: "Respondeu", value: q.answered_question ? "sim" : "não", flag: !q.answered_question },
-    { label: "Evasão", value: `${q.evasion}/10`, flag: q.evasion >= 6 },
+  // Uma linha de texto (sem pílulas): só o que foge do normal ganha cor.
+  const items: { label: string; value: string; flag: boolean }[] = [
+    { label: q.answered_question ? "Respondeu à pergunta" : "Não respondeu à pergunta", value: "", flag: !q.answered_question },
+    { label: "evasão", value: String(q.evasion), flag: q.evasion >= 6 },
   ];
-  if (typeof q.substance === "number") pills.push({ label: "Substância", value: `${q.substance}/10`, flag: q.substance <= 3 });
-  pills.push({ label: "Clareza", value: `${q.clarity}/10`, flag: q.clarity <= 3 });
+  if (typeof q.substance === "number") items.push({ label: "substância", value: String(q.substance), flag: q.substance <= 3 });
+  items.push({ label: "clareza", value: String(q.clarity), flag: q.clarity <= 3 });
   return (
     <details className="pv-assess">
       <summary>
-        <span className="pv-assess-tag">Avaliação</span>
-        <span className="pv-assess-pills">
-          {pills.map((p) => (
+        <span className="pv-assess-line">
+          {items.map((p) => (
             <span key={p.label} className={`pv-pill ${p.flag ? "is-flag" : ""}`}>
-              {p.label} <b>{p.value}</b>
+              {p.label}
+              {p.value && <b>{p.value}</b>}
             </span>
           ))}
           {q.personal_attack && (
             <span className="pv-pill is-attack">
               <IconWarn size={12} />
-              Ataque pessoal
+              ataque pessoal
             </span>
           )}
+          <span className="sr-only">(notas de 0 a 10)</span>
         </span>
         <span className="pv-assess-more">
           por quê
