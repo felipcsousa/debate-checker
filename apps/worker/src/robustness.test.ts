@@ -4,7 +4,7 @@ import { Pacer, FRAME_BYTES, FRAME_MS } from "./audio.ts";
 import { ClockMap, StallWatchdog, liveResumeMs } from "./clock.ts";
 import { isTransientDbError, withRetry, DB_RETRY_DELAYS_MS } from "./retry.ts";
 import { nextSessionNo, prefixSpeaker, sessionOfLabel } from "./speakerLabels.ts";
-import { shouldReanalyzeSkipped } from "./analysis.ts";
+import { SEGMENT_MAX_ATTEMPTS, segmentOutcome, shouldReanalyzeSkipped } from "./analysis.ts";
 
 // ---------- rótulos por sessão ----------
 test("prefixSpeaker: 1ª sessão rótulo puro, depois N:rótulo", () => {
@@ -133,4 +133,18 @@ test("shouldReanalyzeSkipped: só quando o falante resolvido é candidato", () =
   assert.equal(shouldReanalyzeSkipped("mediador", cands), false);
   assert.equal(shouldReanalyzeSkipped("outro", cands), false);
   assert.equal(shouldReanalyzeSkipped(null, cands), false);
+});
+
+test("segmentOutcome: extração falhou → segmento continua 'pending' (a varredura repete), nunca 'done' sem as afirmações", () => {
+  assert.equal(segmentOutcome(true, true, 1), "done");
+  // nota ok, extração falhou: não pode virar 'done' (a varredura só revisita 'pending')
+  assert.equal(segmentOutcome(true, false, 1), "pending");
+  assert.equal(segmentOutcome(false, true, 1), "pending");
+  assert.equal(segmentOutcome(false, false, 1), "pending");
+  // a tentativa seguinte que dá certo fecha o segmento
+  assert.equal(segmentOutcome(true, true, 2), "done");
+  // limite de tentativas: desiste com 'error'
+  assert.equal(segmentOutcome(true, false, SEGMENT_MAX_ATTEMPTS - 1), "pending");
+  assert.equal(segmentOutcome(true, false, SEGMENT_MAX_ATTEMPTS), "error");
+  assert.equal(segmentOutcome(false, false, SEGMENT_MAX_ATTEMPTS), "error");
 });

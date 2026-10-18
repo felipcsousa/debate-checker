@@ -198,7 +198,8 @@ export async function previousSegments(debateId: number, beforeStartMs: number, 
   return r.rows.reverse();
 }
 
-export async function setSegmentResult(id: number, status: "done" | "skipped" | "error", quality: Quality | null): Promise<void> {
+/** `quality` também é gravada com status 'pending' (tentativa parcial): a próxima tentativa não refaz a nota. */
+export async function setSegmentResult(id: number, status: "pending" | "done" | "skipped" | "error", quality: Quality | null): Promise<void> {
   await q("UPDATE segments SET analysis_status = $2, quality = $3::jsonb WHERE id = $1", [id, status, quality ? JSON.stringify(quality) : null]);
 }
 
@@ -249,28 +250,53 @@ export async function recentClaims(debateId: number, limit = 80): Promise<{ id: 
   return r.rows.reverse();
 }
 
-export async function insertClaim(
-  debateId: number,
-  segmentId: number,
-  c: { startMs: number; quote: string; claim: string; duplicateOf: number | null },
-): Promise<number> {
-  const start = Math.round(c.startMs);
+export interface NewClaim {
+  startMs: number;
+  quote: string;
+  claim: string;
+  duplicateOf: number | null;
+}
+
+/**
+ * Grava todas as afirmações de um segmento numa transação só: ou todas, ou nenhuma (queda no meio não deixa
+ * um conjunto parcial que trava a reextração). Idempotente: se o segmento já tem afirmações (tentativa anterior
+ * commitou e o ack se perdeu, ou outra extração chegou antes), devolve os ids existentes sem inserir.
+ */
+export async function insertClaims(segmentId: number, rows: NewClaim[]): Promise<number[]> {
+  if (!rows.length) return [];
   return withRetry(
-    async (attempt) => {
-      if (attempt > 0) {
-        const ex = await getPool().query<{ id: number }>(
-          "SELECT id FROM claims WHERE segment_id = $1 AND start_ms = $2 AND claim = $3 ORDER BY id LIMIT 1",
-          [segmentId, start, c.claim],
-        );
-        if (ex.rows[0]) return ex.rows[0].id;
+    async () => {
+      const client = await getPool().connect();
+      let failed: Error | undefined;
+      try {
+        await client.query("BEGIN");
+        // trava o segmento: duas extrações simultâneas do mesmo segmento não duplicam afirmações
+        const seg = await client.query<{ debate_id: number }>("SELECT debate_id FROM segments WHERE id = $1 FOR UPDATE", [segmentId]);
+        const debateId = seg.rows[0]?.debate_id;
+        const ex = await client.query<{ id: number }>("SELECT id FROM claims WHERE segment_id = $1 ORDER BY id", [segmentId]);
+        if (debateId === undefined || ex.rows.length) {
+          await client.query("ROLLBACK");
+          return ex.rows.map((x) => x.id);
+        }
+        const ids: number[] = [];
+        for (const c of rows) {
+          const r = await client.query<{ id: number }>(
+            `INSERT INTO claims (debate_id, segment_id, start_ms, quote, claim, duplicate_of) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+            [debateId, segmentId, Math.round(c.startMs), c.quote, c.claim, c.duplicateOf],
+          );
+          ids.push(r.rows[0]!.id);
+        }
+        await client.query("COMMIT");
+        return ids;
+      } catch (e) {
+        failed = e instanceof Error ? e : new Error(String(e));
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw e;
+      } finally {
+        client.release(failed); // conexão que falhou é descartada pelo pool
       }
-      const r = await getPool().query<{ id: number }>(
-        `INSERT INTO claims (debate_id, segment_id, start_ms, quote, claim, duplicate_of) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-        [debateId, segmentId, start, c.quote, c.claim, c.duplicateOf],
-      );
-      return r.rows[0]!.id;
     },
-    { label: "insert afirmação" },
+    { label: "insert afirmações" },
   );
 }
 
@@ -362,7 +388,10 @@ export interface SkippedSegment {
   speaker_ai: string | null;
 }
 
-/** Segmentos 'skipped' com pelo menos `minWords` palavras (pulados por mediador/outro, não por serem curtos). */
+/**
+ * Segmentos 'skipped' com pelo menos `minWords` palavras (pulados por mediador/outro, não por serem curtos).
+ * `minWords` deve ser o limite do segmentador (DEFAULT_SEGMENTER_OPTIONS.minWords), que grava 'skipped' abaixo dele.
+ */
 export async function skippedLongSegments(debateId: number, minWords: number): Promise<SkippedSegment[]> {
   const r = await q<SkippedSegment>(
     `SELECT id, speaker_label, speaker_override, speaker_ai FROM segments

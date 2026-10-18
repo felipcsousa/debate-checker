@@ -7,6 +7,7 @@ import * as db from "./db.ts";
 import { chatJson, type UrlCitation } from "./llm.ts";
 import { errMsg, log, sleep } from "./log.ts";
 import { decide, type DecisionAnswer } from "./decision.ts";
+import { DEFAULT_SEGMENTER_OPTIONS } from "./segmenter.ts";
 import { extractionPrompt, factcheckPrompt, qualityPrompt, speakerDecision, speakerPrompt, type ContextLine, type SpeakerContextLine } from "./prompts.ts";
 
 // ---------- schemas ----------
@@ -317,12 +318,14 @@ export const SPEAKER_MAP_MIN_CONFIDENCE = 0.75;
 export const SWEEP_EVERY_MS = 15_000;
 /** A análise espera no máximo isto pela atribuição de falante do próprio segmento (nunca trava a análise). */
 export const SPEAKER_WAIT_MS = 8_000;
-/** Segmento 'skipped' com este nº de palavras ou mais foi pulado por falante (mediador/outro/intervalo), não por ser curto. */
-export const MIN_ANALYZED_WORDS = 12;
+/** Tentativas por segmento (nota + extração) antes de 'error'; entre elas o segmento fica 'pending' e a varredura repete. */
+export const SEGMENT_MAX_ATTEMPTS = 3;
 
 // Ids em voo neste processo (compartilhado entre execuções: um DebateRun novo não duplica o que o anterior ainda faz).
 const inflightSegments = new Set<number>();
 const inflightClaims = new Set<number>();
+/** Tentativas já falhadas por segmento neste processo (reinício zera: o segmento 'pending' ganha novas tentativas). */
+const segmentAttempts = new Map<number, number>();
 
 export class Analyzer {
   private fastLimit = pLimit(FAST_CONCURRENCY);
@@ -416,7 +419,8 @@ export class Analyzer {
         this.enqueueSegment(id);
         n++;
       }
-      const skipped = await db.skippedLongSegments(this.debateId, MIN_ANALYZED_WORDS);
+      // 'skipped' com pelo menos minWords palavras não foi pulado por ser curto (o segmentador usa o mesmo limite): foi pelo falante
+      const skipped = await db.skippedLongSegments(this.debateId, DEFAULT_SEGMENTER_OPTIONS.minWords);
       if (skipped.length) {
         const debate = await db.getDebate(this.debateId);
         if (debate) {
@@ -541,6 +545,7 @@ export class Analyzer {
     const person = resolveSpeaker(seg, maps.map, maps.editorLabels);
     if (isSkippedSpeaker(person)) {
       await db.setSegmentResult(segmentId, "skipped", null);
+      segmentAttempts.delete(segmentId);
       log("analysis", `seg ${segmentId}: ${person} — pulado`);
       return;
     }
@@ -554,18 +559,21 @@ export class Analyzer {
     const lastQuestion = q?.seg.text ?? null;
     const lines = ctx.slice(-4).map((c) => c.line);
 
+    // nota de uma tentativa anterior já gravada não é refeita; afirmações já gravadas também não (guarda em extract)
     const [qr, er] = await Promise.allSettled([
-      this.quality(who, lines, lastQuestion, seg.text),
+      seg.quality ? Promise.resolve(seg.quality) : this.quality(who, lines, lastQuestion, seg.text),
       this.extract(seg, who),
     ]);
-    if (qr.status === "fulfilled") {
-      await db.setSegmentResult(segmentId, "done", qr.value);
-      log("analysis", `seg ${segmentId} (${who}): nota ${qr.value.score.toFixed(1)}`);
-    } else {
-      await db.setSegmentResult(segmentId, "error", null);
-      log("analysis", `seg ${segmentId}: qualidade falhou: ${errMsg(qr.reason)}`);
-    }
+    if (qr.status === "rejected") log("analysis", `seg ${segmentId}: qualidade falhou: ${errMsg(qr.reason)}`);
     if (er.status === "rejected") log("analysis", `seg ${segmentId}: extração falhou: ${errMsg(er.reason)}`);
+    const attempt = (segmentAttempts.get(segmentId) ?? 0) + 1;
+    const status = segmentOutcome(qr.status === "fulfilled", er.status === "fulfilled", attempt);
+    await db.setSegmentResult(segmentId, status, qr.status === "fulfilled" ? qr.value : null);
+    if (status === "pending") segmentAttempts.set(segmentId, attempt);
+    else segmentAttempts.delete(segmentId);
+    if (status === "done" && qr.status === "fulfilled") log("analysis", `seg ${segmentId} (${who}): nota ${qr.value.score.toFixed(1)}`);
+    else if (status === "pending") log("analysis", `seg ${segmentId}: tentativa ${attempt}/${SEGMENT_MAX_ATTEMPTS} falhou; fica 'pending' e a varredura repete`);
+    else if (status === "error") log("analysis", `seg ${segmentId}: ${attempt} tentativa(s) falharam → error`);
   }
 
   private async quality(who: string, ctx: ContextLine[], lastQuestion: string | null, text: string): Promise<Quality> {
@@ -598,7 +606,7 @@ export class Analyzer {
     });
     const knownIds = new Set(known.map((k) => k.id));
     const seenClaims = new Set<string>();
-    let created = 0;
+    const rows: db.NewClaim[] = [];
     for (const c of data.claims.slice(0, 4)) {
       let sentence = sentences.find((s) => s.i === c.sentence_index);
       if (!sentence) sentence = sentences.find((s) => squash(s.text).includes(squash(c.quote)));
@@ -611,11 +619,12 @@ export class Analyzer {
       seenClaims.add(key);
       const quote = squash(sentence.text).includes(squash(c.quote)) && c.quote.trim() ? c.quote.trim() : sentence.text;
       const dup = c.duplicate_of !== null && knownIds.has(c.duplicate_of) ? c.duplicate_of : null;
-      const id = await db.insertClaim(this.debateId, seg.id, { startMs: sentence.start_ms, quote, claim: c.claim.trim(), duplicateOf: dup });
-      created++;
-      this.enqueueClaim(id);
+      rows.push({ startMs: sentence.start_ms, quote, claim: c.claim.trim(), duplicateOf: dup });
     }
-    log("analysis", `seg ${seg.id}: ${created} afirmação(ões) registrada(s)`);
+    // uma transação só (todas ou nenhuma); as checagens só entram na fila depois do commit
+    const ids = await db.insertClaims(seg.id, rows);
+    for (const id of ids) this.enqueueClaim(id);
+    log("analysis", `seg ${seg.id}: ${ids.length} afirmação(ões) registrada(s)`);
   }
 
   // --- checagem ---
@@ -707,6 +716,16 @@ export class Analyzer {
       await db.failClaim(claimId).catch(() => undefined);
     }
   }
+}
+
+/**
+ * Status do segmento depois de uma tentativa de análise: 'done' só com nota E extração concluídas.
+ * Qualquer falha deixa 'pending' (a varredura repete; nota/afirmações já gravadas não são refeitas)
+ * até SEGMENT_MAX_ATTEMPTS, e então 'error'.
+ */
+export function segmentOutcome(qualityOk: boolean, extractOk: boolean, attempt: number): "done" | "pending" | "error" {
+  if (qualityOk && extractOk) return "done";
+  return attempt < SEGMENT_MAX_ATTEMPTS ? "pending" : "error";
 }
 
 /** Falas que nunca vão para extração de afirmações nem para a nota de qualidade (analysis_status 'skipped'). */
