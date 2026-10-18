@@ -51,8 +51,14 @@ export function HowModal({ open, onClose }: { open: boolean; onClose: () => void
           <p>
             A nota do debate (0 a 100) é uma média ponderada de cinco métricas calculadas sobre o que cada candidato disse.
             Quando uma métrica ainda não tem dados, ela sai da conta e os pesos dos demais são reajustados. Nas métricas de
-            falas, cada fala pesa pela duração (de 3 s a 60 s). Na veracidade, três checagens fictícias de nota 50 puxam
-            amostras pequenas para o meio.
+            falas, cada fala pesa pela duração (de 3 s a 60 s) e 60 s fictícios de nota 50 (de respeito, 100) puxam poucas
+            falas para o meio. Na veracidade, três checagens fictícias de nota 50 fazem o mesmo, e vereditos com pouca
+            confiança pesam menos.
+          </p>
+          <p>
+            O peso da veracidade na nota cresce com o número de checagens: quem ainda não tem nenhuma aparece com 50, mas
+            esse 50 não entra na nota, e substância e respostas diretas decidem. Promessas não são checáveis, então falar de propostas não
+            é punido, mas também não rende nota neutra cheia.
           </p>
           <table className="pv-how-table">
             <caption className="sr-only">Métricas, pesos e como cada uma é calculada</caption>

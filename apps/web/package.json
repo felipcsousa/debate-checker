@@ -8,6 +8,7 @@
     "start": "next start",
     "test": "tsx --test src/lib/*.test.ts",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test src/lib/*.test.ts",
     "seed:demo": "tsx scripts/seed-demo.ts"
   },
   "dependencies": {
