@@ -4,9 +4,11 @@ Site público com o player do YouTube do debate e, ao lado, transcrição ao viv
 fontes e placar de qualidade das respostas. O processamento roda uma vez só, num **worker** no Mac;
 os visitantes só leem o feed (cacheado na Cloudflare).
 
-- **Site:** https://web-0e6d74-debate.guaracloud.com
+- **Site:** https://www.debates.cc (`debates.cc` redireciona para `www`; o endereço antigo
+  https://web-0e6d74-debate.guaracloud.com continua funcionando)
 - **Hospedagem:** Guará Cloud, projeto `debate` — serviço web `web-0e6d74`, Postgres `postgres-d61532`.
   O deploy é automático a cada push na `main`.
+- **Domínio e CDN:** zona `debates.cc` na Cloudflare (CLI `cf`). Veja [Cloudflare](#cloudflare).
 - **Detalhes de arquitetura:** [PLAN.md](PLAN.md)
 
 ```
@@ -36,8 +38,8 @@ db/schema.sql    schema (idempotente: `pnpm db:migrate`)
 Debate de hoje: **Band, 18/10/2026, 20h** (horário de Brasília), Lula × Flávio Bolsonaro.
 - Slug: `band-2turno-2026`
 - Vídeo: [`Gqc1rQtzWUk`](https://www.youtube.com/watch?v=Gqc1rQtzWUk), live agendada no canal Band Jornalismo.
-- Página pública: https://web-0e6d74-debate.guaracloud.com/d/band-2turno-2026
-- Editor: https://web-0e6d74-debate.guaracloud.com/editor/band-2turno-2026
+- Página pública: https://www.debates.cc/d/band-2turno-2026
+- Editor: https://www.debates.cc/editor/band-2turno-2026
 
 ### 1. Até 19h
 
@@ -111,6 +113,41 @@ debate como encerrado. Depois, encerre o worker com Ctrl+C e feche o túnel.
 | OpenRouter 402 | Acabou o crédito. Recarregue em openrouter.ai. |
 | Falas atribuídas à pessoa errada | Corrija no editor com as teclas acima. Use Shift+tecla para fixar o rótulo de voz inteiro. |
 | Horários levam ao começo do vídeo | O offset está em 0. Dê play no vídeo do editor ou use "Calibrar pela ponta ao vivo". |
+
+## Cloudflare
+
+A zona `debates.cc` fica na nossa conta Cloudflare, na frente da Cloudflare da Guará.
+
+**DNS**
+- `www` é um CNAME **com proxy** para `web-0e6d74-debate.guaracloud.com` (domínio customizado na Guará).
+- A raiz `debates.cc` é um registro A de espera (`192.0.2.1`, com proxy), usado só para o redirect.
+  A Guará não aceita domínio raiz.
+
+**Configurações da zona**
+- SSL Full (strict).
+- HTTPS sempre e TLS 1.2 ou superior.
+- HTTP/3, Brotli e Early Hints.
+- Browser Cache TTL respeitando a origem.
+- Always Online.
+
+**Regras**
+| Fase | Regra |
+|------|-------|
+| Redirect | `debates.cc/*` → `https://www.debates.cc/*` (301, mantém a query string) |
+| Cache | `/api/*` e `/editor*`: sem cache |
+| Cache | `/f/*` (feed `.js`) e `/d/*` (páginas): cache na borda respeitando o `s-maxage` da origem (2 s no live, 10 s no snapshot, 30 s no HTML em ISR) |
+| Cache | `/_next/static/*` e `/candidates/*`: respeita a origem (imutável) |
+| WAF | Bloqueia métodos de escrita fora de `/api/` |
+| WAF | Bloqueia sondagens comuns (`/.env`, `/.git`, `wp-admin` etc.) |
+| Rate limit | `/api/*`: 100 requisições a cada 10 s por IP, com bloqueio de 10 s |
+
+Na Guará, `PUBLIC_BASE_URL=https://www.debates.cc` define os links absolutos usados no OG, no
+canonical e nos links de compartilhamento.
+
+Para limpar o cache depois de algo urgente (o HTML expira sozinho em 30 s):
+```bash
+cf cache purge -z debates.cc --body '{"purge_everything":true}'
+```
 
 ## Desenvolvimento
 
