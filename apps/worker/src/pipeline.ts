@@ -1,7 +1,7 @@
 // Pipeline de um debate: captura → pacer → AssemblyAI → segmentador → Postgres → análise.
 
 import { AudioCapture, Pacer } from "./audio.ts";
-import { Analyzer, SWEEP_EVERY_MS } from "./analysis.ts";
+import { Analyzer, CLAIM_DEADLINE_MS, SWEEP_EVERY_MS } from "./analysis.ts";
 import { liveResumeMs } from "./clock.ts";
 import { nextSessionNo } from "./speakerLabels.ts";
 import * as db from "./db.ts";
@@ -230,7 +230,9 @@ export class DebateRun {
       this.pacer?.stop();
       this.handleDrafts(this.segmenter.flush());
       await this.insertChain;
-      const drained = await this.analyzer.drain(kind === "error" ? 5_000 : 120_000);
+      // Parar normal espera o prazo de cada afirmação: ao fim dele toda checagem já virou veredito ou 'error'
+      // (sem isto, o debate encerrado mostraria "Verificando" para sempre).
+      const drained = await this.analyzer.drain(kind === "error" ? 5_000 : CLAIM_DEADLINE_MS + 10_000);
       if (!drained) this.tag("algumas análises ainda pendentes ao encerrar");
       this.analyzer.close();
       this.partial = null;
