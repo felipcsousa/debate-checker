@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 
@@ -104,3 +105,9 @@ export const STATIC_CONTENT_TYPE = "application/javascript; charset=utf-8";
 export const LIVE_CACHE: CachePolicy = { maxAge: 1, sMaxAge: 2, staleWhileRevalidate: 4 };
 /** /snapshot: estado completo, pesado; cliente só o usa na montagem ou ao ficar para trás. */
 export const SNAPSHOT_CACHE: CachePolicy = { maxAge: 5, sMaxAge: 10, staleWhileRevalidate: 30 };
+
+/** Atrás da Cloudflare o IP real vem em cf-connecting-ip; senão, o primeiro do x-forwarded-for. */
+export function clientIp(req: Request): string | null {
+  const raw = req.headers.get("cf-connecting-ip")?.trim() || req.headers.get("x-forwarded-for")?.split(",")[0].trim() || null;
+  return raw && isIP(raw) ? raw : null;
+}

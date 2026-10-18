@@ -174,7 +174,8 @@
 
   /* vídeo solto (só na transcrição): rola com a página e só a faixa "falando agora" gruda.
      No painel do placar o vídeo fica sempre fixo; o botão some ali. */
-  .pv[data-pane="score"] .pv-pinbtn {
+  .pv[data-pane="score"] .pv-pinbtn,
+  .pv[data-pane="crowd"] .pv-pinbtn {
     display: none;
   }
   .pv[data-pin="off"][data-pane="feed"] .pv-stage {

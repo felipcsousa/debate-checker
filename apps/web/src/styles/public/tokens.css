@@ -15,7 +15,7 @@
    Tudo sob .pv / classes pv-*; o painel do editor usa styles/editor.css.
    Dividido em arquivos importados em ordem por app/(public)/layout.tsx — a ordem é a
    da cascata: tokens, base, scoreboard, stage, feed, cards, spotlight-summary,
-   timeline, metrics, chrome, responsive, tv.
+   timeline, metrics, chrome, crowd, responsive, tv.
    ========================================================================== */
 
 .pv-fonts {

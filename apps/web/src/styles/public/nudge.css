@@ -1,0 +1,238 @@
+/* Página pública (nudge.css): lembrete discreto de compartilhar (ShareNudge). Ordem de import em app/(public)/layout.tsx. */
+
+/* botões com .pv na frente: vencem `.pv button { color: inherit }` */
+
+/* desktop: cartão no canto inferior esquerdo, sob o player (cobre no máximo o aviso de IA) */
+.pv-nudge {
+  position: fixed;
+  left: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 80;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "text x"
+    "actions actions";
+  gap: 10px 8px;
+  width: min(340px, calc(100vw - 32px));
+  padding: 14px 12px 12px 14px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 12px;
+  background: var(--pv-surface);
+  color: var(--pv-ink);
+  box-shadow: var(--pv-shadow-lg);
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+  transition:
+    opacity 0.24s var(--pv-ease),
+    transform 0.26s var(--pv-ease);
+}
+.pv-nudge.is-in {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.pv-nudge-text {
+  grid-area: text;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.pv-nudge-title {
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.pv-nudge-msg {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--pv-ink-2);
+  text-wrap: pretty;
+}
+
+/* tempo até sumir sozinho: filete que encolhe no topo (pausa com mouse/foco) */
+.pv-nudge-timer {
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--pv-rule-2);
+  transform-origin: left;
+}
+.pv-nudge.is-in .pv-nudge-timer {
+  animation: pv-nudge-timer var(--nudge-ms, 25s) linear forwards;
+}
+@keyframes pv-nudge-timer {
+  to {
+    transform: scaleX(0);
+  }
+}
+.pv-nudge-short {
+  display: none;
+}
+
+.pv-nudge-actions {
+  grid-area: actions;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pv .pv-nudge-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 999px;
+  background: var(--pv-surface);
+  color: var(--pv-ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    transform 0.1s;
+}
+.pv .pv-nudge-btn:hover {
+  background: var(--pv-sunken);
+}
+.pv .pv-nudge-btn.is-main {
+  border-color: var(--pv-strong);
+  background: var(--pv-strong);
+  color: var(--pv-bg);
+}
+.pv .pv-nudge-btn.is-main:hover {
+  background: var(--pv-ink-2);
+  border-color: var(--pv-ink-2);
+}
+.pv .pv-nudge-btn:active {
+  transform: scale(0.97);
+}
+.pv .pv-nudge-x {
+  grid-area: x;
+  align-self: start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -6px -4px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--pv-ink-3);
+  cursor: pointer;
+}
+.pv .pv-nudge-x:hover {
+  background: var(--pv-sunken);
+  color: var(--pv-ink);
+}
+.pv .pv-nudge-btn:focus-visible,
+.pv .pv-nudge-x:focus-visible {
+  outline: 2px solid var(--pv-strong);
+  outline-offset: 2px;
+}
+
+/* celular: barra fina na base, um botão principal e o X */
+@media (max-width: 719px) {
+  .pv-nudge {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "text actions x";
+    align-items: center;
+    gap: 8px;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom)) 14px;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    transform: translateY(100%);
+  }
+  .pv-nudge-long {
+    display: none;
+  }
+  .pv-nudge-short {
+    display: block;
+  }
+  .pv-nudge-title {
+    font-size: 14.5px;
+  }
+  .pv-nudge-msg {
+    font-size: 12.5px;
+    line-height: 1.3;
+  }
+  .pv-nudge-actions {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .pv .pv-nudge-btn {
+    height: 40px;
+    padding: 0 14px;
+  }
+  /* sem Web Share há dois botões: só os ícones do secundário, para a barra continuar fina */
+  .pv .pv-nudge-btn:not(.is-main) span {
+    display: none;
+  }
+  .pv .pv-nudge-btn:not(.is-main) {
+    width: 40px;
+    padding: 0;
+  }
+  .pv-nudge-timer {
+    left: 0;
+    right: 0;
+    border-radius: 0;
+  }
+  .pv .pv-nudge-x {
+    align-self: center;
+    width: 40px;
+    height: 40px;
+    margin: 0;
+  }
+}
+
+/* celular na aba Torcida: o painel encolhe a altura da barra, e a caixa do chat fica acima dela */
+@media (max-width: 719px) {
+  .pv[data-pane="crowd"]:has(.pv-nudge.is-in):not(:has(.pv-chat-input:focus)) .pv-pane-crowd {
+    padding-bottom: calc(58px + env(safe-area-inset-bottom));
+  }
+  .pv-nudge-title,
+  .pv-nudge-short {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* celular/tablet: com o campo do chat em foco (teclado aberto), o lembrete não cobre a caixa de texto */
+@media (max-width: 1023px) {
+  .pv:has(.pv-chat-input:focus) .pv-nudge {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pv-nudge,
+  .pv .pv-nudge-btn {
+    transition: none;
+  }
+  .pv-nudge,
+  .pv .pv-nudge-btn:active {
+    transform: none;
+  }
+  .pv-nudge-timer {
+    display: none;
+  }
+}

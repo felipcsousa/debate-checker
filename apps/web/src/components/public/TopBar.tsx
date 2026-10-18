@@ -70,6 +70,7 @@ export const TopBar = memo(function TopBar({
       <button
         type="button"
         className="pv-iconbtn pv-tvbtn"
+        data-tour="tv"
         aria-pressed={tv}
         aria-label="Tela cheia"
         title={tv ? "Sair da tela cheia (Esc)" : "Tela cheia (F)"}

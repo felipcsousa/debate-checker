@@ -2,22 +2,8 @@
 
 import { useEffect, useState } from "react";
 import type { DebateStatus } from "@debate/shared";
-import { audienceDisplay, PRESENCE_INTERVAL_MS, VISITOR_ID_RE } from "./audience";
-
-const VISITOR_KEY = "dc-visitor";
-let memoryVisitor: string | undefined;
-
-function visitorId(): string {
-  try {
-    const saved = localStorage.getItem(VISITOR_KEY);
-    if (saved && VISITOR_ID_RE.test(saved)) return saved;
-    const id = (memoryVisitor ??= crypto.randomUUID());
-    localStorage.setItem(VISITOR_KEY, id);
-    return id;
-  } catch {
-    return (memoryVisitor ??= crypto.randomUUID());
-  }
-}
+import { audienceDisplay, PRESENCE_INTERVAL_MS } from "./audience";
+import { visitorId } from "./visitor";
 
 export function useAudience(slug: string, status: DebateStatus, startsAt: string | null) {
   const [sample, setSample] = useState<{ slug: string; count: number; skew: number; at: number } | null>(null);

@@ -24,10 +24,13 @@ import { Summary } from "./public/Summary";
 import { HowModal } from "./public/HowModal";
 import { Toast } from "./public/Toast";
 import { TvTicker } from "./public/TvTicker";
+import { Tour } from "./public/Tour";
 import { IconInfo } from "./public/ui";
 import { isWorking } from "./public/Cards";
+import { CrowdPane, CrowdTab, useCrowdPref } from "./public/Crowd";
+import { ShareNudge } from "./public/ShareNudge";
 
-type Pane = "feed" | "score";
+type Pane = "feed" | "score" | "crowd";
 type Phase = "pre" | "live" | "ended";
 
 const PIN_KEY = "dc-pin";
@@ -51,6 +54,17 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   const status = debate.status;
   const audience = useAudience(slug, status, debate.starts_at);
   const { tv, toggle: toggleTv } = useTvMode();
+  // Torcida + chat: terceira aba da lateral, desligável (fica só um ícone na fileira de abas).
+  const crowd = useCrowdPref();
+  const { enable: enableCrowd, disable: disableCrowd } = crowd;
+  const openCrowd = useCallback(() => {
+    enableCrowd();
+    setPane("crowd");
+  }, [enableCrowd]);
+  const hideCrowd = useCallback(() => {
+    disableCrowd();
+    setPane((p) => (p === "crowd" ? "feed" : p));
+  }, [disableCrowd]);
   useGaHeartbeat(slug, status);
 
   // Fase da página. O "agora" da contagem regressiva fica no cliente (PlayerCountdown):
@@ -230,7 +244,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   const itemCount = useMemo(() => live.turns.reduce((a, t) => a + t.segs.length, 0) + live.claimItems.length, [live]);
   const seenCount = useRef<number | null>(null);
   if (pane === "feed" || !loaded) seenCount.current = itemCount;
-  const unreadFeed = pane === "score" && seenCount.current != null ? Math.max(0, itemCount - seenCount.current) : 0;
+  const unreadFeed = pane !== "feed" && seenCount.current != null ? Math.max(0, itemCount - seenCount.current) : 0;
 
   // Vídeo fixo no topo (celular): escolha do visitante, guardada neste navegador.
   useEffect(() => {
@@ -334,7 +348,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
 
         <div className="pv-side">
           <div className="pv-tabs" role="group" aria-label="Seções">
-            <button type="button" aria-pressed={pane === "feed"} aria-controls="feed" className="pv-tab" onClick={() => setPane("feed")}>
+            <button type="button" aria-pressed={pane === "feed"} aria-controls="feed" data-tour="feed" className="pv-tab" onClick={() => setPane("feed")}>
               {phase === "live" && <span className="pv-live-dot" aria-hidden="true" />}
               <span>{phase === "ended" ? "Transcrição" : "Ao vivo"}</span>
               {unreadFeed > 0 && (
@@ -343,9 +357,10 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
                 </span>
               )}
             </button>
-            <button type="button" aria-pressed={pane === "score"} aria-controls="score" className="pv-tab" onClick={() => setPane("score")}>
-              <span>{phase === "ended" ? "Resumo e placar" : "Placar e linha do tempo"}</span>
+            <button type="button" aria-pressed={pane === "score"} aria-controls="score" data-tour="score" className="pv-tab" onClick={() => setPane("score")}>
+              <span>{phase === "ended" ? "Resumo" : "Placar"}</span>
             </button>
+            <CrowdTab on={crowd.on} active={pane === "crowd"} onOpen={openCrowd} focusRef={crowd.focusRef} />
           </div>
 
           <Feed
@@ -377,6 +392,8 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
             <Timeline candidates={candidates} markers={markers} spans={spans} totalS={totalS} getTime={getTime} onSeek={seekS} onPick={jumpTo} />
             <Metrics scores={scores} loaded={loaded} onHow={openHow} />
           </div>
+
+          {crowd.on && <CrowdPane slug={slug} candidates={candidates} status={status} active={pane === "crowd" && !tv} onHide={hideCrowd} />}
         </div>
       </div>
 
@@ -384,6 +401,8 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
 
       <HowModal open={howOpen} onClose={closeHow} />
       <Toast />
+      <Tour tv={tv} />
+      <ShareNudge slug={slug} title={debate.title} candidates={candidates} tv={tv} />
     </div>
   );
 }
