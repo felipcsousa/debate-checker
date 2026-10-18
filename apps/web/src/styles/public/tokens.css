@@ -47,6 +47,9 @@ body {
   --pv-rule-2: #cbc8bd;
   --pv-strong: #16150f;
   --pv-live: #c4231a;
+  --pv-pix: #0d7a5f;
+  --pv-pix-bg: rgba(13, 122, 95, 0.09);
+  --pv-pix-ink: #ffffff;
   --pv-warn-fg: #8a3d00;
   --pv-warn-bg: #fbe9d7;
   --pv-mark: #fff0a3;
@@ -106,6 +109,9 @@ body {
   --pv-rule-2: #3e3e39;
   --pv-strong: #efede6;
   --pv-live: #ff5b4f;
+  --pv-pix: #3fcaa6;
+  --pv-pix-bg: rgba(63, 202, 166, 0.12);
+  --pv-pix-ink: #07231b;
   --pv-warn-fg: #f2b072;
   --pv-warn-bg: #33210f;
   --pv-mark: rgba(255, 214, 64, 0.2);

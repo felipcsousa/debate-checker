@@ -24,6 +24,7 @@ import { Summary } from "./public/Summary";
 import { HowModal } from "./public/HowModal";
 import { Toast } from "./public/Toast";
 import { TvTicker } from "./public/TvTicker";
+import { TvPix } from "./public/TvPix";
 import { Tour } from "./public/Tour";
 import { IconInfo } from "./public/ui";
 import { isWorking } from "./public/Cards";
@@ -398,6 +399,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
       </div>
 
       {tv && <TvTicker item={latest} candidates={candidates} />}
+      {tv && <TvPix slug={slug} />}
 
       <HowModal open={howOpen} onClose={closeHow} />
       <Toast />

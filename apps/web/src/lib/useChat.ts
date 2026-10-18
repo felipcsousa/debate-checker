@@ -39,7 +39,13 @@ export function cleanText(s: string): string {
 function isMsg(m: unknown): m is ChatMessage {
   if (!m || typeof m !== "object") return false;
   const o = m as Record<string, unknown>;
-  return Number.isInteger(o.id) && typeof o.nick === "string" && typeof o.text === "string" && typeof o.at === "number";
+  if (!(Number.isInteger(o.id) && typeof o.nick === "string" && typeof o.text === "string" && typeof o.at === "number")) return false;
+  // pix malformado não derruba a mensagem: só perde o destaque.
+  if (o.pix !== undefined) {
+    const p = o.pix as Record<string, unknown> | null;
+    if (!p || typeof p !== "object" || !Number.isInteger(p.amount) || (p.amount as number) < 0 || typeof p.currency !== "string") delete o.pix;
+  }
+  return true;
 }
 
 function merge(prev: ChatMessage[], incoming: ChatMessage[], deleted: ReadonlySet<number>): ChatMessage[] {
