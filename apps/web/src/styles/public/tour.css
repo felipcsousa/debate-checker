@@ -106,15 +106,16 @@
   font-weight: 600;
   cursor: pointer;
 }
-.pv-tour-skip {
+/* .pv-tour na frente: vence `.pv button { color: inherit }`. */
+.pv-tour .pv-tour-skip {
   border: 0;
   background: transparent;
   color: var(--pv-ink-3);
 }
-.pv-tour-skip:hover {
+.pv-tour .pv-tour-skip:hover {
   color: var(--pv-ink);
 }
-.pv-tour-next {
+.pv-tour .pv-tour-next {
   border: 1px solid var(--pv-strong);
   background: var(--pv-strong);
   color: var(--pv-bg);
