@@ -30,7 +30,7 @@ export async function POST(req: Request, { params }: Ctx) {
   if (req.headers.get("sec-fetch-site") === "cross-site") return fail(403, "Origem inválida.");
   if (!req.headers.get("content-type")?.startsWith("application/json")) return fail(415, "Envie JSON.");
   if (Number(req.headers.get("content-length")) > 256) return fail(413, "Corpo muito grande.");
-  const body = await readBody(req);
+  const body = await readBody(req, 256);
   if (typeof body?.visitorId !== "string" || !VISITOR_ID_RE.test(body.visitorId)) return fail(400, "Visitante inválido.");
   const visitorId = body.visitorId.toLowerCase();
   if (body.choice !== null && typeof body.choice !== "string") return fail(400, "Opção inválida.");
