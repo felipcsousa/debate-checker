@@ -173,12 +173,12 @@ export const Avatar = memo(function Avatar({ candidate, size = 40 }: { candidate
   const [broken, setBroken] = useState<string | null>(null);
   const photo = candidate.photo_url && validPhotoUrl(candidate.photo_url) ? candidate.photo_url : null;
   const showPhoto = photo && broken !== photo;
-  const style: CSSProperties = {
+  // Tamanho por variável (não por width/height inline): o CSS pode reduzir o avatar sem !important.
+  const style = {
     ...candVars(candidate),
-    width: size,
-    height: size,
-    fontSize: Math.round(size * 0.36),
-  };
+    "--av": `${size}px`,
+    "--av-fs": `${Math.round(size * 0.36)}px`,
+  } as CSSProperties;
   return (
     <span className={`pv-avatar pv-cv ${showPhoto ? "has-photo" : ""}`} style={style} aria-hidden="true">
       {showPhoto ? (

@@ -223,11 +223,11 @@ function Specimen() {
           </p>
           <blockquote className="hm-spec-quote">
             “Nós geramos empregos como nunca.{" "}
-            <mark>O desemprego caiu pela metade em quatro anos</mark>, e a renda voltou a crescer.”
+            <mark className="pv-v-impreciso">O desemprego caiu pela metade em quatro anos</mark>, e a renda voltou a crescer.”
           </blockquote>
         </div>
       </div>
-      <div className="hm-spec-check">
+      <div className="hm-spec-check pv-v-impreciso">
         <div className="hm-spec-check-head">
           <VerdictSeal verdict="impreciso" />
           <span className="hm-spec-check-label">Checagem</span>

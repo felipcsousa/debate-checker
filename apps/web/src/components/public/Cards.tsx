@@ -177,13 +177,13 @@ export const Assessment = memo(function Assessment({ q }: { q: Quality }) {
       <summary>
         <span className="pv-assess-line">
           {items.map((p) => (
-            <span key={p.label} className={`pv-pill ${p.flag ? "is-flag" : ""}`}>
+            <span key={p.label} className={`pv-meta-item ${p.flag ? "is-flag" : ""}`}>
               {p.label}
               {p.value && <b>{p.value}</b>}
             </span>
           ))}
           {q.personal_attack && (
-            <span className="pv-pill is-attack">
+            <span className="pv-meta-item is-attack">
               <IconWarn size={12} />
               ataque pessoal
             </span>
