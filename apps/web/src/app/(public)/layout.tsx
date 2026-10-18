@@ -1,6 +1,17 @@
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
-import "@/styles/public/public.css";
+// Ordem da cascata: não reordenar (responsive.css por último sobrepõe as seções).
+import "@/styles/public/tokens.css";
+import "@/styles/public/base.css";
+import "@/styles/public/scoreboard.css";
+import "@/styles/public/stage.css";
+import "@/styles/public/feed.css";
+import "@/styles/public/cards.css";
+import "@/styles/public/spotlight-summary.css";
+import "@/styles/public/timeline.css";
+import "@/styles/public/metrics.css";
+import "@/styles/public/chrome.css";
+import "@/styles/public/responsive.css";
 
 // Fontes hospedadas junto do app (OFL; sem depender de rede no build ou no navegador).
 // Source Serif 4: títulos, manchete e citações. Libre Franklin: interface e números (tabulares).

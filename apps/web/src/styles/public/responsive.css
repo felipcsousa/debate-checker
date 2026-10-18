@@ -1,0 +1,383 @@
+/* Página pública (responsive.css): Ajustes por tamanho de tela: desktop, celular/tablet e telas estreitas. Ordem de import em app/(public)/layout.tsx. */
+
+/* =========================================================================
+   Desktop (≥ 1024px): a página ocupa a tela; vídeo + placar à esquerda e a
+   coluna ao vivo à direita, cada uma rolando por dentro.
+   ========================================================================= */
+
+@media (min-width: 1024px) {
+  /* Só a página do debate (DebateView) trava na altura da tela; a home rola normalmente. */
+  .pv-room {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .pv-stagecol,
+  .pv-feedcol,
+  .pv-pane-score {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--pv-rule-2) transparent;
+  }
+  .pv-stagecol {
+    padding-bottom: 8px;
+  }
+  .pv-side {
+    overflow: hidden;
+  }
+  .pv-feedcol,
+  .pv-pane-score {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .pv-feed-head {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+
+  /* As laterais do placar têm a largura da coluna da transcrição, para o filete do
+     candidato da direita continuar exatamente no filete da coluna. O filete fica no
+     bloco da direita (não no centro) para cair no mesmo pixel que a borda de .pv-side. */
+  .pv-score-grid {
+    grid-template-columns: var(--pv-feed-w) minmax(0, 1fr) var(--pv-feed-w);
+  }
+  .pv-score-mid {
+    border-right: 0;
+  }
+  .pv-cb.is-b {
+    box-shadow: inset 1px 0 0 var(--pv-rule);
+  }
+}
+
+/* Telas baixas de desktop: placar mais enxuto, mais espaço para o vídeo. */
+@media (min-width: 1024px) and (max-height: 820px) {
+  .pv-cb {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  .pv-cb-num {
+    font-size: 42px;
+  }
+  .pv-cb .pv-avatar {
+    width: 42px;
+    height: 42px;
+  }
+  .pv-score-mid {
+    padding-top: 10px;
+    padding-bottom: 8px;
+  }
+  .pv-now.is-speaking .pv-now-text {
+    height: calc(2 * 1.5em);
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .pv-cb-name small {
+    display: none;
+  }
+}
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .pv-cb-num {
+    font-size: 44px;
+  }
+}
+
+/* =========================================================================
+   Celular e tablet (< 1024px): uma coluna. O vídeo e a faixa "falando agora"
+   grudam no topo (ou só a faixa, se o vídeo estiver solto); as abas grudam
+   logo abaixo e alternam entre a transcrição e o placar/linha do tempo.
+   ========================================================================= */
+
+@media (max-width: 1023px) {
+  .pv {
+    --pv-pad: 16px;
+    --pv-col: 16px;
+  }
+  .pv-main,
+  .pv-stagecol,
+  .pv-side {
+    display: contents;
+  }
+  .pv-top {
+    order: 0;
+  }
+  .pv-conn {
+    order: 1;
+  }
+  .pv-stage {
+    order: 2;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    width: 100%;
+    min-width: 0;
+    background: var(--pv-bg);
+  }
+  .pv-score {
+    order: 3;
+  }
+  .pv-notice {
+    order: 5;
+    width: auto;
+    margin: 0;
+    padding: 10px var(--pv-pad);
+    border-top: 0;
+    border-bottom: 1px solid var(--pv-rule);
+    font-size: 12px;
+  }
+  .pv-tabs {
+    order: 6;
+    position: sticky;
+    top: var(--pv-stick);
+    z-index: 25;
+  }
+  .pv-feedcol {
+    order: 7;
+    min-height: 60vh;
+  }
+  .pv-pane-score {
+    order: 8;
+    min-height: 60vh;
+    padding: 20px var(--pv-pad) 32px;
+    background: var(--pv-bg);
+  }
+
+  .pv-player .player-frame {
+    border-radius: 0;
+  }
+  .pv-now {
+    padding: 8px var(--pv-pad) 9px;
+    border: 0;
+    border-bottom: 1px solid var(--pv-rule);
+    border-radius: 0;
+    box-shadow: 0 6px 14px -12px rgba(0, 0, 0, 0.5);
+  }
+  .pv-now::before {
+    left: 0;
+    right: 0;
+  }
+  .pv-now-text {
+    font-size: 16px;
+  }
+  .pv-now.is-speaking .pv-now-text {
+    height: calc(2 * 1.5em);
+  }
+  .pv-now:not(.is-speaking) .pv-now-text {
+    font-size: 14.5px;
+    -webkit-line-clamp: 2;
+  }
+  .pv-pinbtn {
+    display: inline-flex;
+  }
+
+  /* vídeo solto (só na transcrição): rola com a página e só a faixa "falando agora" gruda.
+     No painel do placar o vídeo fica sempre fixo; o botão some ali. */
+  .pv[data-pane="score"] .pv-pinbtn {
+    display: none;
+  }
+  .pv[data-pin="off"][data-pane="feed"] .pv-stage {
+    display: contents;
+  }
+  .pv[data-pin="off"][data-pane="feed"] .pv-player {
+    order: 2;
+  }
+  .pv[data-pin="off"][data-pane="feed"] .pv-now {
+    order: 2;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+
+  .pv-feed-head {
+    padding: 12px var(--pv-col) 10px;
+  }
+  .pv-claim {
+    scroll-margin-top: calc(var(--pv-stick) + 62px);
+  }
+  .pv-new {
+    position: fixed;
+    top: calc(var(--pv-stick) + 58px);
+  }
+  .pv-spot {
+    margin: 12px var(--pv-col) 10px;
+  }
+
+  /* placar compacto */
+  .pv-score-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "a b"
+      "mid mid";
+  }
+  .pv-cb.is-a {
+    grid-area: a;
+  }
+  .pv-cb.is-b {
+    grid-area: b;
+    border-left: 1px solid var(--pv-rule);
+  }
+  .pv-score-mid {
+    grid-area: mid;
+    grid-auto-flow: row;
+    padding: 8px var(--pv-pad) 10px;
+    border-inline: 0;
+    border-top: 1px solid var(--pv-rule);
+  }
+  .pv[data-cols]:not([data-cols="2"]) .pv-score-grid {
+    grid-template-columns: 1fr;
+    grid-template-areas: none;
+  }
+  .pv[data-cols]:not([data-cols="2"]) .pv-cb,
+  .pv[data-cols]:not([data-cols="2"]) .pv-score-mid {
+    grid-area: auto;
+  }
+}
+
+@media (max-width: 719px) {
+  .pv-top {
+    gap: 8px;
+    padding-inline: var(--pv-pad);
+  }
+  .pv-title {
+    display: none;
+  }
+  .pv-top .pv-iconbtn {
+    width: 36px;
+    height: 36px;
+  }
+  .pv-tab {
+    padding: 0 6px;
+    font-size: 13.5px;
+  }
+
+  .pv-cb {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "av sc"
+      "id id";
+    align-items: center;
+    gap: 6px 10px;
+    padding: 10px var(--pv-pad) 10px;
+  }
+  .pv-cb.is-b {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "sc av"
+      "id id";
+  }
+  .pv-cb .pv-avatar {
+    width: 40px;
+    height: 40px;
+    font-size: 14px;
+  }
+  .pv-cb-name {
+    font-size: 16px;
+  }
+  .pv-cb-name small {
+    display: none;
+  }
+  .pv-cb-num {
+    font-size: 36px;
+  }
+  .pv-cb-score small {
+    font-size: 9.5px;
+  }
+  .pv-cb-sub {
+    font-size: 11.5px;
+  }
+  .pv-tally-i {
+    height: 18px;
+    padding: 0 5px;
+    font-size: 10.5px;
+  }
+  .pv-headline {
+    font-size: 16px;
+  }
+
+  .pv-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-inline: calc(-1 * var(--pv-pad));
+    padding-inline: var(--pv-pad);
+  }
+  .pv-filters::-webkit-scrollbar {
+    display: none;
+  }
+  .pv-seg {
+    flex: none;
+  }
+  .pv-seg button {
+    padding: 0 10px;
+  }
+
+  .pv-text {
+    font-size: 16.5px;
+  }
+  .pv-claim {
+    padding: 11px 12px 11px 14px;
+  }
+  .pv-spot-quote {
+    font-size: 16.5px;
+  }
+  .pv-summary {
+    padding: 16px 14px;
+  }
+  .pv-sum-num b {
+    font-size: 40px;
+  }
+  .pv-modal-box > header,
+  .pv-modal-body {
+    padding-inline: 18px;
+  }
+}
+
+@media (max-width: 479px) {
+  .pv-cdo {
+    inset: 8px 8px auto 8px;
+  }
+  .pv-cdo-chip {
+    gap: 2px 7px;
+    padding-left: 10px;
+    font-size: 12px;
+  }
+  .pv-viewers-word,
+  .pv-top:has(.pv-viewers) .pv-status-clock {
+    display: none;
+  }
+  .pv-viewers {
+    padding: 0 8px;
+  }
+}
+@media (max-width: 439px) {
+  .pv-brand-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+/* Celular deitado: não dá para grudar o vídeo; só a faixa acompanha. */
+@media (max-width: 1023px) and (max-height: 520px) {
+  .pv-stage {
+    position: static;
+    display: contents;
+  }
+  .pv-player {
+    order: 2;
+  }
+  .pv-now {
+    order: 2;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+  .pv-pinbtn {
+    display: none;
+  }
+}

@@ -1,0 +1,238 @@
+/* Página pública (feed.css): Coluna ao vivo: lista do feed e turnos de fala. Ordem de import em app/(public)/layout.tsx. */
+
+/* ---------------------------- coluna ao vivo (feed) ------------------------- */
+
+.pv-feedcol {
+  position: relative;
+  min-width: 0;
+  background: var(--pv-surface);
+}
+.pv-feed-head {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 14px var(--pv-col) 12px;
+  border-bottom: 1px solid var(--pv-rule);
+  background: var(--pv-surface);
+  scroll-margin-top: calc(var(--pv-stick) + 50px);
+}
+.pv-filters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pv-seg {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--pv-sunken);
+}
+.pv-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--pv-ink-2);
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s;
+}
+.pv-seg button:hover {
+  color: var(--pv-ink);
+}
+.pv-seg button[aria-pressed="true"] {
+  background: var(--pv-surface);
+  color: var(--pv-ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+:root[data-theme="dark"] .pv-seg button[aria-pressed="true"] {
+  background: var(--pv-rule-2);
+}
+.pv-count {
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--pv-rule);
+  font-size: 11px;
+  font-weight: 750;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pv-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--cand);
+}
+.pv-new {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--pv-strong);
+  color: var(--pv-bg);
+  font-size: 13px;
+  font-weight: 750;
+  transform: translateX(-50%);
+  box-shadow: var(--pv-shadow-lg);
+  white-space: nowrap;
+}
+.pv-loading {
+  display: grid;
+  gap: 14px;
+  padding: 20px var(--pv-col);
+}
+.pv-loading span {
+  display: block;
+  height: 64px;
+  border-radius: 10px;
+  background: var(--pv-sunken);
+}
+.pv-empty {
+  padding: 28px var(--pv-col);
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--pv-ink-3);
+  text-wrap: pretty;
+}
+.pv-more {
+  display: block;
+  width: calc(100% - 2 * var(--pv-col));
+  margin: 16px var(--pv-col) 24px;
+  height: 40px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 999px;
+  background: var(--pv-surface);
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--pv-ink-2);
+}
+.pv-more:hover {
+  border-color: var(--pv-ink-3);
+  color: var(--pv-ink);
+}
+
+/* turnos: uma pessoa com a palavra, parágrafos em ordem; checagens presas à frase */
+
+.pv-feed.is-claims {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px 8px;
+}
+.pv-turn {
+  position: relative;
+  padding: 16px var(--pv-col);
+  border-bottom: 1px solid var(--pv-rule);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
+.pv-turn.is-cand::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--pv-col) - 11px);
+  top: 16px;
+  bottom: 16px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--cand);
+}
+.pv-turn.is-live {
+  background: var(--pv-surface-2);
+}
+.pv-turn-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 22px;
+  margin-bottom: 4px;
+}
+.pv-turn-name {
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--pv-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-turn-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pv-ink-3);
+}
+.pv-turn-live .pv-live-dot {
+  background: var(--cand);
+}
+.pv-turn.is-host,
+.pv-turn.is-unknown {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.pv-turn.is-host .pv-turn-name,
+.pv-turn.is-unknown .pv-turn-name {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--pv-ink-3);
+}
+.pv-turn.is-unknown .pv-turn-name {
+  font-style: italic;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  font-size: 12px;
+}
+.pv-para + .pv-para {
+  margin-top: 10px;
+}
+.pv-text {
+  font-family: var(--serif);
+  font-size: 17px;
+  line-height: 1.62;
+  color: var(--pv-ink);
+  text-wrap: pretty;
+}
+.pv-turn.is-host .pv-text,
+.pv-turn.is-unknown .pv-text {
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--pv-ink-2);
+}
+.pv-text .pv-time.is-quiet {
+  vertical-align: 1px;
+  margin-right: 2px;
+}
+.pv-hl {
+  background: none;
+  color: inherit;
+  text-decoration: underline solid var(--v-mk);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.24em;
+}
+.pv-hl.is-working {
+  text-decoration: underline dotted var(--pv-ink-3);
+  text-decoration-thickness: 1.5px;
+}

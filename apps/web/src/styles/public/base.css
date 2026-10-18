@@ -1,0 +1,277 @@
+/* Página pública (base.css): Base: reset sob .pv, utilitários, avatar e cabeçalho. Ordem de import em app/(public)/layout.tsx. */
+
+/* --------------------------------- base ---------------------------------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+:where(.pv h1, .pv h2, .pv h3, .pv p, .pv ul, .pv ol, .pv blockquote, .pv dl, .pv dd, .pv figure) {
+  margin: 0;
+}
+:where(.pv ul, .pv ol) {
+  padding: 0;
+  list-style: none;
+}
+.pv button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Reset de link sem especificidade: qualquer classe (.hm-btn, .pv-brand…) o sobrepõe. */
+:where(.pv a) {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+:where(.pv a:hover) {
+  text-decoration-thickness: 2px;
+}
+.pv ::selection {
+  background: var(--pv-select);
+}
+.pv :focus-visible {
+  outline: 2px solid var(--pv-strong);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.pv .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.pv-num,
+.pv-tabular {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.pv-grow {
+  flex: 1 1 auto;
+}
+.pv-muted {
+  color: var(--pv-ink-3);
+  font-size: 13.5px;
+}
+.pv-dim {
+  color: var(--pv-ink-3);
+}
+.pv-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--pv-ink-2);
+  text-decoration: underline;
+  text-decoration-color: var(--pv-rule-2);
+  text-underline-offset: 0.25em;
+}
+.pv-link:hover {
+  color: var(--pv-ink);
+  text-decoration-color: currentColor;
+}
+.pv-link svg {
+  flex: none;
+}
+.pv-iconbtn {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 999px;
+  background: var(--pv-surface);
+  color: var(--pv-ink);
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.pv-iconbtn:hover {
+  border-color: var(--pv-ink-3);
+  background: var(--pv-surface-2);
+}
+
+.pv-live-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pv-live);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--pv-live) 50%, transparent);
+}
+
+/* Avatar: foto ou iniciais sobre um tom da cor do candidato. */
+.pv-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--av);
+  height: var(--av);
+  font-size: var(--av-fs);
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--pv-sunken);
+  background: color-mix(in srgb, var(--cand) 16%, var(--pv-surface));
+  box-shadow: inset 0 0 0 1.5px var(--cand);
+  color: var(--cand-ink);
+  font-weight: 750;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+.pv-avatar.has-photo {
+  background: var(--pv-sunken);
+  box-shadow: 0 0 0 2px var(--cand);
+}
+.pv-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ------------------------------- cabeçalho -------------------------------- */
+
+.pv-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+  padding: 8px var(--pv-pad);
+  border-bottom: 1px solid var(--pv-rule);
+  background: var(--pv-bg);
+}
+.pv .pv-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex: none;
+  text-decoration: none;
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+.pv-brand-mark {
+  position: relative;
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--pv-strong);
+}
+.pv-brand-mark i {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pv-live);
+}
+.pv-brand-mark::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 6px;
+  width: 9px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--pv-bg);
+  box-shadow: 0 4px 0 var(--pv-bg);
+}
+.pv-title {
+  min-width: 0;
+  padding-left: 14px;
+  border-left: 1px solid var(--pv-rule-2);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--pv-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--pv-rule-2);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pv-ink-2);
+  white-space: nowrap;
+}
+.pv-status.is-live {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--pv-live) 11%, var(--pv-bg));
+  color: var(--pv-live);
+}
+:root[data-theme="dark"] .pv-status.is-live {
+  background: color-mix(in srgb, var(--pv-live) 16%, var(--pv-bg));
+}
+.pv-status-clock {
+  padding-left: 8px;
+  border-left: 1px solid currentColor;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.pv-status.is-live .pv-status-clock {
+  border-left-color: color-mix(in srgb, var(--pv-live) 40%, transparent);
+}
+.pv-viewers {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--pv-sunken);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--pv-ink-2);
+  white-space: nowrap;
+}
+.pv-viewers svg {
+  color: var(--pv-live);
+}
+.pv-viewers b {
+  font-weight: 750;
+  color: var(--pv-ink);
+}
+.pv-theme .tt-sun,
+:root[data-theme="dark"] .pv-theme .tt-moon {
+  display: none;
+}
+:root[data-theme="dark"] .pv-theme .tt-sun {
+  display: block;
+}
+
+.pv-conn {
+  margin: 0;
+  padding: 8px var(--pv-pad);
+  background: var(--pv-warn-bg);
+  color: var(--pv-warn-fg);
+  font-size: 13px;
+  font-weight: 650;
+  text-align: center;
+}

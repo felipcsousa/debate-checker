@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Home (/) — mesma "mesa de checagem" da página do debate (public.css, .pv):
+   Home (/) — mesma "mesa de checagem" da página do debate (styles/public/*.css, .pv):
    papel quente, Source Serif 4 para manchetes, Libre Franklin para dados.
    Ordem: o que é (manchete + exemplo de fala checada) → agenda → como funciona
    → por que. Classes hm-*; cores sempre pelas variáveis --pv-* (dois temas).
