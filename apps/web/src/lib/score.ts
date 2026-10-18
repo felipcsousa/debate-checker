@@ -1,4 +1,4 @@
-import { resolveSpeaker, type Candidate, type Claim, type Quality, type Segment, type Verdict } from "@debate/shared";
+import { resolveSpeaker, type Candidate, type SpeakerMaps, type Claim, type Quality, type Segment, type Verdict } from "@debate/shared";
 
 export type MetricKey = "veracity" | "direct" | "substance" | "clarity" | "respect";
 
@@ -108,8 +108,7 @@ export function computeScoreboard(
   candidates: Candidate[],
   segments: Segment[],
   claims: Claim[],
-  speakerMap: Map<string, string>,
-  editorLabels?: ReadonlySet<string>,
+  speakerMaps: SpeakerMaps,
 ): CandidateScore[] {
   const segById = new Map(segments.map((s) => [s.id, s]));
   return candidates.map((candidate) => {
@@ -122,7 +121,7 @@ export function computeScoreboard(
 
     for (const seg of segments) {
       // Só o próprio candidato: "mediador", "outro", "intervalo" e falante incerto (null) nunca contam.
-      if (resolveSpeaker(seg, speakerMap, editorLabels) !== candidate.id) continue;
+      if (resolveSpeaker(seg, speakerMaps) !== candidate.id) continue;
       speakMs += Math.max(0, seg.end_ms - seg.start_ms);
       if (!isEvaluated(seg)) continue;
       const q = seg.quality;
@@ -143,7 +142,7 @@ export function computeScoreboard(
     for (const c of claims) {
       if (c.status === "hidden" || !isCountedClaim(c)) continue;
       const seg = segById.get(c.segment_id);
-      if (!seg || resolveSpeaker(seg, speakerMap, editorLabels) !== candidate.id) continue;
+      if (!seg || resolveSpeaker(seg, speakerMaps) !== candidate.id) continue;
       verdicts[c.verdict!]++;
       checked++;
       const v = VERDICT_VALUE[c.verdict!];

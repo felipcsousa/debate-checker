@@ -1,11 +1,9 @@
-import type { Verdict } from "@debate/shared";
+import { isVerdict } from "@debate/shared";
 import { query } from "@/lib/db";
 import { CLAIM_COLS, getDebateRowBySlug } from "@/lib/feed";
 import { fail, json, readBody, requireEditor } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
-
-const VERDICTS: Verdict[] = ["verdadeiro", "falso", "impreciso", "enganoso", "sem_dados"];
 
 /** Oculta/mostra ou edita veredito e explicação de uma checagem (marca edited_by_editor). */
 export async function PATCH(req: Request, { params }: { params: Promise<{ slug: string; id: string }> }) {
@@ -34,7 +32,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ slug: 
 
   let nextVerdict = existing[0].verdict;
   if (body.verdict !== undefined) {
-    if (typeof body.verdict !== "string" || !VERDICTS.includes(body.verdict as Verdict)) {
+    if (!isVerdict(body.verdict)) {
       return fail(400, "verdict inválido.");
     }
     nextVerdict = body.verdict;

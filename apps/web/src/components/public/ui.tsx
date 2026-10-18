@@ -173,12 +173,12 @@ export const Avatar = memo(function Avatar({ candidate, size = 40 }: { candidate
   const [broken, setBroken] = useState<string | null>(null);
   const photo = candidate.photo_url && validPhotoUrl(candidate.photo_url) ? candidate.photo_url : null;
   const showPhoto = photo && broken !== photo;
-  const style: CSSProperties = {
+  // Tamanho por variável (não por width/height inline): o CSS pode reduzir o avatar sem !important.
+  const style = {
     ...candVars(candidate),
-    width: size,
-    height: size,
-    fontSize: Math.round(size * 0.36),
-  };
+    "--av": `${size}px`,
+    "--av-fs": `${Math.round(size * 0.36)}px`,
+  } as CSSProperties;
   return (
     <span className={`pv-avatar pv-cv ${showPhoto ? "has-photo" : ""}`} style={style} aria-hidden="true">
       {showPhoto ? (
@@ -190,6 +190,19 @@ export const Avatar = memo(function Avatar({ candidate, size = 40 }: { candidate
     </span>
   );
 });
+
+/**
+ * Bolinha na cor do candidato + nome em negrito (a cor vem de `--cand`, via candVars no pai).
+ * `name` substitui o nome do candidato (ex.: mediador); `dot={false}` omite a bolinha.
+ */
+export function CandTag({ candidate, name = candidate?.name, dot = true }: { candidate: Candidate | null | undefined; name?: string; dot?: boolean }) {
+  return (
+    <>
+      {dot && <i className="pv-dot" aria-hidden="true" />}
+      <b>{name}</b>
+    </>
+  );
+}
 
 export function TimeChip({ label, onClick, quiet = false }: { label: string; onClick: () => void; quiet?: boolean }) {
   return (

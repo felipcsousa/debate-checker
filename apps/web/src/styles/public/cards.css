@@ -1,0 +1,338 @@
+/* Página pública (cards.css): Cartões de checagem e avaliação da IA de uma fala. Ordem de import em app/(public)/layout.tsx. */
+
+/* --------------------------------- cartões -------------------------------- */
+
+.pv-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 999px;
+  background: var(--pv-surface);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--pv-ink-2);
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.pv-time:hover {
+  border-color: var(--pv-strong);
+  background: var(--pv-strong);
+  color: var(--pv-bg);
+}
+.pv-time.is-quiet {
+  height: 22px;
+  margin-right: -6px;
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pv-ink-3);
+}
+.pv-time.is-quiet svg {
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+.pv-time.is-quiet:hover {
+  border-color: transparent;
+  background: var(--pv-sunken);
+  color: var(--pv-ink);
+}
+.pv-time.is-quiet:hover svg {
+  opacity: 1;
+}
+.pv-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pv-ink-3);
+}
+.pv-seal {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 26px;
+  padding: 0 9px 0 8px;
+  border-radius: 5px;
+  background: var(--v-bg, var(--pv-sunken));
+  color: var(--v-fg, var(--pv-ink-2));
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.pv-seal.is-sm {
+  height: 22px;
+  padding: 0 7px 0 6px;
+  font-size: 10.5px;
+}
+.pv-seal-ico {
+  flex: none;
+}
+.pv-seal-pop {
+  display: inline-flex;
+}
+.pv-checking {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 22px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--pv-ink-3);
+}
+.pv-pulse {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+.pv-claim {
+  position: relative;
+  scroll-margin-top: 132px;
+  margin: 12px 0 4px;
+  padding: 11px 14px 12px 16px;
+  border: 1px solid var(--pv-rule);
+  border-radius: 10px;
+  background: var(--pv-surface-2);
+  overflow: hidden;
+}
+.pv-claim::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--v-mk, var(--pv-rule-2));
+}
+.pv-feed.is-claims .pv-claim {
+  margin: 0;
+  background: var(--pv-surface);
+  box-shadow: var(--pv-shadow);
+}
+.pv-claim-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pv-claim-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.pv-claim-who b {
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--pv-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-quote {
+  margin-top: 8px;
+  font-family: var(--serif);
+  font-size: 15.5px;
+  line-height: 1.5;
+  color: var(--pv-ink);
+  text-wrap: pretty;
+}
+.pv-quote.is-small {
+  font-size: 14.5px;
+  color: var(--pv-ink-2);
+}
+.pv-working-note {
+  margin-top: 10px;
+}
+.pv-skel {
+  display: grid;
+  gap: 7px;
+}
+.pv-skel span {
+  display: block;
+  height: 9px;
+  border-radius: 5px;
+  background: var(--pv-sunken);
+}
+.pv-skel span:last-child {
+  width: 62%;
+}
+.pv-skel span:only-child {
+  width: 100%;
+}
+.pv-dup-note {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--pv-ink-3);
+}
+.pv-expl {
+  margin-top: 8px;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--pv-ink-2);
+  text-wrap: pretty;
+}
+.pv-claim-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 14px;
+  margin-top: 10px;
+}
+.pv-sources {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.pv-sources summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--pv-ink-2);
+  cursor: pointer;
+  list-style: none;
+}
+.pv-sources summary::-webkit-details-marker {
+  display: none;
+}
+.pv-sources summary:hover {
+  color: var(--pv-ink);
+}
+.pv-chev {
+  transition: transform 0.2s var(--pv-ease);
+}
+details[open] > summary .pv-chev {
+  transform: rotate(90deg);
+}
+.pv-sources ul {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+  padding-left: 18px;
+}
+.pv-sources li {
+  display: grid;
+  gap: 1px;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.pv-sources a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-weight: 600;
+}
+.pv-sources a svg {
+  flex: none;
+  align-self: center;
+  color: var(--pv-ink-3);
+}
+.pv-sources small {
+  font-size: 12px;
+  color: var(--pv-ink-3);
+}
+.pv-edited {
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 28px;
+  color: var(--pv-ink-3);
+}
+
+/* avaliação da IA de uma fala */
+.pv-assess {
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+.pv-assess summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.pv-assess summary::-webkit-details-marker {
+  display: none;
+}
+.pv-assess-line {
+  display: inline;
+  color: var(--pv-ink-3);
+}
+.pv-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.pv-meta-item + .pv-meta-item::before {
+  content: "·";
+  margin: 0 3px 0 7px;
+  color: var(--pv-rule-2);
+}
+.pv-meta-item b {
+  font-weight: 700;
+  color: var(--pv-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.pv-meta-item.is-flag,
+.pv-meta-item.is-attack,
+.pv-meta-item.is-flag b {
+  color: var(--pv-warn-fg);
+}
+.pv-meta-item.is-attack {
+  font-weight: 650;
+}
+.pv-assess-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 650;
+  color: var(--pv-ink-3);
+  text-decoration: underline;
+  text-decoration-color: var(--pv-rule-2);
+  text-underline-offset: 0.2em;
+}
+.pv-assess summary:hover .pv-assess-more {
+  color: var(--pv-ink);
+}
+.pv-assess-body {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--pv-surface-2);
+  border: 1px solid var(--pv-rule);
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--pv-ink-2);
+}
+.pv-question {
+  color: var(--pv-ink-3);
+}
+.pv-question span {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin-right: 4px;
+}

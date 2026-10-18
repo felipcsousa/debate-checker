@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import "@/styles/player.css";
 
 export interface PlayerHandle {
   seekTo(seconds: number): void;

@@ -17,6 +17,7 @@ const segs = r.rows.map((s) => ({ ...s, speaker_ai: null as string | null })); /
 const { map: realMap, editorLabels } = await db.getSpeakerMaps(debate.id);
 const editorMap = new Map([...realMap].filter(([l]) => editorLabels.has(l)));
 const simMap = new Map(editorMap); // mapa simulado: parte só das linhas do editor e vai sendo preenchido como no worker
+const simMaps = { map: simMap, editorLabels };
 const counts = new Map<string, Map<string, number>>(); // rótulo → pessoa → nº
 
 console.log(`debate ${slug}: ${segs.length} segmentos; candidatos: ${debate.candidates.map((c) => c.id).join(", ")}`);
@@ -34,7 +35,7 @@ for (let i = 0; i < segs.length; i++) {
   } else {
     const ctx = segs.slice(Math.max(0, i - 8), i).map((p) => ({
       label: p.speaker_label,
-      person: resolveSpeaker(p, simMap, editorLabels),
+      person: resolveSpeaker(p, simMaps),
       text: p.text,
     }));
     const lc = [...(label ? counts.get(label) ?? [] : [])].map(([person, n]) => ({ person, n })).sort((a, b) => b.n - a.n);
@@ -52,7 +53,7 @@ for (let i = 0; i < segs.length; i++) {
       line = `ERRO ${(e as Error).message}`;
     }
   }
-  const who = personName(resolveSpeaker(seg, simMap, editorLabels), label, debate.candidates);
+  const who = personName(resolveSpeaker(seg, simMaps), label, debate.candidates);
   const [pers, conf, via] = line.split(" | ");
   console.log(`${seg.id} | ${label ?? "-"} | ${pers} | ${conf ?? ""} | ${(via ?? "").slice(0, 60)} | ${seg.text.replace(/\s+/g, " ").slice(0, 60)}  => ${who}`);
 }

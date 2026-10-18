@@ -1,4 +1,4 @@
-import { resolveSpeaker, type Candidate, type Debate, type Verdict } from "@debate/shared";
+import { buildSpeakerMaps, resolveSpeaker, type Candidate, type Debate, type Verdict } from "@debate/shared";
 import { cache } from "react";
 import { query } from "./db";
 import { getDebateRowBySlug } from "./feed";
@@ -78,11 +78,7 @@ export const getShareClaim = cache(async (slug: string, rawId: string): Promise<
       `SELECT label, person, source FROM speaker_map WHERE debate_id = $1`,
       [debate.id],
     );
-    const person = resolveSpeaker(
-      r,
-      new Map(map.map((m) => [m.label, m.person])),
-      new Set(map.filter((m) => m.source === "editor").map((m) => m.label)),
-    );
+    const person = resolveSpeaker(r, buildSpeakerMaps(map));
     const candidate = person ? (debate.candidates.find((c) => c.id === person) ?? null) : null;
     return { id: r.id, quote: r.quote, verdict: r.verdict, explanation: r.explanation, candidate };
   } catch {

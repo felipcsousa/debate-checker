@@ -1,4 +1,4 @@
-import type { DebateStatus } from "@debate/shared";
+import { isDebateStatus } from "@debate/shared";
 import { query } from "@/lib/db";
 import { DEBATE_COLS, getDebateRowBySlug, toDebate } from "@/lib/feed";
 import { fail, json, readBody, requireEditor } from "@/lib/http";
@@ -7,17 +7,6 @@ import { optString, parseCandidates, parseYoutubeId } from "@/lib/validate";
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ slug: string }> };
-const STATUSES: DebateStatus[] = ["idle", "live", "stopping", "ended"];
-
-/** Debate completo (editor). */
-export async function GET(req: Request, { params }: Ctx) {
-  const denied = requireEditor(req);
-  if (denied) return denied;
-  const { slug } = await params;
-  const debate = await getDebateRowBySlug(slug);
-  if (!debate) return fail(404, "Debate não encontrado.");
-  return json({ debate, now: new Date().toISOString() });
-}
 
 /** Atualiza campos do debate (editor). Só atualiza o que vier no corpo. */
 export async function PATCH(req: Request, { params }: Ctx) {
@@ -82,7 +71,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
     add("candidates", JSON.stringify(c), "::jsonb");
   }
   if (body.status !== undefined) {
-    if (typeof body.status !== "string" || !STATUSES.includes(body.status as DebateStatus)) {
+    if (!isDebateStatus(body.status)) {
       return fail(400, "status deve ser idle, live, stopping ou ended.");
     }
     if (body.status === "live" && !nextSource) return fail(400, "Defina o source_url antes de iniciar.");

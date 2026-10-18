@@ -101,37 +101,19 @@ class TtlCache<T> {
 }
 
 const g = globalThis as unknown as {
-  __feedCache?: TtlCache<FeedResult | null>;
   __debateCache?: TtlCache<Debate | null>;
   __liveCache?: TtlCache<PackedBody | null>;
   __snapshotCache?: TtlCache<PackedBody | null>;
 };
-const feedCache = (g.__feedCache ??= new TtlCache<FeedResult | null>());
 const debateCache = (g.__debateCache ??= new TtlCache<Debate | null>());
-// Caches próprios para /live e /snapshot: um flood de `?since=` aleatório no /feed não
-// consegue expulsá-los (a expulsão é por ordem de inserção dentro de cada cache).
+// Caches próprios para /live e /snapshot: nada de fora consegue expulsá-los
+// (a expulsão é por ordem de inserção dentro de cada cache).
 const liveCache = (g.__liveCache ??= new TtlCache<PackedBody | null>(LIVE_TTL_MS, 200));
 const snapshotCache = (g.__snapshotCache ??= new TtlCache<PackedBody | null>(SNAPSHOT_TTL_MS, 200));
 
 function getDebateShared(slug: string): Promise<Debate | null> {
   if (!SLUG_RE.test(slug)) return Promise.resolve(null);
   return debateCache.get(slug, () => getDebateRowBySlug(slug));
-}
-
-export interface FeedResult {
-  feed: FeedResponse;
-  /** JSON já serializado: evita serializar o mesmo payload a cada requisição. */
-  body: string;
-}
-
-/** Feed incremental com cache de 1,5 s e coalescência. null se o debate não existe. */
-export async function getFeedCached(slug: string, since: number): Promise<FeedResult | null> {
-  if (!SLUG_RE.test(slug)) return null;
-  // Inclui o "não existe" (null) no cache, para que slugs aleatórios não martelem o banco.
-  return feedCache.get(`${slug}:${since}`, async () => {
-    const feed = await getFeedFresh(slug, since);
-    return feed ? { feed, body: JSON.stringify(feed) } : null;
-  });
 }
 
 /** Feed sem cache (painel do editor). */

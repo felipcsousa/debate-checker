@@ -8,12 +8,14 @@ import {
   OTHER,
   VERDICT_LABEL,
   resolveSpeaker,
+  resolveSpeakerSource,
   videoSeconds,
   type Candidate,
   type Claim,
   type Debate,
   type Segment,
   type SpeakerMapEntry,
+  type SpeakerMaps,
   type Verdict,
 } from "@debate/shared";
 import { useFeed } from "@/lib/useFeed";
@@ -44,7 +46,7 @@ const LIVE_EDGE_LAG_S = 3;
 
 function Inner({ slug, initialDebate, api, logout, token }: { slug: string; initialDebate: Debate; api: EditorApi; logout: () => void; token: string }) {
   // O painel lê o feed sem cache (?fresh=1 + x-editor-token).
-  const { debate, speakerMap, editorLabels, mapEntries, segments, claims, error, serverNow, apply, refresh } = useFeed(slug, initialDebate, {
+  const { debate, speakerMaps, mapEntries, segments, claims, error, serverNow, apply, refresh } = useFeed(slug, initialDebate, {
     intervalMs: 2000,
     editorToken: token || undefined,
   });
@@ -245,7 +247,7 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
     return [...s].sort(compareLabels);
   }, [mapEntries, segments, debate.live_speaker]);
 
-  const liveWho = debate.live_speaker ? speakerMap.get(debate.live_speaker) ?? null : null;
+  const liveWho = debate.live_speaker ? speakerMaps.map.get(debate.live_speaker) ?? null : null;
   const recentSegments = useMemo(() => [...segments].reverse(), [segments]);
   const recentClaims = useMemo(() => [...claims].sort((a, b) => b.start_ms - a.start_ms || b.id - a.id), [claims]);
 
@@ -422,8 +424,7 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
             <SegmentList
               segments={recentSegments}
               debate={debate}
-              speakerMap={speakerMap}
-              editorLabels={editorLabels}
+              speakerMaps={speakerMaps}
               selectedId={selectedId ?? recentSegments[0]?.id ?? null}
               following={selectedId === null}
               onSelect={setSelectedId}
@@ -432,7 +433,7 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
               onOverride={overrideSegment}
             />
           ) : (
-            <ClaimEditList claims={recentClaims} segments={segments} debate={debate} speakerMap={speakerMap} editorLabels={editorLabels} onPatch={patchClaim} />
+            <ClaimEditList claims={recentClaims} segments={segments} debate={debate} speakerMaps={speakerMaps} onPatch={patchClaim} />
           )}
         </div>
       </div>
@@ -565,26 +566,28 @@ function SettingsForm({ debate, onSave }: { debate: Debate; onSave: (b: Record<s
   );
 }
 
-/** De onde veio o falante exibido de um segmento (mesma precedência de resolveSpeaker). */
-function speakerSource(
-  seg: Segment,
-  speakerMap: Map<string, string>,
-  editorLabels: ReadonlySet<string>,
-): { text: string; title: string } | null {
+/** Selo de origem do falante exibido de um segmento. */
+function speakerBadge(seg: Segment, speakerMaps: SpeakerMaps): { text: string; title: string } | null {
   const label = seg.speaker_label;
-  const mapped = label ? speakerMap.get(label) : undefined;
-  if (seg.speaker_override) return { text: "editor", title: "Definido pelo editor para esta fala." };
-  if (mapped && label && editorLabels.has(label)) return { text: "editor", title: `Rótulo ${label} mapeado pelo editor.` };
-  if (seg.speaker_ai) return { text: "IA", title: seg.speaker_ai_reason ? `IA: ${seg.speaker_ai_reason}` : "Atribuído pela IA a esta fala." };
-  if (mapped && label) return { text: `rótulo ${label}`, title: `Sem atribuição por fala; usa o mapa do rótulo ${label}.` };
-  return null;
+  switch (resolveSpeakerSource(seg, speakerMaps).source) {
+    case "override":
+      return { text: "editor", title: "Definido pelo editor para esta fala." };
+    case "label-editor":
+      return { text: "editor", title: `Rótulo ${label} mapeado pelo editor.` };
+    case "break":
+    case "ai":
+      return { text: "IA", title: seg.speaker_ai_reason ? `IA: ${seg.speaker_ai_reason}` : "Atribuído pela IA a esta fala." };
+    case "label-ai":
+      return { text: `rótulo ${label}`, title: `Sem atribuição por fala; usa o mapa do rótulo ${label}.` };
+    default:
+      return null;
+  }
 }
 
 function SegmentList({
   segments,
   debate,
-  speakerMap,
-  editorLabels,
+  speakerMaps,
   selectedId,
   following,
   onSelect,
@@ -594,8 +597,7 @@ function SegmentList({
 }: {
   segments: Segment[];
   debate: Debate;
-  speakerMap: Map<string, string>;
-  editorLabels: ReadonlySet<string>;
+  speakerMaps: SpeakerMaps;
   selectedId: number | null;
   /** true = a seleção acompanha o segmento mais recente */
   following: boolean;
@@ -617,8 +619,8 @@ function SegmentList({
       </p>
       <ol className={`cards ${calibrating ? "calibrating" : ""}`}>
         {segments.slice(0, shown).map((seg) => {
-          const who = resolveSpeaker(seg, speakerMap, editorLabels);
-          const src = speakerSource(seg, speakerMap, editorLabels);
+          const who = resolveSpeaker(seg, speakerMaps);
+          const src = speakerBadge(seg, speakerMaps);
           const selected = seg.id === selectedId;
           return (
             <li
@@ -690,15 +692,13 @@ function ClaimEditList({
   claims,
   segments,
   debate,
-  speakerMap,
-  editorLabels,
+  speakerMaps,
   onPatch,
 }: {
   claims: Claim[];
   segments: Segment[];
   debate: Debate;
-  speakerMap: Map<string, string>;
-  editorLabels: ReadonlySet<string>;
+  speakerMaps: SpeakerMaps;
   onPatch: (c: Claim, body: Record<string, unknown>, okMsg: string) => Promise<boolean>;
 }) {
   const segById = useMemo(() => new Map(segments.map((s) => [s.id, s])), [segments]);
@@ -706,7 +706,7 @@ function ClaimEditList({
   return (
     <ol className="cards">
       {claims.map((c) => (
-        <ClaimEditCard key={c.id} claim={c} debate={debate} seg={segById.get(c.segment_id)} speakerMap={speakerMap} editorLabels={editorLabels} onPatch={onPatch} />
+        <ClaimEditCard key={c.id} claim={c} debate={debate} seg={segById.get(c.segment_id)} speakerMaps={speakerMaps} onPatch={onPatch} />
       ))}
     </ol>
   );
@@ -716,21 +716,19 @@ function ClaimEditCard({
   claim: c,
   debate,
   seg,
-  speakerMap,
-  editorLabels,
+  speakerMaps,
   onPatch,
 }: {
   claim: Claim;
   debate: Debate;
   seg: Segment | undefined;
-  speakerMap: Map<string, string>;
-  editorLabels: ReadonlySet<string>;
+  speakerMaps: SpeakerMaps;
   onPatch: (c: Claim, body: Record<string, unknown>, okMsg: string) => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState(false);
   const [verdict, setVerdict] = useState<Verdict | "">(c.verdict ?? "");
   const [explanation, setExplanation] = useState(c.explanation ?? "");
-  const who = seg ? resolveSpeaker(seg, speakerMap, editorLabels) : null;
+  const who = seg ? resolveSpeaker(seg, speakerMaps) : null;
   const hidden = c.status === "hidden";
 
   return (

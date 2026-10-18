@@ -1,5 +1,5 @@
 import pg from "pg";
-import type { Candidate, Quality, Sentence, Source, Verdict, DebateStatus } from "@debate/shared";
+import { buildSpeakerMaps, type Candidate, type Quality, type Sentence, type Source, type SpeakerMaps, type Verdict, type DebateStatus } from "@debate/shared";
 import { withRetry } from "./retry.ts";
 
 // bigint (int8) → number (ms e revs cabem com folga em 2^53)
@@ -202,18 +202,9 @@ export async function setSegmentResult(id: number, status: "done" | "skipped" | 
   await q("UPDATE segments SET analysis_status = $2, quality = $3::jsonb WHERE id = $1", [id, status, quality ? JSON.stringify(quality) : null]);
 }
 
-/** Mapa rótulo → pessoa e o conjunto de rótulos cujo mapa é do editor (vence a atribuição por fala da IA). */
-export interface SpeakerMaps {
-  map: Map<string, string>;
-  editorLabels: Set<string>;
-}
-
 export async function getSpeakerMaps(debateId: number): Promise<SpeakerMaps> {
   const r = await q<{ label: string; person: string; source: string }>("SELECT label, person, source FROM speaker_map WHERE debate_id = $1", [debateId]);
-  return {
-    map: new Map(r.rows.map((x) => [x.label, x.person])),
-    editorLabels: new Set(r.rows.filter((x) => x.source === "editor").map((x) => x.label)),
-  };
+  return buildSpeakerMaps(r.rows);
 }
 
 /** Atribuição por fala da IA (null = incerto). O trigger bump_rev sobe o rev do segmento. */

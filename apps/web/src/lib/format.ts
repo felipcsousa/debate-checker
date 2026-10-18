@@ -1,4 +1,4 @@
-import { BREAK, MEDIATOR, OTHER, type Candidate, type DebateStatus, type Verdict } from "@debate/shared";
+import { BREAK, MEDIATOR, OTHER, VERDICTS, type Candidate, type DebateStatus, type Verdict } from "@debate/shared";
 
 /** mm:ss ou h:mm:ss. */
 export function fmtTime(totalSeconds: number): string {
@@ -38,7 +38,13 @@ export const VERDICT_GLYPH: Record<Verdict, string> = {
   sem_dados: "?",
 };
 
-export const VERDICT_ORDER: Verdict[] = ["verdadeiro", "impreciso", "enganoso", "falso", "sem_dados"];
+/** VERDICTS numa ordem de exibição; o Record obriga a posicionar todo veredito novo. */
+export function orderVerdicts(rank: Record<Verdict, number>): readonly Verdict[] {
+  return [...VERDICTS].sort((a, b) => rank[a] - rank[b]);
+}
+
+/** Ordem de exibição: do mais ao menos confiável. */
+export const VERDICT_ORDER = orderVerdicts({ verdadeiro: 0, impreciso: 1, enganoso: 2, falso: 3, sem_dados: 4 });
 
 export const VERDICT_HELP: Record<Verdict, string> = {
   verdadeiro: "O dado confere com fontes confiáveis.",

@@ -6,7 +6,7 @@
  * chamada da emissora) nunca entram na transcrição, na linha do tempo nem em métrica.
  * "mediador"/"outro" aparecem na transcrição, mas nunca contam para candidatos.
  */
-import { BREAK, resolveSpeaker, type Candidate, type Claim, type Segment } from "@debate/shared";
+import { BREAK, resolveSpeaker, type Candidate, type SpeakerMaps, type Claim, type Segment } from "@debate/shared";
 
 /** Duas falas seguidas da mesma pessoa viram um turno só se a pausa for menor que isto. */
 const MERGE_GAP_MS = 25_000;
@@ -46,12 +46,11 @@ export function deriveLive(
   candidates: Candidate[],
   segments: Segment[],
   claims: Claim[],
-  speakerMap: Map<string, string>,
-  editorLabels: ReadonlySet<string>,
+  speakerMaps: SpeakerMaps,
 ): LiveData {
   const idx = new Map(candidates.map((c, i) => [c.id, i]));
   const whoBySeg = new Map<number, string | null>();
-  for (const s of segments) whoBySeg.set(s.id, resolveSpeaker(s, speakerMap, editorLabels));
+  for (const s of segments) whoBySeg.set(s.id, resolveSpeaker(s, speakerMaps));
 
   // Checagens por segmento: só de falas de candidato, nunca ocultas.
   const bySeg = new Map<number, Claim[]>();

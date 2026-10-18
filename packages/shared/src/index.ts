@@ -1,9 +1,24 @@
 // Tipos compartilhados entre worker e site. Espelham db/schema.sql.
 
-export type DebateStatus = "idle" | "live" | "stopping" | "ended";
-export type Verdict = "verdadeiro" | "falso" | "impreciso" | "enganoso" | "sem_dados";
+export const DEBATE_STATUSES = ["idle", "live", "stopping", "ended"] as const;
+export type DebateStatus = (typeof DEBATE_STATUSES)[number];
+export const VERDICTS = ["verdadeiro", "falso", "impreciso", "enganoso", "sem_dados"] as const;
+export type Verdict = (typeof VERDICTS)[number];
 export type ClaimStatus = "pending" | "checking" | "done" | "error" | "hidden";
 export type AnalysisStatus = "pending" | "done" | "skipped" | "error";
+
+export function isDebateStatus(v: unknown): v is DebateStatus {
+  return typeof v === "string" && (DEBATE_STATUSES as readonly string[]).includes(v);
+}
+
+export function isVerdict(v: unknown): v is Verdict {
+  return typeof v === "string" && (VERDICTS as readonly string[]).includes(v);
+}
+
+/** Captura em andamento: ao vivo ou encerrando (o worker ainda processa o fim). */
+export function isRunning(status: string): status is "live" | "stopping" {
+  return status === "live" || status === "stopping";
+}
 
 export const VERDICT_LABEL: Record<Verdict, string> = {
   verdadeiro: "Verdadeiro",
@@ -112,7 +127,7 @@ export interface Claim {
 }
 
 /**
- * GET /api/debates/:slug/feed?since=<rev>
+ * GET /api/debates/:slug/feed?since=<rev> (editor; o site público usa /f/:slug/live.js e snapshot.js)
  * Retorna só o que mudou desde `since` (0 = tudo). O cliente guarda `rev` e
  * manda de volta na próxima chamada. Linhas com status "hidden" vêm no feed
  * (para o cliente removê-las), mas o cliente público não as exibe.
@@ -125,25 +140,49 @@ export interface FeedResponse {
   claims: Claim[];
 }
 
+/** Mapa rótulo → pessoa e o conjunto de rótulos cujo mapa é do editor (vence a atribuição por fala da IA). */
+export interface SpeakerMaps {
+  map: ReadonlyMap<string, string>;
+  editorLabels: ReadonlySet<string>;
+}
+
+export function buildSpeakerMaps(entries: Iterable<{ label: string; person: string; source: string }>): SpeakerMaps {
+  const map = new Map<string, string>();
+  const editorLabels = new Set<string>();
+  for (const e of entries) {
+    map.set(e.label, e.person);
+    if (e.source === "editor") editorLabels.add(e.label);
+  }
+  return { map, editorLabels };
+}
+
+/** De onde veio o falante resolvido de um segmento. */
+export type SpeakerSource = "override" | "break" | "label-editor" | "ai" | "label-ai";
+
+type SpeakerSeg = Pick<Segment, "speaker_label" | "speaker_override"> & { speaker_ai?: string | null };
+
 /**
- * Resolve quem falou um segmento. Precedência:
+ * Resolve quem falou um segmento e por qual regra. Precedência:
  * override do editor no segmento > intervalo detectado pela IA > mapa de rótulo definido pelo editor
- * > atribuição da IA ao segmento
- * > mapa de rótulo da IA > null.
- * `editorLabels` = rótulos cujo mapa tem source 'editor' (sem ele, todo o mapa conta como da IA).
+ * > atribuição da IA ao segmento > mapa de rótulo da IA > null.
  */
-export function resolveSpeaker(
-  seg: Pick<Segment, "speaker_label" | "speaker_override"> & { speaker_ai?: string | null },
-  map: Map<string, string>,
-  editorLabels?: ReadonlySet<string>,
-): string | null {
-  if (seg.speaker_override) return seg.speaker_override;
+export function resolveSpeakerSource(
+  seg: SpeakerSeg,
+  maps: SpeakerMaps,
+): { person: string; source: SpeakerSource } | { person: null; source: null } {
+  if (seg.speaker_override) return { person: seg.speaker_override, source: "override" };
   // Intervalo comercial detectado na fala vence o mapa de rótulos: anúncios reaproveitam rótulos de voz.
-  if (seg.speaker_ai === BREAK) return BREAK;
-  const mapped = seg.speaker_label ? map.get(seg.speaker_label) ?? null : null;
-  if (mapped && editorLabels?.has(seg.speaker_label!)) return mapped;
-  if (seg.speaker_ai) return seg.speaker_ai;
-  return mapped;
+  if (seg.speaker_ai === BREAK) return { person: BREAK, source: "break" };
+  const mapped = seg.speaker_label ? maps.map.get(seg.speaker_label) ?? null : null;
+  if (mapped && maps.editorLabels.has(seg.speaker_label!)) return { person: mapped, source: "label-editor" };
+  if (seg.speaker_ai) return { person: seg.speaker_ai, source: "ai" };
+  if (mapped) return { person: mapped, source: "label-ai" };
+  return { person: null, source: null };
+}
+
+/** Quem falou um segmento (ver resolveSpeakerSource para a precedência). */
+export function resolveSpeaker(seg: SpeakerSeg, maps: SpeakerMaps): string | null {
+  return resolveSpeakerSource(seg, maps).person;
 }
 
 /** Posição no vídeo (segundos) de um instante do áudio capturado. */

@@ -1,0 +1,258 @@
+/* Página pública (metrics.css): Métricas e metodologia. Ordem de import em app/(public)/layout.tsx. */
+
+/* -------------------------------- métricas -------------------------------- */
+
+.pv-metrics {
+  margin-top: 32px;
+  padding-bottom: 16px;
+}
+.pv-mlist {
+  display: grid;
+}
+.pv-mrow {
+  display: grid;
+  grid-template-columns: minmax(64px, auto) minmax(0, 1fr) minmax(64px, auto);
+  grid-template-areas:
+    "l label r"
+    "bars bars bars";
+  align-items: end;
+  gap: 6px 12px;
+  padding: 12px 0 14px;
+  border-bottom: 1px solid var(--pv-rule);
+}
+.pv-mval {
+  display: grid;
+  gap: 1px;
+}
+.pv-mval.is-l {
+  grid-area: l;
+}
+.pv-mval.is-r {
+  grid-area: r;
+  justify-items: end;
+  text-align: right;
+}
+.pv-mval b {
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--pv-ink-2);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.pv-mval.is-lead b {
+  font-weight: 650;
+  color: var(--cand-ink);
+}
+.pv-mval small {
+  font-size: 11.5px;
+  color: var(--pv-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.pv-mlabel {
+  grid-area: label;
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  text-align: center;
+  align-self: center;
+}
+.pv-mlabel span {
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.pv-mlabel small {
+  font-size: 11.5px;
+  color: var(--pv-ink-3);
+}
+.pv-mbars {
+  grid-area: bars;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+}
+.pv-half {
+  display: block;
+  height: 6px;
+  background: var(--pv-sunken);
+  overflow: hidden;
+}
+.pv-half-fill {
+  display: block;
+  height: 100%;
+  background: var(--cand);
+  transform-origin: left;
+  transition: transform 0.6s var(--pv-ease);
+}
+.pv-half.is-l .pv-half-fill {
+  transform-origin: right;
+}
+.pv-speak {
+  border-bottom: 0;
+}
+.pv-speakbar {
+  grid-area: bars;
+  display: flex;
+  gap: 3px;
+  height: 6px;
+}
+.pv-speakbar span {
+  display: block;
+  flex-basis: 0;
+  background: var(--cand);
+  transition: flex-grow 0.6s var(--pv-ease);
+}
+.pv-mrow-multi {
+  display: grid;
+  gap: 6px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--pv-rule);
+}
+.pv-mlabel.is-row {
+  justify-items: start;
+  text-align: left;
+  grid-auto-flow: column;
+  justify-content: start;
+  gap: 8px;
+  align-items: baseline;
+}
+.pv-mm {
+  display: grid;
+  grid-template-columns: minmax(0, 8em) minmax(0, 1fr) 3ch auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.pv-mm-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cand-ink);
+  font-weight: 600;
+}
+.pv-mm-track {
+  height: 6px;
+  background: var(--pv-sunken);
+}
+.pv-mm-track span {
+  display: block;
+  height: 100%;
+  background: var(--cand);
+}
+.pv-mm b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.pv-mm small {
+  color: var(--pv-ink-3);
+  font-size: 11.5px;
+}
+
+/* ------------------------------ metodologia ------------------------------- */
+
+.pv-modal {
+  width: min(640px, calc(100vw - 32px));
+  max-height: min(86dvh, 820px);
+  padding: 0;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 16px;
+  background: var(--pv-surface);
+  color: var(--pv-ink);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.18);
+  font-family: var(--sans);
+}
+.pv-modal::backdrop {
+  background: rgba(15, 15, 14, 0.5);
+}
+.pv-modal-box {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+.pv-modal-box > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 24px 14px;
+  border-bottom: 1px solid var(--pv-rule);
+}
+.pv-modal-box h2 {
+  font-family: var(--serif);
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+.pv-modal-body {
+  display: grid;
+  gap: 14px;
+  padding: 18px 24px 24px;
+  overflow-y: auto;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--pv-ink-2);
+}
+.pv-modal-body h3 {
+  margin-top: 8px;
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--pv-ink);
+}
+.pv-how-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.pv-how-table th,
+.pv-how-table td {
+  padding: 9px 12px 9px 0;
+  border-bottom: 1px solid var(--pv-rule);
+  text-align: left;
+  vertical-align: top;
+}
+.pv-how-table thead th {
+  padding-top: 0;
+  border-bottom-color: var(--pv-strong);
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--pv-ink-3);
+}
+.pv-how-table tbody th {
+  font-weight: 650;
+  color: var(--pv-ink);
+  white-space: nowrap;
+}
+.pv-how-table td.pv-tabular {
+  font-weight: 650;
+  color: var(--pv-ink);
+}
+.pv-how-verdicts {
+  display: grid;
+}
+.pv-how-verdicts li {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 14px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--pv-rule);
+  font-size: 13.5px;
+}
+.pv-how-verdicts .pv-seal {
+  justify-self: start;
+}
+.pv-how-credits {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--pv-ink-3);
+}
+.pv-how-ai {
+  padding: 12px 14px;
+  background: var(--pv-sunken);
+  font-size: 13px;
+  color: var(--pv-ink-2);
+}

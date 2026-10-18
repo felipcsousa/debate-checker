@@ -1,5 +1,5 @@
 /**
- * Teste de carga de /live e /snapshot (e opcionalmente /feed) com autocannon.
+ * Teste de carga de /f/<slug>/live.js e /f/<slug>/snapshot.js com autocannon.
  *
  *   node apps/web/scripts/load-feed.mjs [baseUrl] [slug]
  *   BASE=http://localhost:3999 SLUG=demo CONNECTIONS=500 DURATION=15 node apps/web/scripts/load-feed.mjs
@@ -22,7 +22,7 @@ if (!/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(base) && proces
 }
 
 for (const p of paths) {
-  const url = `${base}/api/debates/${slug}/${p}`;
+  const url = `${base}/f/${slug}/${p}.js`;
   const r = spawnSync("npx", ["autocannon", "-c", connections, "-d", duration, "--json", url], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,

@@ -1,0 +1,271 @@
+/* Página pública (chrome.css): Altura da faixa ao vivo, compartilhar, aviso flutuante, abas e movimento. Ordem de import em app/(public)/layout.tsx. */
+
+/* Faixa "falando agora": altura fixa enquanto há texto ao vivo (nada pula a cada
+   palavra) e a máscara só some com o que transbordou por cima. */
+.pv-now.is-speaking .pv-now-text {
+  height: calc(3 * 1.5em);
+}
+.pv-now:not(.is-speaking) .pv-now-text {
+  display: -webkit-box;
+  max-height: none;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.pv-pane-score .pv-sec-head {
+  margin-top: 4px;
+}
+.pv-pane-score .pv-metrics {
+  margin-top: 28px;
+}
+
+/* compartilhar checagem */
+.pv-claim-share {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 28px;
+  margin-left: auto;
+  margin-right: -8px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--pv-ink-3);
+  transition: border-color 0.15s, color 0.15s;
+}
+.pv-claim-share:hover {
+  background: var(--pv-sunken);
+  color: var(--pv-ink);
+}
+.pv-spot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  width: 100%;
+  margin-top: 2px;
+}
+.pv-spot-actions .pv-spot-open {
+  margin-top: 0;
+}
+
+/* aviso flutuante ("Link copiado") */
+.pv-toast-wrap {
+  position: fixed;
+  left: 50%;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 100;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.pv-toast {
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--pv-strong);
+  color: var(--pv-bg);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--pv-shadow-lg);
+}
+
+/* --------------------------------- abas ----------------------------------- */
+
+.pv-tab {
+  position: relative;
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  height: 46px;
+  padding: 0 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--pv-ink-3);
+  white-space: nowrap;
+}
+.pv-tab > span:not(.pv-live-dot):not(.pv-badge) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pv-tab[aria-pressed="true"] {
+  border-bottom-color: var(--pv-strong);
+  color: var(--pv-ink);
+}
+.pv-badge {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--pv-live);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme="dark"] .pv-badge {
+  color: #1a0503;
+}
+
+/* -------------------------------- movimento -------------------------------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  .pv-live-dot {
+    animation: pv-breathe 2s ease-in-out infinite;
+  }
+  .pv-pulse {
+    animation: pv-breathe 1.2s ease-in-out infinite;
+  }
+  .pv-eq i {
+    animation: pv-eq 1.1s ease-in-out infinite;
+  }
+  .pv-eq i:nth-child(2) {
+    animation-delay: -0.3s;
+  }
+  .pv-eq i:nth-child(3) {
+    animation-delay: -0.6s;
+  }
+  .pv-eq i:nth-child(4) {
+    animation-delay: -0.85s;
+  }
+  .pv-caret {
+    animation: pv-blink 1.05s steps(1) infinite;
+  }
+  .pv-loading span,
+  .pv-skel span {
+    animation: pv-breathe 1.8s ease-in-out infinite;
+  }
+  .pv-turn.is-fresh,
+  .pv-feed-claim.is-fresh {
+    animation: pv-in 0.45s var(--pv-ease) both;
+  }
+  .pv-para.is-fresh .pv-text {
+    animation: pv-fresh 3s ease-out both;
+  }
+  .pv-claim.is-flash {
+    animation: pv-mark 2s ease-out;
+  }
+  .pv-seal-pop {
+    animation: pv-pop 0.5s var(--pv-ease) both;
+  }
+  .pv-spot.is-fresh {
+    animation: pv-in 0.5s var(--pv-ease) both;
+  }
+  .pv-spot.is-fresh::before {
+    animation: pv-grow 0.7s var(--pv-ease) both;
+  }
+  .pv-half-fill,
+  .pv-scale-mk {
+    transition: transform 0.6s var(--pv-ease), left 0.6s var(--pv-ease);
+  }
+  .pv-modal[open] {
+    animation: pv-rise 0.24s var(--pv-ease);
+  }
+  .pv-modal[open]::backdrop {
+    animation: pv-fade 0.24s ease-out;
+  }
+  .pv-new {
+    animation: pv-drop 0.3s var(--pv-ease) both;
+  }
+  .pv-toast {
+    animation: pv-rise 0.22s var(--pv-ease) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pv *,
+  .pv *::before,
+  .pv *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+  .pv-claim.is-flash {
+    outline: 3px solid var(--v-mk, var(--pv-strong));
+    outline-offset: 2px;
+  }
+  .pv-eq i {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes pv-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes pv-eq {
+  50% {
+    transform: scaleY(1);
+  }
+}
+@keyframes pv-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes pv-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@keyframes pv-fresh {
+  from {
+    background-color: var(--pv-mark);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@keyframes pv-mark {
+  0%,
+  45% {
+    background-color: var(--pv-mark);
+  }
+  100% {
+    background-color: var(--pv-surface-2);
+  }
+}
+@keyframes pv-pop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+@keyframes pv-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes pv-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes pv-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pv-drop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
