@@ -1,0 +1,510 @@
+/* Página pública (crowd.css): aba "Torcida" da coluna lateral — torcida compacta + mini chat ao vivo. Ordem de import em app/(public)/layout.tsx (antes de responsive/tv). */
+
+/* -------------------------------- painel e aba -------------------------------- */
+
+.pv[data-pane="crowd"] .pv-feedcol,
+.pv[data-pane="crowd"] .pv-pane-score,
+.pv:not([data-pane="crowd"]) .pv-pane-crowd {
+  display: none;
+}
+.pv-pane-crowd {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--pv-surface);
+}
+.pv-tab-crowd svg {
+  flex: none;
+}
+/* desligado: só o ícone no fim da fileira de abas */
+.pv-tab.pv-tab-crowdon {
+  flex: 0 0 46px;
+  padding: 0;
+}
+.pv-tab.pv-tab-crowdon:hover {
+  color: var(--pv-ink);
+}
+
+/* ------------------------------- cabeçalhos comuns ------------------------------ */
+
+.pv-crowd-head,
+.pv-crowd-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.pv-crowd-h {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--pv-ink);
+  white-space: nowrap;
+}
+.pv-crowd-meta {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--pv-ink-3);
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pv .pv-crowd-hide {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 999px;
+  background: none;
+  color: var(--pv-ink-3);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.pv .pv-crowd-hide:hover {
+  border-color: var(--pv-ink-3);
+  color: var(--pv-ink);
+}
+.pv .pv-chat-link {
+  min-height: 24px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--pv-ink-2);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--pv-rule-2);
+  text-underline-offset: 2px;
+}
+.pv .pv-chat-link:hover {
+  color: var(--pv-ink);
+  text-decoration-color: currentColor;
+}
+.pv-crowd-notice {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--pv-warn-bg);
+  color: var(--pv-warn-fg);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.pv-crowd-notice.is-info {
+  background: var(--pv-sunken);
+  color: var(--pv-ink-2);
+}
+/* a região viva fica montada (para o leitor de tela anunciar), mas sem ocupar espaço vazia */
+.pv-crowd-notice:empty {
+  margin: 0;
+  padding: 0;
+}
+
+/* ------------------------------------ torcida ----------------------------------- */
+
+.pv-sup {
+  flex: none;
+  padding: 10px var(--pv-col) 12px;
+  border-bottom: 1px solid var(--pv-rule);
+}
+.pv-sup-off {
+  margin: 4px 0 0;
+  color: var(--pv-ink-3);
+  font-size: 13px;
+}
+.pv-sup-opts {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.pv .pv-sup-opt {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 12px 6px 8px;
+  overflow: hidden;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 10px;
+  background: var(--pv-surface);
+  color: var(--pv-ink);
+  font-size: 14px;
+  font-weight: 650;
+  text-align: left;
+}
+.pv .pv-sup-opt:hover {
+  border-color: var(--pv-ink-3);
+}
+.pv .pv-sup-opt[aria-pressed="true"] {
+  border-color: var(--cand, var(--pv-strong));
+  box-shadow: inset 0 0 0 1px var(--cand, var(--pv-strong));
+}
+.pv-sup-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--cand) 15%, transparent);
+}
+.pv .pv-sup-opt.is-undec .pv-sup-fill {
+  background: var(--pv-sunken);
+}
+.pv .pv-sup-opt .pv-avatar {
+  flex: none;
+}
+.pv-sup-q {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1.5px dashed var(--pv-ink-3);
+  border-radius: 50%;
+  color: var(--pv-ink-3);
+  font-size: 12px;
+  font-weight: 800;
+}
+.pv-sup-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-sup-you {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--pv-strong);
+  color: var(--pv-bg);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.pv-sup-pct {
+  flex: none;
+  min-width: 4ch;
+  font-weight: 800;
+  text-align: right;
+}
+
+/* barra de proporção (depois de votar, ou só leitura) */
+.pv-sup-bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--pv-sunken);
+}
+.pv-sup-bar i {
+  flex: 0 1 0;
+  min-width: 4px;
+  background: var(--cand);
+}
+.pv-sup-bar i.is-undec {
+  background: var(--pv-rule-2);
+}
+.pv-sup-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--pv-ink-2);
+  font-size: 12.5px;
+}
+.pv-sup-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pv-sup-legend b {
+  color: var(--pv-ink);
+}
+.pv-sup-legend .is-undec .pv-dot {
+  background: var(--pv-rule-2);
+}
+.pv-sup-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 8px;
+  color: var(--pv-ink-3);
+  font-size: 12px;
+}
+.pv-sup-mine b {
+  color: var(--pv-ink);
+}
+.pv-sup-note {
+  margin-left: auto;
+  font-style: italic;
+}
+
+/* ------------------------------------- chat ------------------------------------- */
+
+.pv-chat {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.pv-chat .pv-crowd-sub {
+  flex: none;
+  padding: 8px var(--pv-col) 2px;
+}
+.pv-chat-body {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 88px;
+}
+.pv-chat-list {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 4px var(--pv-col) 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pv-rule-2) transparent;
+  /* mensagens antigas somem suavemente sob o título "Chat" */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
+}
+.pv-chat-list:focus-visible {
+  outline-offset: -2px;
+}
+/* poucas mensagens ficam encostadas embaixo, perto da caixa de texto */
+.pv-chat-msgs {
+  margin: auto 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pv-chat-msg {
+  position: relative;
+  padding: 3px 0;
+  color: var(--pv-ink-2);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.pv-chat-msg.is-mine {
+  padding-left: 8px;
+  box-shadow: inset 2px 0 0 var(--pv-strong);
+}
+.pv-chat-nick {
+  margin-right: 6px;
+  color: var(--pv-ink);
+  font-weight: 750;
+}
+.pv-chat-time {
+  float: right;
+  margin: 2px 0 0 8px;
+  color: var(--pv-ink-3);
+  font-size: 11px;
+  opacity: 0;
+}
+.pv-chat-msg:hover .pv-chat-time,
+.pv-chat-msg:focus-within .pv-chat-time {
+  opacity: 1;
+}
+.pv .pv-chat-del {
+  margin-left: 6px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--pv-live);
+  font-size: 11.5px;
+  font-weight: 700;
+  opacity: 0.65;
+}
+.pv .pv-chat-del:hover,
+.pv .pv-chat-del:focus-visible {
+  opacity: 1;
+  text-decoration: underline;
+}
+.pv-chat-empty {
+  margin: auto 0 0;
+  padding: 12px 0 4px;
+  color: var(--pv-ink-3);
+  font-family: var(--serif);
+  font-size: 14px;
+  font-style: italic;
+}
+.pv .pv-chat-more {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  transform: translateX(-50%);
+  border: 0;
+  border-radius: 999px;
+  background: var(--pv-strong);
+  color: var(--pv-bg);
+  font-size: 12.5px;
+  font-weight: 750;
+  white-space: nowrap;
+  box-shadow: var(--pv-shadow-lg);
+}
+
+.pv-chat-form {
+  flex: none;
+  padding: 8px var(--pv-col) 10px;
+  border-top: 1px solid var(--pv-rule);
+  background: var(--pv-surface-2);
+}
+.pv-chat-as {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: 6px;
+  color: var(--pv-ink-3);
+  font-size: 12px;
+}
+.pv-chat-as > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-chat-as b {
+  color: var(--pv-ink);
+}
+.pv-chat-count {
+  margin-left: auto;
+  font-size: 11.5px;
+}
+.pv-chat-count.is-low {
+  color: var(--pv-warn-fg);
+  font-weight: 800;
+}
+.pv-chat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pv-chat-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 999px;
+  background: var(--pv-surface);
+  color: var(--pv-ink);
+  font: inherit;
+  font-size: 14.5px;
+}
+.pv-chat-input::placeholder {
+  color: var(--pv-ink-3);
+}
+.pv-chat-input:focus-visible {
+  border-color: var(--pv-strong);
+  outline: 1px solid var(--pv-strong);
+  outline-offset: 0;
+}
+.pv .pv-chat-send {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--pv-strong);
+  color: var(--pv-bg);
+  font-size: 13px;
+  font-weight: 800;
+}
+.pv .pv-chat-send.is-text {
+  width: auto;
+  padding: 0 16px;
+  border-radius: 999px;
+}
+.pv .pv-chat-send:disabled {
+  background: var(--pv-sunken);
+  color: var(--pv-ink-3);
+  cursor: default;
+}
+.pv-chat-closed {
+  flex: none;
+  margin: 0;
+  padding: 10px var(--pv-col) 12px;
+  border-top: 1px solid var(--pv-rule);
+  background: var(--pv-surface-2);
+  color: var(--pv-ink-3);
+  font-size: 13px;
+}
+.pv-chat > .pv-crowd-notice {
+  flex: none;
+  margin: 0 var(--pv-col) 10px;
+}
+.pv-chat > .pv-crowd-notice:empty {
+  margin: 0;
+}
+
+/* ------------------------------------ movimento ----------------------------------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  .pv-sup-fill {
+    transition: width 0.5s var(--pv-ease);
+  }
+  .pv-sup-bar i {
+    transition: flex-grow 0.5s var(--pv-ease);
+  }
+  .pv-sup-bar.is-loading {
+    animation: pv-breathe 1.6s ease-in-out infinite;
+  }
+  .pv-chat-time {
+    transition: opacity 0.15s;
+  }
+}
+
+/* ------------------------------------ tamanhos ------------------------------------ */
+
+@media (min-width: 1024px) {
+  .pv-pane-crowd {
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+}
+/* desktop baixo: opções mais enxutas para sobrar altura ao chat */
+@media (min-width: 1024px) and (max-height: 820px) {
+  .pv-sup-opts {
+    gap: 4px;
+  }
+  .pv .pv-sup-opt {
+    min-height: 34px;
+    padding-block: 4px;
+  }
+}
+/* celular/tablet: painel do tamanho da tela abaixo do que gruda (vídeo/faixa + abas) */
+@media (max-width: 1023px) {
+  .pv-pane-crowd {
+    order: 9;
+    height: calc(100dvh - var(--pv-stick) - 46px);
+    min-height: 360px;
+  }
+  /* 16px: o iOS não dá zoom ao focar o campo */
+  .pv-chat-input {
+    font-size: 16px;
+  }
+}

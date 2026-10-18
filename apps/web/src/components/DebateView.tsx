@@ -25,8 +25,9 @@ import { Toast } from "./public/Toast";
 import { TvTicker } from "./public/TvTicker";
 import { IconInfo } from "./public/ui";
 import { isWorking } from "./public/Cards";
+import { CrowdPane, CrowdTab, useCrowdPref } from "./public/Crowd";
 
-type Pane = "feed" | "score";
+type Pane = "feed" | "score" | "crowd";
 type Phase = "pre" | "live" | "ended";
 
 const PIN_KEY = "dc-pin";
@@ -50,6 +51,17 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   const status = debate.status;
   const audience = useAudience(slug, status, debate.starts_at);
   const { tv, toggle: toggleTv } = useTvMode();
+  // Torcida + chat: terceira aba da lateral, desligável (fica só um ícone na fileira de abas).
+  const crowd = useCrowdPref();
+  const { enable: enableCrowd, disable: disableCrowd } = crowd;
+  const openCrowd = useCallback(() => {
+    enableCrowd();
+    setPane("crowd");
+  }, [enableCrowd]);
+  const hideCrowd = useCallback(() => {
+    disableCrowd();
+    setPane((p) => (p === "crowd" ? "feed" : p));
+  }, [disableCrowd]);
 
   // Fase da página. O "agora" da contagem regressiva fica no cliente (PlayerCountdown):
   // o HTML vem de CDN e a fase aqui só depende de dados, então não diverge na hidratação.
@@ -228,7 +240,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   const itemCount = useMemo(() => live.turns.reduce((a, t) => a + t.segs.length, 0) + live.claimItems.length, [live]);
   const seenCount = useRef<number | null>(null);
   if (pane === "feed" || !loaded) seenCount.current = itemCount;
-  const unreadFeed = pane === "score" && seenCount.current != null ? Math.max(0, itemCount - seenCount.current) : 0;
+  const unreadFeed = pane !== "feed" && seenCount.current != null ? Math.max(0, itemCount - seenCount.current) : 0;
 
   // Vídeo fixo no topo (celular): escolha do visitante, guardada neste navegador.
   useEffect(() => {
@@ -342,8 +354,9 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
               )}
             </button>
             <button type="button" aria-pressed={pane === "score"} aria-controls="score" className="pv-tab" onClick={() => setPane("score")}>
-              <span>{phase === "ended" ? "Resumo e placar" : "Placar e linha do tempo"}</span>
+              <span>{phase === "ended" ? "Resumo" : "Placar"}</span>
             </button>
+            <CrowdTab on={crowd.on} active={pane === "crowd"} onOpen={openCrowd} focusRef={crowd.focusRef} />
           </div>
 
           <Feed
@@ -375,6 +388,8 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
             <Timeline candidates={candidates} markers={markers} spans={spans} totalS={totalS} getTime={getTime} onSeek={seekS} onPick={jumpTo} />
             <Metrics scores={scores} loaded={loaded} onHow={openHow} />
           </div>
+
+          {crowd.on && <CrowdPane slug={slug} candidates={candidates} status={status} active={pane === "crowd" && !tv} onHide={hideCrowd} />}
         </div>
       </div>
 

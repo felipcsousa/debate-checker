@@ -11,6 +11,7 @@ import "@/styles/public/spotlight-summary.css";
 import "@/styles/public/timeline.css";
 import "@/styles/public/metrics.css";
 import "@/styles/public/chrome.css";
+import "@/styles/public/crowd.css";
 import "@/styles/public/responsive.css";
 import "@/styles/public/tv.css";
 
