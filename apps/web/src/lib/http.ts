@@ -26,9 +26,25 @@ export function requireEditor(req: Request): Response | null {
   return null;
 }
 
-export async function readBody(req: Request): Promise<Record<string, unknown> | null> {
+/** Lê o corpo como JSON, parando em `maxBytes` (vale também sem content-length, em corpo chunked). */
+export async function readBody(req: Request, maxBytes = 1024 * 1024): Promise<Record<string, unknown> | null> {
+  if (Number(req.headers.get("content-length")) > maxBytes) return null;
   try {
-    const body = await req.json();
+    const reader = req.body?.getReader();
+    if (!reader) return null;
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     return body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
   } catch {
     return null;
