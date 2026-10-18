@@ -50,7 +50,9 @@ export function HowModal({ open, onClose }: { open: boolean; onClose: () => void
         <div className="pv-modal-body">
           <p>
             A nota do debate (0 a 100) é uma média ponderada de cinco métricas calculadas sobre o que cada candidato disse.
-            Quando uma métrica ainda não tem dados, ela sai da conta e os pesos dos demais são reajustados.
+            Quando uma métrica ainda não tem dados, ela sai da conta e os pesos dos demais são reajustados. Nas métricas de
+            falas, cada fala pesa pela duração (de 3 s a 60 s). Na veracidade, três checagens fictícias de nota 50 puxam
+            amostras pequenas para o meio.
           </p>
           <table className="pv-how-table">
             <caption className="sr-only">Métricas, pesos e como cada uma é calculada</caption>
@@ -72,9 +74,15 @@ export function HowModal({ open, onClose }: { open: boolean; onClose: () => void
             </tbody>
           </table>
           <p>
-            Contam só falas já avaliadas e checagens concluídas, sem repetições de afirmações já checadas e sem as ocultadas pela
-            equipe. Se o falante de um trecho for corrigido, o placar se recalcula. O tempo de fala soma todas as falas do
-            candidato, avaliadas ou não.
+            Contam só falas já avaliadas e checagens concluídas, sem as ocultadas pela equipe nem as que deram erro. Quem repete
+            uma afirmação falsa ou enganosa que ele mesmo já fez é penalizado de novo; repetir uma afirmação verdadeira não
+            soma. Repetir a afirmação de outro candidato conta para quem repetiu. Se o falante de um trecho for corrigido, o
+            placar se recalcula. O tempo de fala soma todas as falas do candidato, avaliadas ou não.
+          </p>
+          <p>
+            A manchete só aponta um líder quando os dois primeiros têm ao menos 3 falas avaliadas. Diferença pequena é empate
+            técnico: menos de 3 pontos, ou mais quando há poucas falas (10 dividido pela raiz do número de falas do que tem
+            menos).
           </p>
           <h3>Vereditos das checagens</h3>
           <ul className="pv-how-verdicts">

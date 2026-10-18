@@ -44,6 +44,27 @@ export const qualitySchema = z.object({
   summary: z.string().min(1),
   question: z.string().nullish().transform((v) => (v && v.trim() && v.trim().toLowerCase() !== "null" ? v.trim() : null)),
 });
+/** Limite de afirmações por segmento: cresce com a duração da fala (≤60 s → 4, ≤120 s → 6, acima → 8). */
+export function maxClaimsFor(durationMs: number): number {
+  if (durationMs <= 60_000) return 4;
+  if (durationMs <= 120_000) return 6;
+  return 8;
+}
+
+const KNOWN_CLAIMS_WINDOW = 200;
+const KNOWN_CLAIMS_MAX = 80;
+
+/** Duplicata só vale dentro do mesmo falante: mantém as afirmações cujo segmento resolve para `person` (últimas `max`). */
+export function sameSpeakerClaims<T extends { speaker_label: string | null; speaker_override: string | null; speaker_ai: string | null }>(
+  claims: T[],
+  person: string | null,
+  maps: SpeakerMaps,
+  max: number,
+): T[] {
+  if (person === null) return [];
+  return claims.filter((c) => resolveSpeaker(c, maps) === person).slice(-max);
+}
+
 export const extractionSchema = z.object({
   claims: z.array(
     z.object({
@@ -568,7 +589,7 @@ export class Analyzer {
     // nota de uma tentativa anterior já gravada não é refeita; afirmações já gravadas também não (guarda em extract)
     const [qr, er] = await Promise.allSettled([
       seg.quality ? Promise.resolve(seg.quality) : this.quality(who, lines, lastQuestion, seg.text),
-      this.extract(seg, who),
+      this.extract(seg, who, person, maps),
     ]);
     if (qr.status === "rejected") log("analysis", `seg ${segmentId}: qualidade falhou: ${errMsg(qr.reason)}`);
     if (er.status === "rejected") log("analysis", `seg ${segmentId}: extração falhou: ${errMsg(er.reason)}`);
@@ -594,17 +615,18 @@ export class Analyzer {
     return data;
   }
 
-  private async extract(seg: db.SegmentRow, who: string): Promise<void> {
+  private async extract(seg: db.SegmentRow, who: string, person: string | null, maps: SpeakerMaps): Promise<void> {
     if ((await db.countClaimsOfSegment(seg.id)) > 0) {
       log("analysis", `seg ${seg.id}: já tem afirmações registradas; extração não repetida`);
       return;
     }
     const sentences = seg.sentences.length ? seg.sentences : [{ i: 0, start_ms: seg.start_ms, end_ms: seg.end_ms, text: seg.text }];
-    const known = await db.recentClaims(this.debateId, 80);
+    const known = sameSpeakerClaims(await db.recentClaims(this.debateId, KNOWN_CLAIMS_WINDOW), person, maps, KNOWN_CLAIMS_MAX);
+    const maxClaims = maxClaimsFor(seg.end_ms - seg.start_ms);
     const numbered = sentences.map((s) => `[${s.i}] ${s.text}`).join("\n");
     const { data } = await chatJson(extractionSchema, {
       model: process.env.MODEL_FAST!,
-      messages: extractionPrompt(who, numbered, known),
+      messages: extractionPrompt(who, numbered, known, maxClaims),
       jsonMode: true,
       temperature: 0,
       timeoutMs: FAST_TIMEOUT_MS,
@@ -613,7 +635,7 @@ export class Analyzer {
     const knownIds = new Set(known.map((k) => k.id));
     const seenClaims = new Set<string>();
     const rows: db.NewClaim[] = [];
-    for (const c of data.claims.slice(0, 4)) {
+    for (const c of data.claims.slice(0, maxClaims)) {
       let sentence = sentences.find((s) => s.i === c.sentence_index);
       if (!sentence) sentence = sentences.find((s) => squash(s.text).includes(squash(c.quote)));
       if (!sentence) {

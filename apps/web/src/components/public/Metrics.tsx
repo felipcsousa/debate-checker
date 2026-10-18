@@ -2,12 +2,18 @@
 
 import { memo, type CSSProperties } from "react";
 import { fmtTime } from "@/lib/format";
-import { METRICS, type CandidateScore, type MetricDef } from "@/lib/score";
+import { METRICS, type CandidateScore, type MetricDef, type MetricValue } from "@/lib/score";
 import { IconInfo, candVars, fmtPct } from "./ui";
 
-const baseLabel = (m: MetricDef, n: number) => {
+const baseLabel = (m: MetricDef, v: MetricValue, s: CandidateScore) => {
+  const n = v.n;
   const word = m.unit === "checagem" ? (n === 1 ? "checagem" : "checagens") : n === 1 ? "fala" : "falas";
-  return `${n} ${word}`;
+  let label = `${n} ${word}`;
+  if (m.key === "veracity") {
+    if (s.verdicts.sem_dados > 0) label += ` · ${s.verdicts.sem_dados} sem dados`;
+    if (s.failed > 0) label += ` · ${s.failed} com erro`;
+  }
+  return label;
 };
 
 function Half({ value, side }: { value: number | null; side: "l" | "r" }) {
@@ -27,7 +33,7 @@ function DuelRow({ metric, a, b }: { metric: MetricDef; a: CandidateScore; b: Ca
     <div className="pv-mrow" role="group" aria-label={`${metric.label}: ${a.candidate.name} ${fmtPct(va.value)}, ${b.candidate.name} ${fmtPct(vb.value)}`}>
       <div className={`pv-mval is-l pv-cv ${lead === "a" ? "is-lead" : ""}`} style={candVars(a.candidate)}>
         <b>{fmtPct(va.value)}</b>
-        <small>{baseLabel(metric, va.n)}</small>
+        <small>{baseLabel(metric, va, a)}</small>
       </div>
       <div className="pv-mlabel">
         <span title={metric.help}>{metric.label}</span>
@@ -35,7 +41,7 @@ function DuelRow({ metric, a, b }: { metric: MetricDef; a: CandidateScore; b: Ca
       </div>
       <div className={`pv-mval is-r pv-cv ${lead === "b" ? "is-lead" : ""}`} style={candVars(b.candidate)}>
         <b>{fmtPct(vb.value)}</b>
-        <small>{baseLabel(metric, vb.n)}</small>
+        <small>{baseLabel(metric, vb, b)}</small>
       </div>
       <div className="pv-mbars" aria-hidden="true">
         <span className="pv-cv" style={candVars(a.candidate)}>
@@ -65,7 +71,7 @@ function MultiRow({ metric, scores }: { metric: MetricDef; scores: CandidateScor
               <span style={{ width: `${v.value ?? 0}%` }} />
             </span>
             <b>{fmtPct(v.value)}</b>
-            <small>{baseLabel(metric, v.n)}</small>
+            <small>{baseLabel(metric, v, s)}</small>
           </div>
         );
       })}

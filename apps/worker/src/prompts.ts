@@ -131,7 +131,7 @@ Formato: {"score": <0-10>, "answered_question": <true|false>, "clarity": <0-10>,
   ];
 }
 
-export function extractionPrompt(who: string, numberedSentences: string, known: { id: number; claim: string }[]): ChatMessage[] {
+export function extractionPrompt(who: string, numberedSentences: string, known: { id: number; claim: string }[], maxClaims = 4): ChatMessage[] {
   const knownBlock = known.length ? known.map((k) => `[#${k.id}] ${k.claim}`).join("\n") : "(nenhuma ainda)";
   return [
     {
@@ -142,7 +142,7 @@ export function extractionPrompt(who: string, numberedSentences: string, known: 
       role: "user",
       content: `Extraia somente afirmações checáveis com dados públicos: números e estatísticas, fatos históricos, atos de governo, votações, leis, citações atribuídas a pessoas ou instituições.
 NÃO extraia: opiniões, promessas, previsões, juízos de valor, ataques genéricos, retórica, frases incompletas ou ambíguas, nem afirmações cuja checagem dependa de adivinhar o que o falante quis dizer.
-Máximo de 4 afirmações; prefira as mais relevantes e mais claramente verificáveis. Se não houver nenhuma, devolva a lista vazia.
+Máximo de ${maxClaims} afirmações; prefira as mais relevantes e mais claramente verificáveis. Se não houver nenhuma, devolva a lista vazia.
 
 Para cada afirmação:
 - "sentence_index": número da frase indicado entre colchetes;
@@ -150,7 +150,7 @@ Para cada afirmação:
 - "claim": a afirmação reescrita de forma AUTOCONTIDA — diga quem, o quê, quando e onde, sem pronomes soltos ("ele", "isso", "nosso governo": substitua por quem de fato se refere, com base em quem fala e no contexto);
 - "duplicate_of": o id (número, sem '#') de uma afirmação já registrada que seja EQUIVALENTE (mesmo fato e mesmos números), ou null.
 
-Afirmações já registradas neste debate:
+Afirmações já registradas deste mesmo falante neste debate:
 ${knownBlock}
 
 Quem fala: ${who}

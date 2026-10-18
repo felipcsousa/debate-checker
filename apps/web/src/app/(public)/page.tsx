@@ -430,7 +430,7 @@ export default async function Home() {
                 ))}
               </ul>
               <p className="hm-panel-foot">
-                Só contam falas já avaliadas e checagens concluídas. Afirmações repetidas não contam duas vezes.
+                Só contam falas já avaliadas e checagens concluídas. Repetir uma afirmação falsa ou enganosa conta de novo; repetir uma verdadeira, não.
               </p>
             </div>
           </div>
