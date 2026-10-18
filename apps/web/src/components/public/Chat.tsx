@@ -1,7 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { NICK_MAX, TEXT_MAX, cleanNick, cleanText, nickValid, useChat, type ChatMessage } from "@/lib/useChat";
+import { formatPix, type PixMessage } from "@/lib/pix";
+import { useActivePix, usePixTiming } from "@/lib/useActivePix";
+import { PixSupportButton } from "./PixSupport";
 
 const NICK_KEY = "dc-chat-nick";
 /** Intervalo mínimo entre mensagens (o servidor aceita 1 a cada 3 s). */
@@ -9,6 +12,15 @@ const COOLDOWN_S = 3;
 const NOTICE_MS = 5_000;
 /** Distância do fim (px) que ainda conta como "no fim" para o auto-scroll. */
 const BOTTOM_SLACK = 40;
+/** Apoios em destaque na faixa acima da lista; o resto (ou o que não couber) vira "+N". */
+const PINS_MAX = 3;
+/** A faixa ocupa no máximo esta fração do corpo do chat e deixa ao menos LIST_MIN px para a lista. */
+const PINS_SHARE = 0.4;
+const LIST_MIN = 120;
+/** Piso da lista quando só o Pix mais recente cabe: ao menos uma linha de mensagem. */
+const LIST_FLOOR = 40;
+/** padding-bottom de .pv-chat-pins (crowd.css). */
+const PINS_PAD_B = 6;
 
 const hhmm = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
@@ -27,25 +39,134 @@ function IconDown({ size = 14 }: { size?: number }) {
   );
 }
 
-function Message({ m, mine, live, canModerate, onRemove }: { m: ChatMessage; mine: boolean; live: boolean; canModerate: boolean; onRemove: (m: ChatMessage) => void }) {
+function Message({
+  m,
+  mine,
+  live,
+  hot,
+  canModerate,
+  onRemove,
+}: {
+  m: ChatMessage;
+  mine: boolean;
+  live: boolean;
+  /** Pix ainda em destaque: o tingido forte decai até o leve de sempre. */
+  hot: boolean;
+  canModerate: boolean;
+  onRemove: (m: ChatMessage) => void;
+}) {
   const at = new Date(m.at);
   // Congelado na montagem: só quem chega depois da primeira carga entra com animação.
   const [fresh] = useState(live);
+  // refeito quando volta a esquentar (painel reaberto): a animação recomeça do ponto certo
+  const timing = usePixTiming(m, hot);
   return (
-    <li className={`pv-chat-msg${mine ? " is-mine" : ""}${fresh ? " is-new" : ""}`}>
+    <li className={`pv-chat-msg${mine ? " is-mine" : ""}${m.pix ? " is-pix" : ""}${hot ? " is-hot" : ""}${fresh ? " is-new" : ""}`} style={hot ? timing : undefined}>
       <time className="pv-chat-time pv-num" dateTime={at.toISOString()}>
         {hhmm.format(at)}
       </time>
       <b className="pv-chat-nick">{m.nick}</b>
       {mine && <span className="sr-only"> (você)</span>}
-      <span className="sr-only">: </span>
-      <span className="pv-chat-text">{m.text}</span>
+      {m.pix && (
+        <span className="pv-chat-pix">
+          <span className="sr-only"> apoiou via Pix com </span>
+          {formatPix(m.pix)}
+        </span>
+      )}
+      {m.text && (
+        <>
+          <span className="sr-only">: </span>
+          <span className="pv-chat-text">{m.text}</span>
+        </>
+      )}
       {canModerate && (
         <button type="button" className="pv-chat-del" onClick={() => onRemove(m)} aria-label={`Apagar mensagem de ${m.nick}`} title="Apagar (editor)">
           apagar
         </button>
       )}
     </li>
+  );
+}
+
+/** Um apoio na faixa: selo, apelido, texto em até 2 linhas e a barra do tempo que resta. */
+function PixPin({ m, cut }: { m: PixMessage; cut: boolean }) {
+  // montado só com o painel visível: o tempo decorrido é medido uma vez e a animação segue sozinha
+  const timing = usePixTiming(m, 0);
+  return (
+    <li className={`pv-chat-pin${cut ? " is-cut" : ""}`} style={timing} aria-hidden={cut || undefined}>
+      <span className="pv-chat-pin-head">
+        <span className="pv-chat-pix">{formatPix(m.pix)}</span>
+        <b className="pv-chat-nick">{m.nick}</b>
+        <span className="sr-only"> apoiou via Pix</span>
+      </span>
+      {m.text && (
+        <>
+          <span className="sr-only">: </span>
+          <span className="pv-chat-pin-text">{m.text}</span>
+        </>
+      )}
+      <i className="pv-pix-bar" aria-hidden="true" />
+    </li>
+  );
+}
+
+/**
+ * Faixa de apoios: mostra só os cartões que cabem inteiros no orçamento de altura (40% do corpo
+ * do chat, deixando 120px para a lista; o mais recente entra mesmo assim se sobrar uma linha) e conta o resto no "+N". Os cortados continuam no fluxo
+ * (recortados e invisíveis) para poderem ser medidos de novo quando o corpo crescer.
+ */
+function PixPins({ pins }: { pins: PixMessage[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const olRef = useRef<HTMLOListElement>(null);
+  const [cut, setCut] = useState<{ fit: number; h: number } | null>(null);
+  const shown = pins.slice(0, PINS_MAX);
+
+  const measure = useCallback(() => {
+    const el = ref.current;
+    const ol = olRef.current;
+    const body = el?.parentElement;
+    if (!el || !ol || !body) return;
+    const bodyH = body.clientHeight;
+    const budget = Math.min(bodyH * PINS_SHARE, bodyH - LIST_MIN);
+    // offsets relativos à faixa (position: relative); sem cartão que caiba, fica só o título
+    const head = ol.offsetTop + PINS_PAD_B;
+    let fit = 0;
+    let h = head <= budget ? head : 0;
+    for (const li of Array.from(ol.children) as HTMLElement[]) {
+      const bottom = li.offsetTop + li.offsetHeight + PINS_PAD_B;
+      // o Pix mais recente sempre aparece, desde que sobre uma linha de chat embaixo
+      if (bottom > budget && !(fit === 0 && bottom <= bodyH - LIST_FLOOR)) break;
+      fit++;
+      h = bottom;
+    }
+    setCut((c) => (c && c.fit === fit && c.h === h ? c : { fit, h }));
+  }, []);
+
+  useLayoutEffect(measure, [measure, pins]);
+  useEffect(() => {
+    const body = ref.current?.parentElement;
+    if (!body || !olRef.current || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(body);
+    ro.observe(olRef.current);
+    return () => ro.disconnect();
+  }, [measure]);
+
+  const fit = Math.min(cut?.fit ?? shown.length, shown.length);
+  const extra = pins.length - fit;
+  return (
+    <div ref={ref} className={`pv-chat-pins${cut?.h === 0 ? " is-shut" : ""}`} style={cut ? { height: cut.h } : undefined}>
+      <div className="pv-chat-pins-h" aria-hidden="true">
+        <span>Apoios via Pix</span>
+        {extra > 0 && <span className="pv-num">+{extra === 1 ? "1 apoio" : `${extra} apoios`}</span>}
+      </div>
+      <ol ref={olRef} className="pv-chat-pins-list" aria-label="Apoios via Pix">
+        {shown.map((m, i) => (
+          <PixPin key={m.id} m={m} cut={i >= fit} />
+        ))}
+      </ol>
+      {extra > 0 && <p className="sr-only">e mais {extra === 1 ? "1 apoio" : `${extra} apoios`} via Pix em destaque</p>}
+    </div>
   );
 }
 
@@ -56,6 +177,9 @@ function Message({ m, mine, live, canModerate, onRemove }: { m: ChatMessage; min
 export function ChatBlock({ slug, readOnly, active }: { slug: string; readOnly: boolean; active: boolean }) {
   const chat = useChat(slug, active);
   const { messages, mineIds } = chat;
+  // só com o painel visível: some ao ocultar e volta remontado, com o tempo decorrido certo
+  const pins = useActivePix(messages, active);
+  const hotIds = useMemo(() => new Set(pins.map((m) => m.id)), [pins]);
   const closed = readOnly || chat.open === false;
   const uid = useId();
 
@@ -218,7 +342,8 @@ export function ChatBlock({ slug, readOnly, active }: { slug: string; readOnly: 
 
   const onRemove = useCallback(
     async (m: ChatMessage) => {
-      if (!window.confirm(`Apagar a mensagem de ${m.nick}?\n\n“${m.text}”`)) return;
+      const what = [m.pix ? `Pix de ${formatPix(m.pix)}` : "", m.text ? `“${m.text}”` : ""].filter(Boolean).join(" · ");
+      if (!window.confirm(`Apagar a mensagem de ${m.nick}?\n\n${what}`)) return;
       const ok = await chat.remove(m.id);
       if (!ok) setNotice({ text: "Não deu para apagar a mensagem.", tone: "warn" });
     },
@@ -243,9 +368,12 @@ export function ChatBlock({ slug, readOnly, active }: { slug: string; readOnly: 
           Chat
         </h3>
         {!unavailable && <span className="pv-crowd-meta">{closed ? "encerrado · só leitura" : "ao vivo · seja gentil"}</span>}
+        {!closed && !unavailable && <PixSupportButton />}
       </div>
 
       <div className="pv-chat-body">
+        {/* entra/sai acima da lista: o ResizeObserver dela mantém no fim quem está no fim */}
+        {active && pins.length > 0 && <PixPins pins={pins} />}
         <div
           ref={listRef}
           className="pv-chat-list"
@@ -269,7 +397,7 @@ export function ChatBlock({ slug, readOnly, active }: { slug: string; readOnly: 
           ) : (
             <ol className="pv-chat-msgs">
               {messages.map((m) => (
-                <Message key={m.id} m={m} mine={mineIds.has(m.id)} live={live} canModerate={chat.canModerate} onRemove={onRemove} />
+                <Message key={m.id} m={m} mine={mineIds.has(m.id)} live={live} hot={hotIds.has(m.id)} canModerate={chat.canModerate} onRemove={onRemove} />
               ))}
             </ol>
           )}

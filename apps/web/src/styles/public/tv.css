@@ -339,3 +339,226 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ------------------------------ apoio via Pix (TV) ----------------------------- */
+
+/* fixo no canto superior direito, abaixo da barra: o placar fica na linha de baixo */
+.pv[data-mode="tv"] .pv-tvpix-slot {
+  position: fixed;
+  z-index: 20;
+  top: calc(var(--tv-top-h) + clamp(8px, calc(var(--tv-u) * 1), 32px));
+  right: var(--pv-pad);
+  width: min(calc(var(--tv-u) * 30), calc(100vw - var(--pv-pad) * 2));
+  pointer-events: none;
+}
+/* entra animado quando um novo assume o topo (remonta pela key); o cartão de dentro decai */
+.pv[data-mode="tv"] .pv-tvpix {
+  animation: pv-tvpix-in 0.45s var(--pv-ease) both;
+}
+.pv[data-mode="tv"] .pv-tvpix-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25em;
+  overflow: hidden;
+  padding: 0.7em 0.9em 0.85em;
+  border-left: clamp(4px, calc(var(--tv-u) * 0.4), 10px) solid var(--pv-pix);
+  border-radius: clamp(6px, calc(var(--tv-u) * 0.6), 16px);
+  /* parado (movimento reduzido): intensidade média */
+  background: color-mix(in srgb, var(--pv-pix) 10%, var(--pv-surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pv-pix) 45%, transparent), var(--pv-shadow-lg);
+  font-size: clamp(15px, calc(var(--tv-u) * 1.45), 42px);
+  transform-origin: top right;
+}
+.pv[data-mode="tv"] .pv-tvpix-amount {
+  color: var(--pv-pix);
+  font-size: 2.1em;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.pv[data-mode="tv"] .pv-tvpix-who {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--pv-ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv[data-mode="tv"] .pv-tvpix-who b {
+  color: var(--pv-ink);
+  font-weight: 750;
+}
+/* até 3 linhas */
+.pv[data-mode="tv"] .pv-tvpix-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  color: var(--pv-ink);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.pv[data-mode="tv"] .pv-pix-bar {
+  height: clamp(3px, calc(var(--tv-u) * 0.3), 8px);
+}
+/* outros apoios ainda ativos: chips compactos abaixo do destaque, alinhados à direita */
+.pv[data-mode="tv"] .pv-tvpix-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: clamp(4px, calc(var(--tv-u) * 0.45), 14px);
+  margin: clamp(14px, calc(var(--tv-u) * 1.1), 34px) 0 0; /* folga para o destaque, que começa 4% maior */
+  padding: 0;
+  list-style: none;
+}
+.pv[data-mode="tv"] .pv-tvpix-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45em;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0.3em 0.75em 0.4em;
+  border-radius: 999px;
+  background: var(--pv-surface);
+  box-shadow: 0 0 0 1px var(--pv-rule), var(--pv-shadow);
+  font-size: clamp(12px, calc(var(--tv-u) * 1), 30px);
+}
+.pv[data-mode="tv"] .pv-tvpix-chip-amount {
+  flex: none;
+  color: var(--pv-pix);
+  font-weight: 800;
+}
+.pv[data-mode="tv"] .pv-tvpix-chip-who {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--pv-ink);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv[data-mode="tv"] .pv-tvpix-chip .pv-pix-bar {
+  height: clamp(2px, calc(var(--tv-u) * 0.18), 5px);
+  opacity: 0.8;
+}
+/* QR fixo: canto inferior esquerdo da linha do vídeo (absoluto na área da grade: não toca no
+   placar, que é a linha de baixo, nem nos apoios, no alto à direita). Legível a ~3 m. */
+.pv[data-mode="tv"] .pv-tvqr {
+  position: absolute;
+  /* absoluto: linha "auto" iria até a borda da grade, então as duas pontas vão explícitas */
+  grid-row: 2 / 3;
+  grid-column: 1 / 2;
+  bottom: clamp(12px, calc(var(--tv-u) * 1.3), 44px);
+  left: calc(var(--pv-pad) + clamp(8px, calc(var(--tv-u) * 0.8), 28px));
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  max-width: calc(100% - var(--pv-pad) * 2);
+  padding: 0.5em 1em 0.5em 0.5em;
+  border-radius: clamp(6px, calc(var(--tv-u) * 0.6), 16px);
+  background: var(--pv-surface);
+  box-shadow: 0 0 0 1px var(--pv-rule), var(--pv-shadow-lg);
+  font-size: clamp(12px, calc(var(--tv-u) * 1.05), 32px);
+  pointer-events: none;
+}
+/* fundo branco em volta também no tema escuro (margem clara para a câmera) */
+.pv[data-mode="tv"] .pv-tvqr img {
+  flex: none;
+  display: block;
+  width: max(96px, calc(var(--tv-u) * 9));
+  height: max(96px, calc(var(--tv-u) * 9));
+  padding: max(5px, calc(var(--tv-u) * 0.4));
+  border-radius: clamp(4px, calc(var(--tv-u) * 0.35), 10px);
+  background: #ffffff;
+}
+.pv[data-mode="tv"] .pv-tvqr p {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+  min-width: 0;
+  margin: 0;
+  line-height: 1.2;
+}
+.pv[data-mode="tv"] .pv-tvqr b {
+  color: var(--pv-pix);
+  font-size: 1.2em;
+  font-weight: 800;
+}
+.pv[data-mode="tv"] .pv-tvqr span {
+  color: var(--pv-ink-2);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+/* recolher: botão discreto no canto do cartão; recolhido vira só a etiqueta */
+.pv[data-mode="tv"] .pv-tvqr small {
+  color: var(--pv-ink-3);
+  font-size: 0.8em;
+  font-weight: 600;
+}
+.pv[data-mode="tv"] .pv-tvqr-x {
+  align-self: flex-start;
+  margin: -0.2em -0.5em 0 0;
+  padding: 0 0.35em;
+  border: 0;
+  background: none;
+  color: var(--pv-ink-3);
+  font-size: 1.4em;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.pv[data-mode="tv"] .pv-tvqr-x:hover,
+.pv[data-mode="tv"] .pv-tvqr-x:focus-visible {
+  color: var(--pv-ink);
+}
+.pv[data-mode="tv"] .pv-tvqr.is-min {
+  padding: 0.45em 0.9em;
+  border: 0;
+  font: inherit;
+  font-size: clamp(11px, calc(var(--tv-u) * 0.85), 26px);
+  cursor: pointer;
+  pointer-events: auto;
+  opacity: 0.85;
+}
+.pv[data-mode="tv"] .pv-tvqr.is-min:hover,
+.pv[data-mode="tv"] .pv-tvqr.is-min:focus-visible {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* forte → suave pela duração do destaque (delay negativo = já decorrido), junto com a barra */
+  .pv[data-mode="tv"] .pv-tvpix-card {
+    animation: pv-tvpix-decay var(--pix-hold) linear var(--pix-ago) both;
+  }
+  .pv[data-mode="tv"] .pv-tvpix-chip {
+    animation: pv-crowd-in 0.3s var(--pv-ease) both, pv-tvpix-fade var(--pix-hold) linear var(--pix-ago) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pv[data-mode="tv"] .pv-tvpix {
+    animation: none;
+  }
+}
+@keyframes pv-tvpix-in {
+  from { opacity: 0; transform: translateX(8%); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pv-tvpix-decay {
+  0% {
+    background-color: color-mix(in srgb, var(--pv-pix) 22%, var(--pv-surface));
+    box-shadow: 0 0 0 2px var(--pv-pix), 0 0 calc(var(--tv-u) * 2.4) calc(var(--tv-u) * -0.4) color-mix(in srgb, var(--pv-pix) 65%, transparent), var(--pv-shadow-lg);
+    transform: scale(1.04);
+  }
+  97% {
+    opacity: 1;
+  }
+  100% {
+    background-color: var(--pv-surface);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--pv-pix) 20%, transparent), 0 0 0 0 transparent, var(--pv-shadow-lg);
+    transform: none;
+    opacity: 0;
+  }
+}
+@keyframes pv-tvpix-fade {
+  97% { opacity: 1; }
+  100% { opacity: 0; }
+}

@@ -6,6 +6,8 @@ export interface ChatMessage {
   text: string;
   /** ms epoch */
   at: number;
+  /** Mensagem paga via LivePix (valor em centavos); texto pode vir vazio (filtrada). */
+  pix?: { amount: number; currency: string };
 }
 
 export const NICK_MIN = 2;
@@ -70,6 +72,9 @@ export function retryAfterS(windowS: number, now = Date.now()): number {
 const seqKey = (debateId: number) => `chat:${debateId}:seq`;
 const msgsKey = (debateId: number) => `chat:${debateId}:msgs`;
 const deletedKey = (debateId: number) => `chat:${debateId}:deleted`;
+/** Pix recentes à parte: num chat movimentado saem da lista geral antes do destaque acabar. */
+const pixKey = (debateId: number) => `chat:${debateId}:pix`;
+const PIX_KEEP = 20;
 const lastKey = (debateId: number, visitorId: string) => `chat:${debateId}:last:${visitorId}`;
 
 function checkExec(results: [Error | null, unknown][] | null): void {
@@ -91,26 +96,49 @@ export async function markSent(debateId: number, visitorId: string, text: string
 // Atômico: o id nasce e entra na lista no mesmo script, então a ordem da lista segue a dos ids.
 const ADD_SCRIPT = `
 local id = redis.call('INCR', KEYS[1])
-local msg = cjson.encode({id = id, nick = ARGV[1], text = ARGV[2], at = tonumber(ARGV[3])})
+local msg = {id = id, nick = ARGV[1], text = ARGV[2], at = tonumber(ARGV[3])}
+local pix = ARGV[6] ~= ''
+if pix then msg.pix = {amount = tonumber(ARGV[6]), currency = ARGV[7]} end
+msg = cjson.encode(msg)
 redis.call('LPUSH', KEYS[2], msg)
+if pix then
+  redis.call('LPUSH', KEYS[3], msg)
+  redis.call('LTRIM', KEYS[3], 0, tonumber(ARGV[8]) - 1)
+  redis.call('EXPIRE', KEYS[3], tonumber(ARGV[5]))
+end
 redis.call('LTRIM', KEYS[2], 0, tonumber(ARGV[4]) - 1)
 redis.call('EXPIRE', KEYS[2], tonumber(ARGV[5]))
 redis.call('EXPIRE', KEYS[1], tonumber(ARGV[5]))
 return id
 `;
 
-export async function addMessage(debateId: number, nick: string, text: string): Promise<ChatMessage> {
+export async function addMessage(debateId: number, nick: string, text: string, pix?: ChatMessage["pix"]): Promise<ChatMessage> {
   const at = Date.now();
   const id = Number(
-    await getRedis().eval(ADD_SCRIPT, 2, seqKey(debateId), msgsKey(debateId), nick, text, String(at), String(CHAT_KEEP), String(TTL_S)),
+    await getRedis().eval(
+      ADD_SCRIPT,
+      3,
+      seqKey(debateId),
+      msgsKey(debateId),
+      pixKey(debateId),
+      nick,
+      text,
+      String(at),
+      String(CHAT_KEEP),
+      String(TTL_S),
+      pix ? String(pix.amount) : "",
+      pix?.currency ?? "",
+      String(PIX_KEEP),
+    ),
   );
   // Sem invalidar o cache de leitura: quem enviou já recebe a mensagem na resposta e os demais a veem em até 1 s.
-  return { id, nick, text, at };
+  return pix ? { id, nick, text, at, pix } : { id, nick, text, at };
 }
 
 interface Snapshot {
   messages: ChatMessage[];
   deleted: number[];
+  pix?: ChatMessage[];
 }
 
 // Cache de 1 s por debate (lista inteira); cada requisição filtra `after` em memória.
@@ -130,7 +158,12 @@ function loadSnapshot(debateId: number): Promise<Snapshot> {
   const entry = {
     expires: Date.now() + 1000,
     promise: (async (): Promise<Snapshot> => {
-      const results = await getRedis().multi().lrange(msgsKey(debateId), 0, -1).lrange(deletedKey(debateId), 0, -1).exec();
+      const results = await getRedis()
+        .multi()
+        .lrange(msgsKey(debateId), 0, -1)
+        .lrange(deletedKey(debateId), 0, -1)
+        .lrange(pixKey(debateId), 0, -1)
+        .exec();
       checkExec(results);
       const deleted = (results![1][1] as string[]).map(Number).filter(Number.isFinite);
       const gone = new Set(deleted);
@@ -138,7 +171,8 @@ function loadSnapshot(debateId: number): Promise<Snapshot> {
         .map(parseMessage)
         .filter((m): m is ChatMessage => m !== null && !gone.has(m.id))
         .sort((a, b) => a.id - b.id);
-      return { messages, deleted };
+      const pix = (results![2][1] as string[]).map(parseMessage).filter((m): m is ChatMessage => m !== null && !gone.has(m.id));
+      return { messages, deleted, pix };
     })(),
   };
   cache.set(debateId, entry);
@@ -149,10 +183,17 @@ function loadSnapshot(debateId: number): Promise<Snapshot> {
   return entry.promise;
 }
 
-/** Até 50 mensagens com id > after (as mais recentes), em ordem crescente, e os ids apagados recentemente. */
-export async function readChat(debateId: number, after = 0): Promise<Snapshot> {
-  const { messages, deleted } = await loadSnapshot(debateId);
-  return { messages: messages.filter((m) => m.id > after).slice(-CHAT_PAGE), deleted };
+/**
+ * Até 50 mensagens com id > after (as mais recentes), em ordem crescente, e os ids apagados recentemente.
+ * Na leitura do zero entram também os Pix recentes que ficaram de fora das 50 (o destaque ainda pode valer).
+ */
+export async function readChat(debateId: number, after = 0): Promise<{ messages: ChatMessage[]; deleted: number[] }> {
+  const { messages, deleted, pix = [] } = await loadSnapshot(debateId);
+  const page = messages.filter((m) => m.id > after).slice(-CHAT_PAGE);
+  if (after > 0 || !pix.length) return { messages: page, deleted };
+  const ids = new Set(page.map((m) => m.id));
+  const older = pix.filter((m) => !ids.has(m.id));
+  return { messages: older.length ? [...older, ...page].sort((a, b) => a.id - b.id) : page, deleted };
 }
 
 /** Remove a mensagem (se ainda estiver na lista) e lembra o id como apagado; true se a mensagem existia. */

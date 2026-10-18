@@ -293,6 +293,8 @@
   display: flex;
   flex-direction: column;
   min-height: 88px;
+  /* nada do corpo (faixa de apoios) invade o formulário */
+  overflow: hidden;
 }
 .pv-chat-list {
   flex: 1 1 auto;
@@ -327,6 +329,121 @@
   margin-left: -10px;
   padding-left: 8px;
   border-left: 2px solid var(--pv-strong);
+}
+/* Apoio via Pix: fundo tingido, borda à esquerda e selo com o valor. */
+.pv-chat-msg.is-pix {
+  margin-inline: -8px;
+  padding: 5px 8px;
+  border-left: 3px solid var(--pv-pix);
+  border-radius: 0 6px 6px 0;
+  background: var(--pv-pix-bg);
+}
+.pv-chat-pix {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--pv-pix);
+  color: var(--pv-pix-ink);
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+/* Pix ainda em destaque: o tingido parte forte e decai até o leve acima (animação em
+   "movimento"); parado, fica numa intensidade média até o destaque acabar. */
+.pv-chat-msg.is-pix.is-hot {
+  background: color-mix(in srgb, var(--pv-pix) 15%, transparent);
+}
+
+/* Faixa "Apoios via Pix" acima da lista: até 3 cartões, o mais recente primeiro. O tempo
+   vem do componente em --pix-hold (duração) e --pix-ago (delay negativo = já decorrido). */
+/* altura posta pelo componente (só os cartões que cabem inteiros); 40% é a rede antes da medida */
+.pv-chat-pins {
+  position: relative;
+  flex: none;
+  max-height: 40%;
+  overflow: hidden;
+  padding: 2px var(--pv-col) 6px;
+  border-bottom: 1px solid var(--pv-rule);
+}
+.pv-chat-pins.is-shut {
+  border-bottom-width: 0;
+}
+.pv-chat-pin.is-cut {
+  visibility: hidden;
+}
+.pv-chat-pins-h {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  color: var(--pv-ink-3);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.pv-chat-pins-h > span:last-child {
+  color: var(--pv-pix);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.pv-chat-pins-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pv-chat-pin {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  padding: 5px 8px 7px;
+  border-left: 3px solid var(--pv-pix);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--pv-pix) 15%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pv-pix) 30%, transparent);
+  color: var(--pv-ink-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.pv-chat-pin-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.pv-chat-pin .pv-chat-pix {
+  flex: none;
+}
+.pv-chat-pin .pv-chat-nick {
+  min-width: 0;
+  margin-right: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-chat-pin-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin-top: 1px;
+  overflow: hidden;
+  color: var(--pv-ink);
+  overflow-wrap: anywhere;
+}
+/* barra do tempo que resta (chat e TV); parada, mostra o que restava ao aparecer */
+.pv-pix-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--pv-pix);
+  transform: scaleX(var(--pix-left, 1));
+  transform-origin: left center;
 }
 .pv-chat-nick {
   margin-right: 6px;
@@ -530,6 +647,168 @@
   margin: 0;
 }
 
+/* ---------------------------------- apoio via Pix ---------------------------------- */
+
+/* botão no cabeçalho do chat (só com o debate aberto) */
+.pv .pv-chat-pixbtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--pv-pix) 45%, transparent);
+  border-radius: 999px;
+  background: var(--pv-pix-bg);
+  color: var(--pv-pix);
+  font-size: 12px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.pv .pv-chat-pixbtn:hover {
+  border-color: var(--pv-pix);
+  background: color-mix(in srgb, var(--pv-pix) 16%, transparent);
+}
+
+/* diálogo: QR à esquerda no desktop; no celular o link vem primeiro e o QR fica pequeno no fim */
+.pv .pv-pixdlg {
+  width: min(460px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--pv-rule);
+  border-radius: var(--pv-r);
+  background: var(--pv-surface);
+  color: var(--pv-ink);
+  box-shadow: var(--pv-shadow-lg);
+}
+.pv .pv-pixdlg::backdrop {
+  background: rgba(10, 10, 8, 0.5);
+}
+.pv-pixdlg-in {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "head head"
+    "qr lede"
+    "qr open"
+    "tiers tiers";
+  align-content: start;
+  align-items: start;
+  gap: 12px 16px;
+  padding: 14px 18px 18px;
+}
+.pv-pixdlg-head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pv-pixdlg-h {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.pv .pv-pixdlg-x {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-right: -6px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--pv-ink-2);
+}
+.pv .pv-pixdlg-x:hover {
+  background: var(--pv-surface-2);
+  color: var(--pv-ink);
+}
+.pv-pixdlg-lede {
+  grid-area: lede;
+  margin: 0;
+  color: var(--pv-ink-2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.pv .pv-pixdlg-open {
+  grid-area: open;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--pv-pix);
+  color: var(--pv-pix-ink);
+  font-size: 14.5px;
+  font-weight: 750;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.pv .pv-pixdlg-open:hover {
+  background: color-mix(in srgb, var(--pv-pix) 88%, var(--pv-ink));
+}
+.pv-pixdlg-qr {
+  grid-area: qr;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--pv-ink-3);
+  font-size: 12px;
+  text-align: center;
+}
+/* fundo branco em volta também no tema escuro: a câmera precisa da margem clara */
+.pv-pixdlg-qr img {
+  display: block;
+  width: 152px;
+  height: 152px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px var(--pv-rule);
+}
+.pv-pixdlg-qr-narrow {
+  display: none;
+}
+.pv-pixdlg-tiers {
+  grid-area: tiers;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.pv-pixdlg-tiers th {
+  padding: 0 0 4px;
+  color: var(--pv-ink-3);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+}
+.pv-pixdlg-tiers td {
+  padding: 6px 0;
+  border-top: 1px solid var(--pv-rule);
+  color: var(--pv-ink);
+}
+.pv-pixdlg-tiers th:last-child,
+.pv-pixdlg-tiers td:last-child {
+  text-align: right;
+}
+.pv-pixdlg-tiers td:last-child {
+  color: var(--pv-pix);
+  font-weight: 750;
+}
+
 /* ------------------------------------ movimento ----------------------------------- */
 
 /* movimento reduzido: nada entra animado nem encolhe ao tocar */
@@ -555,6 +834,19 @@
   .pv-chat-msg.is-new {
     animation: pv-crowd-in 0.28s var(--pv-ease) both;
   }
+  /* decaimento do Pix: mesma duração do destaque e delay negativo = já decorrido */
+  .pv-chat-msg.is-pix.is-hot {
+    animation: pv-pix-cool var(--pix-hold) linear var(--pix-ago) both;
+  }
+  .pv-chat-msg.is-pix.is-hot.is-new {
+    animation: pv-crowd-in 0.28s var(--pv-ease) both, pv-pix-cool var(--pix-hold) linear var(--pix-ago) both;
+  }
+  .pv-chat-pin {
+    animation: pv-crowd-in 0.28s var(--pv-ease) both, pv-pix-decay var(--pix-hold) linear var(--pix-ago) both;
+  }
+  .pv-pix-bar {
+    animation: pv-pix-drain var(--pix-hold) linear var(--pix-ago) both;
+  }
   .pv-chat-skel i {
     animation: pv-breathe 1.6s ease-in-out infinite;
   }
@@ -576,11 +868,37 @@
   .pv-chat-time {
     transition: opacity 0.15s;
   }
+  .pv .pv-pixdlg[open] {
+    animation: pv-crowd-in 0.22s var(--pv-ease) both;
+  }
 }
 @keyframes pv-crowd-in {
   from {
     opacity: 0;
     transform: translateY(4px);
+  }
+}
+@keyframes pv-pix-drain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@keyframes pv-pix-cool {
+  from { background-color: color-mix(in srgb, var(--pv-pix) 26%, transparent); }
+  to { background-color: var(--pv-pix-bg); }
+}
+/* forte → suave e, no finzinho, sai (o componente remove ao vencer) */
+@keyframes pv-pix-decay {
+  0% {
+    background-color: color-mix(in srgb, var(--pv-pix) 28%, transparent);
+    box-shadow: 0 0 0 1px var(--pv-pix), 0 4px 14px -6px color-mix(in srgb, var(--pv-pix) 70%, transparent);
+  }
+  97% {
+    opacity: 1;
+  }
+  100% {
+    background-color: var(--pv-pix-bg);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--pv-pix) 12%, transparent), 0 0 0 0 transparent;
+    opacity: 0;
   }
 }
 @keyframes pv-crowd-pop {
@@ -608,12 +926,61 @@
     padding-block: 4px;
   }
 }
+/* celular/tablet e telas baixas: faixa de apoios com um cartão por linha (texto com reticências) */
+@media (max-width: 1023px), (max-height: 820px) {
+  .pv-chat-pin {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-block: 4px 6px;
+  }
+  .pv-chat-pin-head {
+    flex: none;
+    max-width: 62%;
+  }
+  .pv-chat-pin-text {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
 /* celular/tablet: painel do tamanho da tela abaixo do que gruda (vídeo/faixa + abas) */
 @media (max-width: 1023px) {
   .pv-pane-crowd {
     order: 9;
     height: calc(100dvh - var(--pv-stick) - 46px);
     min-height: 360px;
+  }
+  /* celular/tablet: o QR não serve no próprio aparelho, então o link vem antes e o QR encolhe */
+  .pv-pixdlg-in {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "head"
+      "lede"
+      "open"
+      "tiers"
+      "qr";
+  }
+  .pv-pixdlg-qr {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    justify-items: start;
+    gap: 12px;
+    text-align: left;
+  }
+  .pv-pixdlg-qr img {
+    width: 96px;
+    height: 96px;
+    padding: 6px;
+  }
+  .pv-pixdlg-qr-wide {
+    display: none;
+  }
+  .pv-pixdlg-qr-narrow {
+    display: inline;
   }
   /* 16px: o iOS não dá zoom ao focar o campo */
   .pv-chat-input {
@@ -639,6 +1006,9 @@
   }
   .pv .pv-chat-del {
     min-height: 32px;
+  }
+  .pv .pv-chat-pixbtn {
+    height: 32px;
   }
 }
 @media (hover: none) {
