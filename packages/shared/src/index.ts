@@ -130,7 +130,8 @@ export interface Claim {
  * GET /api/debates/:slug/feed?since=<rev> (editor; o site público usa /f/:slug/live.js e snapshot.js)
  * Retorna só o que mudou desde `since` (0 = tudo). O cliente guarda `rev` e
  * manda de volta na próxima chamada. Linhas com status "hidden" vêm no feed
- * (para o cliente removê-las), mas o cliente público não as exibe.
+ * (para o cliente removê-las); no feed público vêm sem conteúdo (só id/status/rev)
+ * e o cliente público não as exibe.
  */
 export interface FeedResponse {
   rev: number; // maior rev incluído (ou o `since` recebido se nada mudou)

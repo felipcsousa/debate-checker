@@ -14,6 +14,13 @@ export function getPool(): pg.Pool {
       connectionTimeoutMillis: 5_000,
     });
     pool.on("error", (err) => console.error("[pg] erro em conexão ociosa:", err.message));
+    // Uma query presa não deve segurar a conexão do pool para sempre. Via SET (e não parâmetro de
+    // startup) para não derrubar a conexão caso haja um pooler que recuse parâmetros desconhecidos.
+    pool.on("connect", (client) => {
+      client
+        .query("SET statement_timeout = 10000; SET idle_in_transaction_session_timeout = 10000")
+        .catch((err) => console.error("[pg] falha ao definir timeouts:", err.message));
+    });
     g.__debatePool = pool;
   }
   return g.__debatePool;

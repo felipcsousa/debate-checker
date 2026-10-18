@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { DebateView } from "@/components/DebateView";
-import { getDebateCached } from "@/lib/feed";
+import { getPublicDebateCached } from "@/lib/feed";
 
 // ISR: o HTML vira cacheável (s-maxage) na CDN e no próprio Next; o feed ao vivo vem do cliente.
 export const revalidate = 30;
@@ -17,13 +17,13 @@ type Props = { params: Promise<{ slug: string }> };
 // que passa pela cache em memória do servidor.
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const debate = await getDebateCached(slug).catch(() => null);
+  const debate = await getPublicDebateCached(slug).catch(() => null);
   return { title: debate?.title ?? "Debate" };
 }
 
 export default async function DebatePage({ params }: Props) {
   const { slug } = await params;
-  const debate = await getDebateCached(slug);
+  const debate = await getPublicDebateCached(slug);
   if (!debate) notFound();
   return <DebateView slug={slug} initialDebate={debate} />;
 }

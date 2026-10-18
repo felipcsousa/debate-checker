@@ -44,6 +44,10 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (body.source_url !== undefined) {
     const raw = optString(body.source_url, 2000);
     if (raw === "invalid") return fail(400, "source_url inválido.");
+    // Só valida valor novo: o formulário reenvia o source_url atual a cada salvamento.
+    if (typeof raw === "string" && raw !== current.source_url && !/^https?:\/\/[^\s]+$/i.test(raw)) {
+      return fail(400, "source_url deve ser uma URL http(s).");
+    }
     nextSource = raw ?? null;
     add("source_url", nextSource);
   }

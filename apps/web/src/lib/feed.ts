@@ -1,4 +1,4 @@
-import type { Claim, Debate, FeedResponse, Segment, SpeakerMapEntry } from "@debate/shared";
+import type { Candidate, Claim, Debate, DebateStatus, FeedResponse, Segment, SpeakerMapEntry } from "@debate/shared";
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { cache } from "react";
@@ -7,12 +7,28 @@ import { SLUG_RE } from "./validate";
 
 export const DEBATE_COLS = `id, slug, title, youtube_id, source_url, source_start_s, offset_s, starts_at, live_viewers, candidates,
   status, live_text, live_speaker, live_audio_ms, worker_heartbeat, rev`;
+/** Feed público: sem os campos internos do worker (fonte do áudio e batimento). Mesma ordem/forma de DEBATE_COLS. */
+const PUBLIC_DEBATE_COLS = `id, slug, title, youtube_id, NULL::text AS source_url, source_start_s, offset_s, starts_at, live_viewers,
+  candidates, status, live_text, live_speaker, live_audio_ms, NULL::timestamptz AS worker_heartbeat, rev`;
 export const SEGMENT_COLS = `id, speaker_label, speaker_override, speaker_ai, start_ms, end_ms, text, sentences,
   quality, analysis_status, rev`;
 /** Painel do editor: inclui o motivo da atribuição da IA (não vai para o feed público). */
 export const EDITOR_SEGMENT_COLS = `${SEGMENT_COLS}, speaker_ai_reason`;
 export const CLAIM_COLS = `id, segment_id, start_ms, quote, claim, duplicate_of, status, verdict,
   explanation, sources, confidence, edited_by_editor, rev`;
+/**
+ * Feed público: checagens ocultas viram "lápide" (id/status/rev, sem conteúdo) para o cliente
+ * removê-las quando a ocultação acontece depois, sem vazar o texto. Mesma ordem de CLAIM_COLS.
+ */
+const PUBLIC_CLAIM_COLS = `id, segment_id, start_ms,
+  CASE WHEN status = 'hidden' THEN '' ELSE quote END AS quote,
+  CASE WHEN status = 'hidden' THEN '' ELSE claim END AS claim,
+  duplicate_of, status,
+  CASE WHEN status = 'hidden' THEN NULL ELSE verdict END AS verdict,
+  CASE WHEN status = 'hidden' THEN NULL ELSE explanation END AS explanation,
+  CASE WHEN status = 'hidden' THEN '[]'::jsonb ELSE sources END AS sources,
+  CASE WHEN status = 'hidden' THEN NULL ELSE confidence END AS confidence,
+  edited_by_editor, rev`;
 
 type DebateRow = Omit<Debate, "worker_heartbeat" | "starts_at"> & {
   worker_heartbeat: Date | string | null;
@@ -33,8 +49,17 @@ export async function getDebateRowBySlug(slug: string): Promise<(Debate & { id: 
   return rows[0] ? toDebate(rows[0]) : null;
 }
 
-/** Debate por slug, deduplicado dentro da mesma renderização (metadata + página). */
+/** Versão pública (sem source_url/worker_heartbeat), para o HTML da página pública. */
+export async function getPublicDebateRowBySlug(slug: string): Promise<(Debate & { id: number }) | null> {
+  const rows = await query<DebateRow>(`SELECT ${PUBLIC_DEBATE_COLS} FROM debates WHERE slug = $1`, [slug]);
+  return rows[0] ? toDebate(rows[0]) : null;
+}
+
+/** Debate por slug, deduplicado dentro da mesma renderização (metadata + página). Painel do editor. */
 export const getDebateCached = cache((slug: string) => getDebateShared(slug));
+
+/** Idem, para a página pública: nada de campos internos no HTML. */
+export const getPublicDebateCached = cache((slug: string) => getPublicDebateShared(slug));
 
 // ------------------------------------------------------------------------
 // Cache em memória + coalescência de requisições em voo.
@@ -104,6 +129,10 @@ const g = globalThis as unknown as {
   __debateCache?: TtlCache<Debate | null>;
   __liveCache?: TtlCache<PackedBody | null>;
   __snapshotCache?: TtlCache<PackedBody | null>;
+  __publicDebateCache?: TtlCache<Debate | null>;
+  __homeRowsCache?: TtlCache<HomeRow[]>;
+  __knownSlugs?: { slugs: Set<string>; loadedAt: number };
+  __knownSlugsLoading?: Promise<{ slugs: Set<string>; loadedAt: number } | null>;
 };
 const debateCache = (g.__debateCache ??= new TtlCache<Debate | null>());
 // Caches próprios para /live e /snapshot: nada de fora consegue expulsá-los
@@ -111,9 +140,80 @@ const debateCache = (g.__debateCache ??= new TtlCache<Debate | null>());
 const liveCache = (g.__liveCache ??= new TtlCache<PackedBody | null>(LIVE_TTL_MS, 200));
 const snapshotCache = (g.__snapshotCache ??= new TtlCache<PackedBody | null>(SNAPSHOT_TTL_MS, 200));
 
+const publicDebateCache = (g.__publicDebateCache ??= new TtlCache<Debate | null>());
+const HOME_TTL_MS = 15_000;
+const homeRowsCache = (g.__homeRowsCache ??= new TtlCache<HomeRow[]>(HOME_TTL_MS, 1));
+
 function getDebateShared(slug: string): Promise<Debate | null> {
   if (!SLUG_RE.test(slug)) return Promise.resolve(null);
   return debateCache.get(slug, () => getDebateRowBySlug(slug));
+}
+
+function getPublicDebateShared(slug: string): Promise<Debate | null> {
+  if (!SLUG_RE.test(slug)) return Promise.resolve(null);
+  return publicDebateCache.get(slug, async () => ((await slugExists(slug)) ? getPublicDebateRowBySlug(slug) : null));
+}
+
+// ------------------------------------------------------------------------
+// Slugs conhecidos: slugs aleatórios (bots) não devem custar uma query cada.
+// Conjunto em memória, válido por 30 s; num miss, recarrega no máximo 1x a cada 5 s
+// (debate recém-criado aparece em até ~3 s). Se a query falhar, falha aberto:
+// segue o caminho antigo e consulta o debate direto (é só otimização).
+// ------------------------------------------------------------------------
+
+const SLUGS_TTL_MS = 30_000;
+const SLUGS_RECHECK_MS = 3_000;
+/** Depois de uma falha, não tenta de novo por este tempo (banco lento não paga a query extra). */
+const SLUGS_FAIL_BACKOFF_MS = 3_000;
+
+let slugsFailedAt = 0;
+
+function loadKnownSlugs(): Promise<{ slugs: Set<string>; loadedAt: number } | null> {
+  if (Date.now() - slugsFailedAt < SLUGS_FAIL_BACKOFF_MS) return Promise.resolve(null);
+  return (g.__knownSlugsLoading ??= query<{ slug: string }>(`SELECT slug FROM debates`)
+    .then((rows) => (g.__knownSlugs = { slugs: new Set(rows.map((r) => r.slug)), loadedAt: Date.now() }))
+    .catch((e) => {
+      console.error("[slugs] falha ao carregar slugs:", (e as Error).message);
+      slugsFailedAt = Date.now();
+      return null;
+    })
+    .finally(() => {
+      g.__knownSlugsLoading = undefined;
+    }));
+}
+
+export async function slugExists(slug: string): Promise<boolean> {
+  let known = g.__knownSlugs;
+  if (!known || Date.now() - known.loadedAt > SLUGS_TTL_MS) {
+    known = (await loadKnownSlugs()) ?? undefined;
+    if (!known) return true;
+    return known.slugs.has(slug);
+  }
+  if (known.slugs.has(slug)) return true;
+  if (Date.now() - known.loadedAt <= SLUGS_RECHECK_MS) return false;
+  known = (await loadKnownSlugs()) ?? undefined;
+  return known ? known.slugs.has(slug) : true;
+}
+
+/** Chamar após criar um debate: ele passa a existir para o conjunto na hora. */
+export function rememberSlug(slug: string): void {
+  g.__knownSlugs?.slugs.add(slug);
+}
+
+export interface HomeRow {
+  slug: string;
+  title: string;
+  status: DebateStatus;
+  starts_at: Date | null;
+  candidates: Candidate[];
+  created_at: Date;
+}
+
+/** Linhas da home com cache de 15 s e coalescência (erros não são cacheados). */
+export function getHomeRowsCached(): Promise<HomeRow[]> {
+  return homeRowsCache.get("home", () =>
+    query<HomeRow>(`SELECT slug, title, status, starts_at, candidates, created_at FROM debates`),
+  );
 }
 
 /** Feed sem cache (painel do editor). */
@@ -122,14 +222,21 @@ export async function getFeedFresh(slug: string, since: number, editor = false):
   // ocupa exatamente 1 conexão do pool (em vez de até 3 de uma vez), o que evita
   // esgotar o pool sob carga e deixa o limite de concorrência previsível.
   return withClient(async (c) => {
-    const debateRow = await loadDebate(c, slug);
+    const debateRow = await loadDebate(c, slug, editor ? DEBATE_COLS : PUBLIC_DEBATE_COLS);
     if (!debateRow) return null;
     // `rev` vem de nextval() no momento do write, mas writes concorrentes podem
     // commitar fora de ordem: uma linha com rev menor pode ficar visível depois que
     // o cliente já leu um rev maior. Reler uma janela de revs anteriores evita
     // perder essas linhas; o cliente faz merge por id, então repetir é inofensivo.
     const from = since > 0 ? Math.max(0, since - 50) : 0;
-    const { map, segments, claims } = await loadRows(c, debateRow.id, from, from, editor ? EDITOR_SEGMENT_COLS : SEGMENT_COLS);
+    const { map, segments, claims } = await loadRows(
+      c,
+      debateRow.id,
+      from,
+      from,
+      editor ? EDITOR_SEGMENT_COLS : SEGMENT_COLS,
+      editor ? CLAIM_COLS : PUBLIC_CLAIM_COLS,
+    );
 
     const debate = debateRow.rev > since ? debateRow : null;
     let rev = since;
@@ -142,13 +249,20 @@ export async function getFeedFresh(slug: string, since: number, editor = false):
   });
 }
 
-async function loadDebate(c: PoolClient, slug: string): Promise<Debate | null> {
-  const dr = await c.query<DebateRow>(`SELECT ${DEBATE_COLS} FROM debates WHERE slug = $1`, [slug]);
+async function loadDebate(c: PoolClient, slug: string, cols: string): Promise<Debate | null> {
+  const dr = await c.query<DebateRow>(`SELECT ${cols} FROM debates WHERE slug = $1`, [slug]);
   return dr.rows[0] ? toDebate(dr.rows[0]) : null;
 }
 
 /** speaker_map com rev > mapFrom; segments e claims com rev > rowsFrom. Sequencial, numa conexão. */
-async function loadRows(c: PoolClient, debateId: number, mapFrom: number, rowsFrom: number, segCols = SEGMENT_COLS) {
+async function loadRows(
+  c: PoolClient,
+  debateId: number,
+  mapFrom: number,
+  rowsFrom: number,
+  segCols = SEGMENT_COLS,
+  claimCols = PUBLIC_CLAIM_COLS,
+) {
   const map = (
     await c.query<SpeakerMapEntry>(
       `SELECT label, person, source, rev FROM speaker_map WHERE debate_id = $1 AND rev > $2 ORDER BY rev`,
@@ -162,7 +276,7 @@ async function loadRows(c: PoolClient, debateId: number, mapFrom: number, rowsFr
     ])
   ).rows;
   const claims = (
-    await c.query<Claim>(`SELECT ${CLAIM_COLS} FROM claims WHERE debate_id = $1 AND rev > $2 ORDER BY rev`, [
+    await c.query<Claim>(`SELECT ${claimCols} FROM claims WHERE debate_id = $1 AND rev > $2 ORDER BY rev`, [
       debateId,
       rowsFrom,
     ])
@@ -205,7 +319,7 @@ function pack(value: unknown): PackedBody {
  */
 export async function getLiveFresh(slug: string): Promise<LiveResponse | null> {
   return withClient(async (c) => {
-    const debate = await loadDebate(c, slug);
+    const debate = await loadDebate(c, slug, PUBLIC_DEBATE_COLS);
     if (!debate) return null;
     const agg = (
       await c.query<{ old_max: number | null; recent_min: number | null; max_rev: number | null }>(
@@ -232,17 +346,18 @@ export async function getLiveFresh(slug: string): Promise<LiveResponse | null> {
 /** /live com cache em memória (TTL curto), coalescência e corpo serializado. null se o debate não existe. */
 export function getLiveCached(slug: string): Promise<PackedBody | null> {
   if (!SLUG_RE.test(slug)) return Promise.resolve(null);
-  return liveCache.get(slug, async () => {
+  // slugExists fora do cache: slugs aleatórios não ocupam (nem expulsam) entradas do cache.
+  return slugExists(slug).then((ok) => (!ok ? null : liveCache.get(slug, async () => {
     const live = await getLiveFresh(slug);
     return live ? pack(live) : null;
-  });
+  })));
 }
 
 /** /snapshot (estado completo, igual a since=0) com cache em memória e coalescência. */
 export function getSnapshotCached(slug: string): Promise<PackedBody | null> {
   if (!SLUG_RE.test(slug)) return Promise.resolve(null);
-  return snapshotCache.get(slug, async () => {
+  return slugExists(slug).then((ok) => (!ok ? null : snapshotCache.get(slug, async () => {
     const feed = await getFeedFresh(slug, 0);
     return feed ? pack(feed) : null;
-  });
+  })));
 }
