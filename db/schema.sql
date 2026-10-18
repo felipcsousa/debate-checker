@@ -38,6 +38,16 @@ ALTER TABLE debates ADD COLUMN IF NOT EXISTS starts_at timestamptz;
 -- Espectadores simultâneos da live no YouTube (lido pelo worker); null = desconhecido.
 ALTER TABLE debates ADD COLUMN IF NOT EXISTS live_viewers integer;
 
+-- Presença no nosso site, independente do contador do YouTube e das revisões do feed.
+CREATE TABLE IF NOT EXISTS debate_visitors (
+  debate_id integer NOT NULL REFERENCES debates(id) ON DELETE CASCADE,
+  visitor_id uuid NOT NULL,
+  last_seen timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (debate_id, visitor_id)
+);
+CREATE INDEX IF NOT EXISTS debate_visitors_active ON debate_visitors (debate_id, last_seen);
+CREATE INDEX IF NOT EXISTS debate_visitors_cleanup ON debate_visitors (last_seen);
+
 -- Rótulo do diarizador ("A", "B", ...) → pessoa (id do candidato, "mediador" ou "outro").
 CREATE TABLE IF NOT EXISTS speaker_map (
   debate_id  integer NOT NULL REFERENCES debates(id) ON DELETE CASCADE,

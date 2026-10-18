@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "test": "tsx --test src/lib/*.test.ts",
     "typecheck": "tsc --noEmit",
     "seed:demo": "tsx scripts/seed-demo.ts"
   },

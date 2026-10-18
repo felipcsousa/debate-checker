@@ -151,9 +151,25 @@ cf cache purge -z debates.cc --body '{"purge_everything":true}'
 
 ## Desenvolvimento
 
+O indicador na página do debate usa presença **no site**, independente do `live_viewers` do
+YouTube. Cada navegador envia um heartbeat a cada ~30 s enquanto a aba está visível; várias
+abas compartilham o identificador e contam uma vez. Presenças sem atualização expiram em 90 s.
+É uma aproximação por navegador, não uma identificação de pessoas únicas.
+
+Antes do horário cadastrado em `starts_at`, o selo mostra uma curva simulada de 280 a 1.420
+"aguardando" nas seis horas anteriores. No horário previsto (ou ao iniciar antes pelo editor),
+passa a "assistindo"; a simulação continua até 1.499. A partir de **1.500 visitantes ativos no
+site**, exibe a contagem real; se cair abaixo do corte ou ficar indisponível, retorna à curva.
+O selo some ao encerrar. Os parâmetros ficam em `apps/web/src/lib/audience.ts`.
+
+Antes de publicar esta versão, aplique `pnpm db:migrate` para criar `debate_visitors` e seus
+índices. Essa tabela não altera as revisões nem o cache do feed. Registros com mais de um dia
+são removidos periodicamente pelos heartbeats.
+
 ```bash
 pnpm install
 pnpm typecheck
+pnpm --filter web test
 pnpm --filter worker test
 pnpm --filter web dev          # usa o mesmo .env (consome 1 sessão do túnel)
 pnpm db:migrate                # aplica db/schema.sql (idempotente)

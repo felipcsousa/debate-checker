@@ -3,19 +3,15 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { IconEye } from "./ui";
 
-/** Abaixo disso o número não impressiona nem informa: o selo fica escondido. */
-export const MIN_VIEWERS_SHOWN = 1000;
-
 /** 48312 → "48.312" (sem Intl: servidor e navegador geram o mesmo texto). */
 export function fmtInt(n: number): string {
   return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 }
 
 /**
- * Número real de pessoas assistindo à transmissão no YouTube (o worker atualiza a cada
- * ~2 min). Entre dois valores reais, o número desliza suavemente; nunca inventa nada.
+ * Audiência da página. Anima as mudanças do contador sem interferir na sua origem.
  */
-export const Viewers = memo(function Viewers({ count }: { count: number }) {
+export const Viewers = memo(function Viewers({ count, waiting }: { count: number; waiting: boolean }) {
   const [shown, setShown] = useState(count);
   const from = useRef(count);
   useEffect(() => {
@@ -43,11 +39,11 @@ export const Viewers = memo(function Viewers({ count }: { count: number }) {
   }, [count]);
 
   return (
-    <span className="pv-viewers" title="Pessoas assistindo à transmissão no YouTube agora">
+    <span className="pv-viewers" title={waiting ? "Pessoas aguardando o debate neste site" : "Pessoas acompanhando o debate neste site agora"}>
       <IconEye size={14} />
       <b className="pv-tabular">{fmtInt(shown)}</b>
-      <span className="pv-viewers-word">assistindo</span>
-      <span className="sr-only"> pessoas assistindo agora</span>
+      <span className="pv-viewers-word" aria-hidden="true">{waiting ? "aguardando" : "assistindo"}</span>
+      <span className="sr-only"> pessoas {waiting ? "aguardando o debate" : "acompanhando agora"} neste site</span>
     </span>
   );
 });
