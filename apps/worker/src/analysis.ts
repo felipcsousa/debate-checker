@@ -4,7 +4,7 @@ import pLimit from "p-limit";
 import { z } from "zod";
 import { BREAK, MEDIATOR, OTHER, VERDICTS, resolveSpeaker, type Candidate, type SpeakerMaps, type Quality, type Source, type Verdict } from "@debate/shared";
 import * as db from "./db.ts";
-import { chatJson, type UrlCitation } from "./llm.ts";
+import { chatJson, type ProviderPrefs, type UrlCitation } from "./llm.ts";
 import { errMsg, log, sleep } from "./log.ts";
 import { decide, type DecisionAnswer } from "./decision.ts";
 import { DEFAULT_SEGMENTER_OPTIONS } from "./segmenter.ts";
@@ -301,6 +301,13 @@ export const CHECK_CONCURRENCY = 4;
 export const CLAIM_DEADLINE_MS = 240_000;
 export const FAST_TIMEOUT_MS = 45_000;
 export const CHECK_TIMEOUT_MS = 110_000;
+/**
+ * Checagem: começa pelos provedores baratos; erro de provedor desce a ordem e, no fim, o OpenRouter escolhe.
+ * Travou até o nosso timeout → a retentativa já começa no Fireworks (mais caro, mais estável).
+ * "cloudflare" não serve o deepseek-v4.1-flash hoje; fica na ordem e é pulado.
+ */
+export const CHECK_PROVIDERS: ProviderPrefs = { order: ["inference-net", "relace", "cloudflare", "fireworks"], allow_fallbacks: true };
+export const CHECK_RETRY_PROVIDERS: ProviderPrefs = { order: ["fireworks"], allow_fallbacks: true };
 export const SPEAKER_TIMEOUT_MS = 20_000;
 export const SPEAKER_JEV_TIMEOUT_MS = 15_000;
 export const SPEAKER_JEV_FAST_TIMEOUT_MS = 5_000;
@@ -665,7 +672,7 @@ export class Analyzer {
     await this.checkWithDeadline(dupId);
   }
 
-  /** Checa com limitador próprio e prazo total (fila + chamadas) de 120 s; estourou → 'error'. */
+  /** Checa com limitador próprio e prazo total (fila + chamadas) de CLAIM_DEADLINE_MS; estourou → 'error'. */
   private async checkWithDeadline(claimId: number): Promise<void> {
     const ctl = new AbortController();
     const timer = setTimeout(() => {
@@ -687,8 +694,11 @@ export class Analyzer {
     if (!claim) return;
     try {
       const who = await this.whoFor(claim.segment_id);
-      const { data, citations } = await chatJson(factSchema, {
+      const t0 = Date.now();
+      const { data, citations, provider } = await chatJson(factSchema, {
         model: process.env.MODEL_FACTCHECK!,
+        provider: CHECK_PROVIDERS,
+        retryWith: { provider: CHECK_RETRY_PROVIDERS },
         messages: factcheckPrompt(who, claim.claim, claim.quote),
         webSearch: { maxResults: 5, engine: process.env.WEB_SEARCH_ENGINE || undefined },
         temperature: 0.1,
@@ -709,7 +719,8 @@ export class Analyzer {
         confidence = Math.min(confidence ?? 0.3, 0.3);
       }
       const ok = await db.finishClaim(claimId, { verdict, explanation, sources, confidence });
-      log("claims", `afirmação ${claimId}: ${verdict} (${sources.length} fonte(s))${ok ? "" : " [ignorado: editada/oculta]"}`);
+      const took = Math.round((Date.now() - t0) / 1000);
+      log("claims", `afirmação ${claimId}: ${verdict} (${sources.length} fonte(s); ${provider ?? "provedor ?"}, ${took}s)${ok ? "" : " [ignorado: editada/oculta]"}`);
     } catch (e) {
       log("claims", `afirmação ${claimId}: erro na checagem: ${errMsg(e)}`);
       await db.failClaim(claimId).catch(() => undefined);

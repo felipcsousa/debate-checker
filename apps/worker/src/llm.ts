@@ -17,9 +17,21 @@ export interface UrlCitation {
   content?: string;
 }
 
+/** Preferência de provedores do OpenRouter (https://openrouter.ai/docs/features/provider-routing). */
+export interface ProviderPrefs {
+  /** provedores tentados nesta ordem (slugs; os que não servem o modelo são pulados) */
+  order: string[];
+  /** esgotada a ordem, deixa o OpenRouter escolher (só vale para erro do provedor, não para o nosso timeout) */
+  allow_fallbacks: boolean;
+}
+
 export interface ChatOptions {
   model: string;
   messages: ChatMessage[];
+  /** sem isto, o OpenRouter roteia sozinho (balanceado pelo preço) */
+  provider?: ProviderPrefs;
+  /** modelo/provedores das retentativas (ex.: a 1ª tentativa travou num provedor barato) */
+  retryWith?: { model?: string; provider?: ProviderPrefs };
   /** plugin web do OpenRouter */
   webSearch?: { maxResults?: number; engine?: string } | false;
   /** response_format: {type:"json_object"} (cai para texto livre se o modelo/provedor recusar) */
@@ -40,6 +52,8 @@ export interface ChatResult {
   content: string;
   citations: UrlCitation[];
   model: string;
+  /** provedor que respondeu, como o OpenRouter informa */
+  provider: string | null;
 }
 
 const endpoint = () => (process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1") + "/chat/completions";
@@ -62,6 +76,7 @@ async function chatOnce(o: ChatOptions, jsonMode: boolean): Promise<ChatResult> 
   if (o.temperature !== undefined) body.temperature = o.temperature;
   if (o.maxTokens !== undefined) body.max_tokens = o.maxTokens;
   if (jsonMode) body.response_format = { type: "json_object" };
+  if (o.provider) body.provider = o.provider;
   if (o.webSearch) {
     const plugin: Record<string, unknown> = { id: "web", max_results: o.webSearch.maxResults ?? 5 };
     if (o.webSearch.engine) plugin.engine = o.webSearch.engine;
@@ -101,7 +116,7 @@ async function chatOnce(o: ChatOptions, jsonMode: boolean): Promise<ChatResult> 
       citations.push({ url: String(a.url_citation.url), title: String(a.url_citation.title ?? ""), content: a.url_citation.content });
     }
   }
-  return { content, citations, model: json.model ?? o.model };
+  return { content, citations, model: json.model ?? o.model, provider: typeof json.provider === "string" ? json.provider : null };
 }
 
 /** Uma chamada com `retries` retentativas (padrão 2; backoff 2 s, 6 s). */
@@ -112,7 +127,7 @@ export async function chat(o: ChatOptions): Promise<ChatResult> {
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     if (o.signal?.aborted) throw new Error("prazo da operação estourou (cancelado)");
     try {
-      return await chatOnce(o, jsonMode);
+      return await chatOnce(attempt > 0 && o.retryWith ? { ...o, ...o.retryWith } : o, jsonMode);
     } catch (e) {
       lastErr = e;
       if (o.signal?.aborted) break;
@@ -157,6 +172,8 @@ function formatIssues(err: z.ZodError): string {
 export interface JsonResult<T> {
   data: T;
   citations: UrlCitation[];
+  model: string;
+  provider: string | null;
 }
 
 /**
@@ -168,7 +185,7 @@ export async function chatJson<T>(schema: z.ZodType<T>, o: ChatOptions): Promise
   let problem: string;
   try {
     const parsed = schema.safeParse(extractJson(first.content));
-    if (parsed.success) return { data: parsed.data, citations: first.citations };
+    if (parsed.success) return { data: parsed.data, citations: first.citations, model: first.model, provider: first.provider };
     problem = formatIssues(parsed.error);
   } catch (e) {
     problem = errMsg(e);
@@ -188,5 +205,5 @@ export async function chatJson<T>(schema: z.ZodType<T>, o: ChatOptions): Promise
   });
   const parsed2 = schema.safeParse(extractJson(repair.content));
   if (!parsed2.success) throw new Error(`JSON inválido após reparo: ${formatIssues(parsed2.error)}`);
-  return { data: parsed2.data, citations: first.citations };
+  return { data: parsed2.data, citations: first.citations, model: first.model, provider: first.provider };
 }
