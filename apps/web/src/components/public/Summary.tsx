@@ -16,7 +16,7 @@ const NOTABLE: Partial<Record<Verdict, number>> = { falso: 0, enganoso: 1, impre
 const MAX_HIGHLIGHTS = 5;
 
 function finalHeadline(h: Headline): string {
-  if (h.kind === "waiting") return "Sem avaliações suficientes para um placar final";
+  if (h.kind === "waiting" || h.kind === "pre" || h.kind === "insufficient") return "Sem avaliações suficientes para um placar final";
   if (h.kind === "tie") return "Empate técnico no placar final";
   return `${h.leader.candidate.name} termina à frente por ${h.diff} ${h.diff === 1 ? "ponto" : "pontos"}`;
 }

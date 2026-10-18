@@ -122,6 +122,8 @@ export interface Claim {
   explanation: string | null;
   sources: Source[];
   confidence: number | null;
+  /** ms entre a fala estar disponível e o veredito do worker; null em checagens antigas/editadas à mão. */
+  check_ms: number | null;
   edited_by_editor: boolean;
   rev: number;
 }

@@ -127,6 +127,7 @@
 .pv[data-mode="tv"] .pv-player .player-frame {
   border-radius: var(--pv-r);
 }
+.pv[data-mode="tv"] .pv-spot-pace,
 .pv[data-mode="tv"] .pv-now {
   display: none;
 }

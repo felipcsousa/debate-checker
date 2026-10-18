@@ -15,7 +15,7 @@ export const SEGMENT_COLS = `id, speaker_label, speaker_override, speaker_ai, st
 /** Painel do editor: inclui o motivo da atribuição da IA (não vai para o feed público). */
 export const EDITOR_SEGMENT_COLS = `${SEGMENT_COLS}, speaker_ai_reason`;
 export const CLAIM_COLS = `id, segment_id, start_ms, quote, claim, duplicate_of, status, verdict,
-  explanation, sources, confidence, edited_by_editor, rev`;
+  explanation, sources, confidence, check_ms, edited_by_editor, rev`;
 /**
  * Feed público: checagens ocultas viram "lápide" (id/status/rev, sem conteúdo) para o cliente
  * removê-las quando a ocultação acontece depois, sem vazar o texto. Mesma ordem de CLAIM_COLS.
@@ -28,6 +28,7 @@ const PUBLIC_CLAIM_COLS = `id, segment_id, start_ms,
   CASE WHEN status = 'hidden' THEN NULL ELSE explanation END AS explanation,
   CASE WHEN status = 'hidden' THEN '[]'::jsonb ELSE sources END AS sources,
   CASE WHEN status = 'hidden' THEN NULL ELSE confidence END AS confidence,
+  CASE WHEN status = 'hidden' THEN NULL ELSE check_ms END AS check_ms,
   edited_by_editor, rev`;
 
 type DebateRow = Omit<Debate, "worker_heartbeat" | "starts_at"> & {

@@ -3,6 +3,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { VERDICT_LABEL, videoSeconds, type Candidate } from "@debate/shared";
 import { fmtTime } from "@/lib/format";
+import { fmtPace } from "@/lib/pace";
 import type { ClaimItem } from "@/lib/live";
 import { ShareClaimButton } from "./Cards";
 import { CandTag, IconChevron, TimeChip, VerdictSeal, candVars } from "./ui";
@@ -15,6 +16,7 @@ export const Spotlight = memo(function Spotlight({
   item,
   loaded,
   working,
+  paceMs,
   candidates,
   offset,
   onSeekMs,
@@ -24,6 +26,8 @@ export const Spotlight = memo(function Spotlight({
   loaded: boolean;
   /** afirmações ainda em verificação */
   working: number;
+  /** mediana do tempo da fala ao veredito (ms); null = ainda sem amostras */
+  paceMs: number | null;
   candidates: Candidate[];
   offset: number;
   onSeekMs: (ms: number) => void;
@@ -45,6 +49,13 @@ export const Spotlight = memo(function Spotlight({
     // Depende só do id (e da carga): anuncia uma vez por checagem nova.
   }, [id, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const pace =
+    paceMs != null ? (
+      <p className="pv-spot-pace" title="Mediana das últimas 10 checagens, contada a partir da transcrição da fala">
+        <span aria-hidden="true">⏱ </span>Checagens saindo em {fmtPace(paceMs)} após a fala
+      </p>
+    ) : null;
+
   const fresh = firstId.current !== undefined && id != null && id !== firstId.current;
 
   if (!item) {
@@ -56,6 +67,7 @@ export const Spotlight = memo(function Spotlight({
             IA verificando {working === 1 ? "1 afirmação" : `${working} afirmações`}…
           </div>
         )}
+        {pace}
         <p className="sr-only" aria-live="polite">
           {announce}
         </p>
@@ -97,6 +109,7 @@ export const Spotlight = memo(function Spotlight({
           </div>
         </div>
       </article>
+      {pace}
       <p className="sr-only" aria-live="polite">
         {announce}
       </p>

@@ -47,7 +47,11 @@ interface ClaimSpec {
   confidence?: number;
   dupOf?: string;
   edited?: boolean;
+  checkMs?: number; // tempo da fala ao veredito; se omitido, sai de CHECK_SECONDS
 }
+
+/** Tempos (s) da fala ao veredito das checagens prontas do demo: ~50–150 s, com dois outliers. */
+const CHECK_SECONDS = [92, 118, 75, 64, 140, 183, 101, 88, 52, 110, 96, 130, 71, 148, 38, 105];
 
 interface Quality {
   score: number;
@@ -605,6 +609,7 @@ const segs: SegSpec[] = [
 ];
 
 async function main() {
+  let nDone = 0;
   const c = await pool.connect();
   try {
     await c.query("BEGIN");
@@ -668,8 +673,8 @@ async function main() {
       for (const cl of s.claims ?? []) {
         const cr = await c.query(
           `INSERT INTO claims (debate_id, segment_id, start_ms, quote, claim, duplicate_of, status, verdict,
-             explanation, sources, confidence, edited_by_editor)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12) RETURNING id`,
+             explanation, sources, confidence, edited_by_editor, check_ms)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13) RETURNING id`,
           [
             debateId,
             segId,
@@ -683,6 +688,7 @@ async function main() {
             JSON.stringify(cl.sources ?? []),
             cl.confidence ?? null,
             cl.edited ?? false,
+            cl.status === "done" && !cl.edited ? (cl.checkMs ?? CHECK_SECONDS[nDone++ % CHECK_SECONDS.length] * 1000) : null,
           ],
         );
         if (cl.key) claimIdByKey.set(cl.key, cr.rows[0].id);

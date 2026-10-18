@@ -7,6 +7,7 @@ import { useAudience } from "@/lib/useAudience";
 import { useTvMode } from "@/lib/useTvMode";
 import { fmtTime, personName } from "@/lib/format";
 import { deriveLive } from "@/lib/live";
+import { checkPace } from "@/lib/pace";
 import { computeHeadline, computeScoreboard } from "@/lib/score";
 import { YouTubePlayer, type PlayerHandle } from "./YouTubePlayer";
 import { AI_NOTICE } from "./Shared";
@@ -102,7 +103,8 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
 
   const live = useMemo(() => deriveLive(candidates, segments, claims, speakerMaps), [candidates, segments, claims, speakerMaps]);
   const scores = useMemo(() => computeScoreboard(candidates, segments, claims, speakerMaps), [candidates, segments, claims, speakerMaps]);
-  const headline = useMemo(() => computeHeadline(scores), [scores]);
+  const paceMs = useMemo(() => checkPace(claims), [claims]);
+  const headline = useMemo(() => computeHeadline(scores, status, debate.starts_at), [scores, status, debate.starts_at]);
 
   const { latest, working } = useMemo(() => {
     let latest = null as (typeof live.claimItems)[number] | null;
@@ -297,7 +299,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
         </p>
       )}
 
-      <Scorebar scores={scores} headline={headline} loaded={loaded} speakingId={speakingId} onHow={openHow} />
+      <Scorebar scores={scores} headline={headline} loaded={loaded} speakingId={speakingId} skewMs={skewMs} onHow={openHow} />
 
       <div className="pv-main">
         <div className="pv-stagecol">
@@ -355,7 +357,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
             onSeekMs={seekMs}
             onJump={jumpTo}
           >
-            <Spotlight item={latest} loaded={loaded} working={working} candidates={candidates} offset={offsetS} onSeekMs={seekMs} onOpen={jumpTo} />
+            <Spotlight item={latest} loaded={loaded} working={working} paceMs={paceMs} candidates={candidates} offset={offsetS} onSeekMs={seekMs} onOpen={jumpTo} />
           </Feed>
 
           <div id="score" className="pv-pane-score">

@@ -95,6 +95,9 @@ CREATE TABLE IF NOT EXISTS claims (
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS claims_debate_rev ON claims (debate_id, rev);
+-- Tempo (ms) entre a fala estar disponível (segments.created_at) e o veredito ser gravado pelo worker.
+-- Preenchido só pelo worker; edições do editor não mexem. Alimenta o "Checagens saindo em ~X" do site, sem consulta extra.
+ALTER TABLE claims ADD COLUMN IF NOT EXISTS check_ms integer;
 
 DO $$
 DECLARE t text;
