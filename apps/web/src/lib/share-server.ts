@@ -4,7 +4,7 @@ import { query } from "./db";
 import { getDebateRowBySlug } from "./feed";
 import { SLUG_RE } from "./validate";
 
-export const FALLBACK_BASE_URL = "https://web-0e6d74-debate.guaracloud.com";
+export const FALLBACK_BASE_URL = "https://www.debates.cc";
 
 /** Cores dos selos para o cartão claro (OG). */
 export const OG_VERDICT_COLOR: Record<Verdict, string> = {

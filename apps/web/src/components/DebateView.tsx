@@ -26,6 +26,8 @@ type Pane = "feed" | "score";
 type Phase = "pre" | "live" | "ended";
 
 const PIN_KEY = "dc-pin";
+/** Última checagem aberta por clique nesta aba (ver jumpTo): o ?c= igual a ela não é um link de fora. */
+const SELF_CLAIM_KEY = "pv-c-self";
 
 export function DebateView({ slug, initialDebate }: { slug: string; initialDebate: Debate }) {
   const { debate, speakerMaps, segments, claims, loaded, error, serverNow } = useFeed(slug, initialDebate);
@@ -162,7 +164,29 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
     setPane("feed");
     setReveal({ id, n: ++revealN.current, instant });
   }, []);
-  const jumpTo = useCallback((id: number) => openClaim(id), [openClaim]);
+  // Ação do visitante (abrir/ir à checagem): a barra de endereços passa a apontar para ela (?c=<id>),
+  // assim quem copia o link leva a checagem. replaceState: não polui o histórico nem recarrega nada.
+  // O id também fica em sessionStorage (desta aba): num F5 / puxar para atualizar, o ?c= escolhido
+  // pelo próprio visitante não deve reabrir a checagem nem levar o vídeo de volta ao trecho antigo.
+  const jumpTo = useCallback(
+    (id: number) => {
+      openClaim(id);
+      try {
+        sessionStorage.setItem(SELF_CLAIM_KEY, String(id));
+      } catch {
+        /* sem armazenamento */
+      }
+      try {
+        const u = new URL(window.location.href);
+        u.searchParams.set("c", String(id));
+        // estado null: o replaceState do Next só sincroniza a URL canônica quando o estado não tem __NA
+        window.history.replaceState(null, "", `${u.pathname}${u.search}${u.hash}`);
+      } catch {
+        /* sem history: o link continua sendo o do debate */
+      }
+    },
+    [openClaim],
+  );
   // Link direto para uma checagem (?c=<id>, destino de /d/<slug>/c/<id>): abre a transcrição
   // nela, destaca e leva o vídeo ao trecho (o player guarda o pedido até ficar pronto).
   // Lido uma vez, depois da primeira carga; se a checagem não estiver no feed, ignora.
@@ -177,6 +201,11 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
         /* sem query */
       }
       deepLink.current = Number.isInteger(v) && v > 0 ? v : null;
+      try {
+        if (deepLink.current != null && sessionStorage.getItem(SELF_CLAIM_KEY) === String(deepLink.current)) deepLink.current = null;
+      } catch {
+        /* sem armazenamento */
+      }
     }
     const id = deepLink.current;
     deepLink.current = null;

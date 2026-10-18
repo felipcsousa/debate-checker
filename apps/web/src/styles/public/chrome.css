@@ -27,8 +27,6 @@
   gap: 5px;
   flex: none;
   height: 28px;
-  margin-left: auto;
-  margin-right: -8px;
   padding: 0 8px;
   border: 1px solid transparent;
   border-radius: 999px;
@@ -41,6 +39,114 @@
 .pv-claim-share:hover {
   background: var(--pv-sunken);
   color: var(--pv-ink);
+}
+/* menu + WhatsApp + imagem, juntos à direita do rodapé do cartão */
+.pv-share-group {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin-left: auto;
+  margin-right: -8px;
+}
+.pv-share-wa svg {
+  color: #1f9d55;
+}
+/* a imagem para stories já está no menu; o atalho só aparece no toque, onde o menu não abre */
+@media (hover: hover) and (pointer: fine) {
+  .pv-share-img {
+    display: none;
+  }
+}
+@media (max-width: 479px) {
+  .pv-share-group {
+    gap: 6px;
+  }
+  .pv-share-group .pv-claim-share {
+    min-height: 36px;
+  }
+  .pv-share-img-label {
+    display: none;
+  }
+}
+
+/* menu de compartilhamento (desktop) */
+.pv-sharemenu {
+  position: fixed;
+  z-index: 90;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 12px;
+  background: var(--pv-surface);
+  color: var(--pv-ink);
+  box-shadow: var(--pv-shadow-lg);
+}
+.pv-sharemenu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 650;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pv-sharemenu-item svg {
+  flex: none;
+  color: var(--pv-ink-3);
+}
+.pv-sharemenu-item:first-child svg {
+  color: #1f9d55;
+}
+.pv-sharemenu-item:hover,
+.pv-sharemenu-item:focus-visible {
+  background: var(--pv-sunken);
+}
+
+/* botão de compartilhar do cabeçalho: com texto a partir do desktop */
+.pv-share-label {
+  display: none;
+}
+@media (min-width: 720px) {
+  .pv-top .pv-iconbtn.pv-share {
+    width: auto;
+    gap: 7px;
+    grid-auto-flow: column;
+    padding: 0 14px 0 12px;
+    font-size: 13.5px;
+    font-weight: 650;
+  }
+  .pv-top .pv-share-label {
+    display: inline;
+  }
+}
+
+/* resultado final: botões de compartilhar */
+.pv-sum-share {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.pv-sum-share .pv-sum-sharebtn {
+  height: 34px;
+  padding: 0 12px;
+  border-color: var(--pv-rule-2);
+  color: var(--pv-ink);
+}
+.pv-sum-hl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  width: 100%;
 }
 .pv-spot-actions {
   display: flex;
