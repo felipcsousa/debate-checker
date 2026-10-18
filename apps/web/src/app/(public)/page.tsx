@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { isRunning, type Candidate, type DebateStatus } from "@debate/shared";
 import { getHomeRowsCached, type HomeRow } from "@/lib/feed";
 import { METRICS } from "@/lib/score";
@@ -8,7 +9,9 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { Avatar, VerdictSeal } from "@/components/public/ui";
 import "@/styles/public/home.css";
 
-export const dynamic = "force-dynamic";
+// ISR: o HTML vira cacheável (s-maxage) na CDN e no próprio Next; no máximo 1 query a cada 30 s
+// por réplica, em vez de 1 por visita.
+export const revalidate = 30;
 
 type Row = HomeRow;
 
@@ -267,6 +270,9 @@ export default async function Home() {
     rows = await getHomeRowsCached();
   } catch (e) {
     console.error("[home] falha ao listar debates:", (e as Error).message);
+    // Em runtime, lançar faz o ISR manter a última versão boa em vez de cachear a tela de erro.
+    // No build (sem banco), renderiza o aviso; a 1ª revalidação já troca pela lista real.
+    if (process.env.NEXT_PHASE !== PHASE_PRODUCTION_BUILD) throw e;
     failed = true;
   }
 
