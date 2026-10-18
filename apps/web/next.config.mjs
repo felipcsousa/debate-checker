@@ -29,6 +29,16 @@ const nextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
         ],
       },
+      // Payload RSC (navegação/prefetch do Next, header `RSC: 1` + `?_rsc=`) nunca vai para a CDN: a regra
+      // de cache de /d/* ignora query string e Vary, e o RSC ficaria guardado no lugar do HTML da página.
+      {
+        source: "/:path*",
+        has: [{ type: "header", key: "rsc" }],
+        headers: [
+          { key: "CDN-Cache-Control", value: "no-store" },
+          { key: "Cloudflare-CDN-Cache-Control", value: "no-store" },
+        ],
+      },
       // Editor e API do editor: nunca indexar.
       { source: "/editor/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
       { source: "/editor", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
