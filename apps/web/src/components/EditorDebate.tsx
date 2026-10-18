@@ -1,0 +1,648 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  MEDIATOR,
+  OTHER,
+  VERDICT_LABEL,
+  resolveSpeaker,
+  videoSeconds,
+  type Candidate,
+  type Claim,
+  type Debate,
+  type Segment,
+  type SpeakerMapEntry,
+  type Verdict,
+} from "@debate/shared";
+import { useFeed } from "@/lib/useFeed";
+import { VERDICT_ORDER, fmtTime, personColor, personName } from "@/lib/format";
+import { EditorGate, type EditorApi } from "./EditorAuth";
+import { YouTubePlayer, type PlayerHandle } from "./YouTubePlayer";
+import { PersonTag, StatusBadge, VerdictBadge } from "./Shared";
+
+export function EditorDebate({ slug, initialDebate }: { slug: string; initialDebate: Debate }) {
+  return <EditorGate>{(api, logout, token) => <Inner slug={slug} initialDebate={initialDebate} api={api} logout={logout} token={token} />}</EditorGate>;
+}
+
+function labelKey(l: string): [number, string] {
+  const m = /^(\d+):(.*)$/.exec(l);
+  return m ? [Number(m[1]), m[2]] : [1, l];
+}
+function compareLabels(a: string, b: string): number {
+  const [sa, la] = labelKey(a);
+  const [sb, lb] = labelKey(b);
+  return sa - sb || la.localeCompare(lb) || a.localeCompare(b);
+}
+
+type Toast = { msg: string; kind: "ok" | "err" } | null;
+const HEARTBEAT_OK_S = 15;
+
+function Inner({ slug, initialDebate, api, logout, token }: { slug: string; initialDebate: Debate; api: EditorApi; logout: () => void; token: string }) {
+  // O painel lê o feed sem cache (?fresh=1 + x-editor-token).
+  const { debate, speakerMap, mapEntries, segments, claims, error, serverNow, apply, refresh } = useFeed(slug, initialDebate, {
+    intervalMs: 2000,
+    editorToken: token || undefined,
+  });
+  const player = useRef<PlayerHandle>(null);
+  const [toast, setToast] = useState<Toast>(null);
+  const [calibrating, setCalibrating] = useState(false);
+  const [listTab, setListTab] = useState<"segmentos" | "checagens">("segmentos");
+  const [now, setNow] = useState(() => Date.now());
+  const [playerPos, setPlayerPos] = useState(0);
+
+  const say = (msg: string, kind: "ok" | "err" = "ok") => {
+    setToast({ msg, kind });
+  };
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setNow(Date.now());
+      setPlayerPos(player.current?.getCurrentTime() ?? 0);
+    }, 500);
+    return () => clearInterval(t);
+  }, []);
+
+  /* ---------- mutações ---------- */
+  async function patchDebate(body: Record<string, unknown>, okMsg: string) {
+    const r = await api<{ debate: Debate }>(`/api/debates/${slug}`, { method: "PATCH", body });
+    if (!r.ok) return say(r.data.error ?? "Erro ao salvar.", "err"), false;
+    apply({ debate: r.data.debate });
+    say(okMsg);
+    refresh();
+    return true;
+  }
+
+  async function mapSpeaker(label: string, person: string) {
+    const r = await api<{ speaker: SpeakerMapEntry }>(`/api/debates/${slug}/speakers`, {
+      method: "PUT",
+      body: { label, person },
+    });
+    if (!r.ok) return say(r.data.error ?? "Erro ao mapear falante.", "err");
+    apply({ speaker_map: [r.data.speaker] });
+    say(`Rótulo ${label} → ${personName(person, debate.candidates)}`);
+    refresh();
+  }
+
+  async function overrideSegment(seg: Segment, person: string | null) {
+    const r = await api<{ segment: Segment }>(`/api/debates/${slug}/segments/${seg.id}`, {
+      method: "PATCH",
+      body: { speaker_override: person },
+    });
+    if (!r.ok) return say(r.data.error ?? "Erro ao alterar falante.", "err");
+    apply({ segments: [r.data.segment] });
+    say("Falante da fala atualizado.");
+  }
+
+  async function patchClaim(c: Claim, body: Record<string, unknown>, okMsg: string) {
+    const r = await api<{ claim: Claim }>(`/api/debates/${slug}/claims/${c.id}`, { method: "PATCH", body });
+    if (!r.ok) return say(r.data.error ?? "Erro ao salvar checagem.", "err"), false;
+    apply({ claims: [r.data.claim] });
+    say(okMsg);
+    return true;
+  }
+
+  /* ---------- atalhos de teclado ---------- */
+  const shortcutRef = useRef<(key: string) => void>(() => {});
+  shortcutRef.current = (key: string) => {
+    const label = debate.live_speaker;
+    let person: string | null = null;
+    if (key === "m") person = MEDIATOR;
+    else if (key === "o") person = OTHER;
+    else {
+      const idx = Number(key) - 1;
+      if (Number.isInteger(idx) && debate.candidates[idx]) person = debate.candidates[idx].id;
+    }
+    if (!person) return;
+    if (!label) return say("Nenhum falante detectado agora.", "err");
+    void mapSpeaker(label, person);
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (e.key === "Escape") return setCalibrating(false);
+      shortcutRef.current(e.key.toLowerCase());
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  /* ---------- calibração ---------- */
+  async function calibrateWith(startMs: number) {
+    const pos = player.current?.getCurrentTime();
+    setCalibrating(false);
+    if (pos == null) return say("Player ainda não está pronto.", "err");
+    const offset = Math.round((pos - startMs / 1000) * 10) / 10;
+    await patchDebate({ offset_s: offset }, `Offset calibrado: ${offset.toLocaleString("pt-BR")} s`);
+  }
+
+  /* ---------- derivados ---------- */
+  const heartbeatAge = useMemo(() => {
+    if (!debate.worker_heartbeat) return null;
+    const serverTime = serverNow ? serverNow.server + (now - serverNow.local) : now;
+    return Math.max(0, (serverTime - Date.parse(debate.worker_heartbeat)) / 1000);
+  }, [debate.worker_heartbeat, serverNow, now]);
+  const workerOk = heartbeatAge != null && heartbeatAge < HEARTBEAT_OK_S;
+
+  const labels = useMemo(() => {
+    const s = new Set<string>();
+    mapEntries.forEach((e) => s.add(e.label));
+    segments.forEach((x) => x.speaker_label && s.add(x.speaker_label));
+    if (debate.live_speaker) s.add(debate.live_speaker);
+    // Rótulos de reconexão têm prefixo de sessão ("A", "B", "2:A", "2:B", "10:A"):
+    // ordena por sessão (sem prefixo = 1) e depois pela letra, não lexicograficamente.
+    return [...s].sort(compareLabels);
+  }, [mapEntries, segments, debate.live_speaker]);
+
+  const liveWho = debate.live_speaker ? speakerMap.get(debate.live_speaker) ?? null : null;
+  const recentSegments = useMemo(() => [...segments].reverse(), [segments]);
+  const recentClaims = useMemo(() => [...claims].sort((a, b) => b.start_ms - a.start_ms || b.id - a.id), [claims]);
+
+  const canStart = debate.status === "idle" || debate.status === "ended";
+  const canStop = debate.status === "live";
+
+  return (
+    <div className="page editor">
+      <header className="masthead">
+        <div className="masthead-top">
+          <Link className="kicker" href="/editor">
+            ← Painel do editor
+          </Link>
+          <span className="row-gap">
+            <Link href={`/d/${slug}`} className="btn small">
+              Página pública
+            </Link>
+            <button className="btn small" onClick={logout}>
+              Sair
+            </button>
+          </span>
+        </div>
+        <h1 className="title">{debate.title}</h1>
+      </header>
+
+      <div aria-live="polite" className="toast-region">
+        {toast && <div className={`toast ${toast.kind}`}>{toast.msg}</div>}
+      </div>
+      {error && <p className="conn-error">{error}</p>}
+
+      <div className="editor-grid">
+        <div className="editor-col">
+          {/* Operação */}
+          <section className="box">
+            <h2 className="h3">Operação</h2>
+            <div className="op-row">
+              <StatusBadge status={debate.status} />
+              <span className={`hb ${workerOk ? "ok" : "bad"}`}>
+                <span className="hb-dot" aria-hidden="true" />
+                {heartbeatAge == null
+                  ? "Worker nunca respondeu"
+                  : workerOk
+                    ? `Worker ativo (há ${Math.round(heartbeatAge)} s)`
+                    : `Worker sem sinal há ${formatAge(heartbeatAge)}`}
+              </span>
+            </div>
+            <div className="btn-row">
+              <button
+                className="btn primary"
+                disabled={!canStart}
+                onClick={() => patchDebate({ status: "live" }, "Debate iniciado. O worker assume em instantes.")}
+              >
+                Iniciar
+              </button>
+              <button
+                className="btn danger"
+                disabled={!canStop}
+                onClick={() => {
+                  if (confirm("Parar a captura e encerrar este debate?")) void patchDebate({ status: "stopping" }, "Encerrando…");
+                }}
+              >
+                Parar
+              </button>
+            </div>
+            {debate.status === "stopping" && <p className="hint">Aguardando o worker encerrar…</p>}
+            <p className="hint">
+              Áudio capturado: {fmtTime(debate.live_audio_ms / 1000)} · posição no vídeo {fmtTime(videoSeconds(debate.live_audio_ms, debate))}
+            </p>
+          </section>
+
+          {/* Falante agora */}
+          <section className="box">
+            <h2 className="h3">Falando agora</h2>
+            <p className="now-speaker" aria-live="polite">
+              {debate.live_speaker ? (
+                <>
+                  <span className="label-chip">Rótulo {debate.live_speaker}</span>
+                  <span aria-hidden="true">→</span>{" "}
+                  <PersonTag name={personName(liveWho, debate.candidates) ?? "não mapeado"} color={personColor(liveWho, debate.candidates)} />
+                </>
+              ) : (
+                <span className="muted">Nenhum falante detectado.</span>
+              )}
+            </p>
+            <div className="btn-row wrap">
+              {debate.candidates.map((c, i) => (
+                <button key={c.id} className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current(String(i + 1))}>
+                  <kbd>{i + 1}</kbd> {c.name}
+                </button>
+              ))}
+              <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("m")}>
+                <kbd>M</kbd> Mediador
+              </button>
+              <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("o")}>
+                <kbd>O</kbd> Outro
+              </button>
+            </div>
+            <p className="hint">Atalhos: aperte as teclas para mapear o rótulo que está falando agora.</p>
+
+            <h3 className="h4">Rótulos → pessoa</h3>
+            {labels.length === 0 ? (
+              <p className="muted">Nenhum rótulo ainda.</p>
+            ) : (
+              <table className="map-table">
+                <tbody>
+                  {labels.map((l) => {
+                    const entry = mapEntries.find((e) => e.label === l);
+                    return (
+                      <tr key={l}>
+                        <th scope="row">{l}</th>
+                        <td>
+                          <PersonSelect
+                            label={`Pessoa do rótulo ${l}`}
+                            value={entry?.person ?? ""}
+                            candidates={debate.candidates}
+                            emptyLabel="Não mapeado"
+                            onChange={(p) => p && mapSpeaker(l, p)}
+                          />
+                        </td>
+                        <td className="muted small">{entry ? (entry.source === "editor" ? "editor" : "IA") : ""}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </section>
+
+          {/* Player e offset */}
+          <section className="box">
+            <h2 className="h3">Calibração do vídeo</h2>
+            <YouTubePlayer videoId={debate.youtube_id} ref={player} />
+            <p className="hint">
+              Posição do player: <strong>{fmtTime(playerPos)}</strong> · offset atual: <strong>{debate.offset_s.toLocaleString("pt-BR")} s</strong>
+            </p>
+            <div className="btn-row wrap">
+              {[-5, -1, 1, 5].map((d) => (
+                <button key={d} className="btn small" onClick={() => patchDebate({ offset_s: debate.offset_s + d }, `Offset ${d > 0 ? "+" : "−"}${Math.abs(d)} s`)}>
+                  {d > 0 ? `+${d}` : `−${Math.abs(d)}`} s
+                </button>
+              ))}
+              <OffsetInput value={debate.offset_s} onApply={(v) => patchDebate({ offset_s: v }, "Offset atualizado.")} />
+            </div>
+            <div className="btn-row">
+              <button className={`btn ${calibrating ? "primary" : ""}`} onClick={() => setCalibrating((v) => !v)} aria-pressed={calibrating}>
+                {calibrating ? "Cancelar calibração" : "Calibrar aqui"}
+              </button>
+            </div>
+            <p className="hint">
+              {calibrating
+                ? "Pause o vídeo no momento exato da frase que você está ouvindo e clique nessa frase na lista de segmentos."
+                : "Pause o vídeo numa frase conhecida, ative “Calibrar aqui” e clique na mesma frase na lista de segmentos."}
+            </p>
+          </section>
+
+          <SettingsForm debate={debate} onSave={(b) => patchDebate(b, "Configurações salvas.")} />
+        </div>
+
+        <div className="editor-col wide">
+          <div className="tabbar" role="tablist">
+            <button role="tab" aria-selected={listTab === "segmentos"} className="tab" onClick={() => setListTab("segmentos")}>
+              Segmentos <span className="tab-count">{segments.length}</span>
+            </button>
+            <button role="tab" aria-selected={listTab === "checagens"} className="tab" onClick={() => setListTab("checagens")}>
+              Checagens <span className="tab-count">{claims.length}</span>
+            </button>
+          </div>
+
+          {listTab === "segmentos" ? (
+            <SegmentList
+              segments={recentSegments}
+              debate={debate}
+              speakerMap={speakerMap}
+              calibrating={calibrating}
+              onCalibrate={calibrateWith}
+              onOverride={overrideSegment}
+            />
+          ) : (
+            <ClaimEditList claims={recentClaims} segments={segments} debate={debate} speakerMap={speakerMap} onPatch={patchClaim} />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function formatAge(s: number): string {
+  if (s < 90) return `${Math.round(s)} s`;
+  if (s < 5400) return `${Math.round(s / 60)} min`;
+  return `${Math.round(s / 3600)} h`;
+}
+
+/* ---------------- peças ---------------- */
+
+function PersonSelect({
+  value,
+  candidates,
+  onChange,
+  label,
+  emptyLabel,
+}: {
+  value: string;
+  candidates: Candidate[];
+  onChange: (v: string | null) => void;
+  label: string;
+  emptyLabel: string;
+}) {
+  return (
+    <select className="select" aria-label={label} value={value} onChange={(e) => onChange(e.target.value || null)}>
+      <option value="">{emptyLabel}</option>
+      {candidates.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name}
+        </option>
+      ))}
+      <option value={MEDIATOR}>Mediador</option>
+      <option value={OTHER}>Outro</option>
+    </select>
+  );
+}
+
+function OffsetInput({ value, onApply }: { value: number; onApply: (v: number) => void }) {
+  const [text, setText] = useState("");
+  return (
+    <form
+      className="inline-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const n = Number(text.replace(",", "."));
+        if (Number.isFinite(n)) {
+          onApply(n);
+          setText("");
+        }
+      }}
+    >
+      <input
+        className="input small-input"
+        aria-label="Definir offset em segundos"
+        inputMode="decimal"
+        placeholder={String(value)}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button className="btn small" disabled={!text.trim()}>
+        Aplicar
+      </button>
+    </form>
+  );
+}
+
+function SettingsForm({ debate, onSave }: { debate: Debate; onSave: (b: Record<string, unknown>) => Promise<boolean> }) {
+  const [title, setTitle] = useState(debate.title);
+  const [yt, setYt] = useState(debate.youtube_id ?? "");
+  const [src, setSrc] = useState(debate.source_url ?? "");
+  const [start, setStart] = useState(String(debate.source_start_s));
+  const [busy, setBusy] = useState(false);
+  return (
+    <section className="box">
+      <h2 className="h3">Configurações</h2>
+      <form
+        className="form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          await onSave({ title, youtube_id: yt, source_url: src, source_start_s: Number(start) || 0 });
+          setBusy(false);
+        }}
+      >
+        <label className="field">
+          <span>Título</span>
+          <input value={title} onChange={(e) => setTitle(e.target.value)} required />
+        </label>
+        <label className="field">
+          <span>Vídeo do YouTube (ID ou URL)</span>
+          <input value={yt} onChange={(e) => setYt(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Fonte do áudio (URL ou arquivo)</span>
+          <input value={src} onChange={(e) => setSrc(e.target.value)} />
+        </label>
+        <label className="field narrow-field">
+          <span>Início da captura (s)</span>
+          <input type="number" min={0} step={1} value={start} onChange={(e) => setStart(e.target.value)} />
+        </label>
+        <button className="btn" disabled={busy}>
+          {busy ? "Salvando…" : "Salvar configurações"}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function SegmentList({
+  segments,
+  debate,
+  speakerMap,
+  calibrating,
+  onCalibrate,
+  onOverride,
+}: {
+  segments: Segment[];
+  debate: Debate;
+  speakerMap: Map<string, string>;
+  calibrating: boolean;
+  onCalibrate: (startMs: number) => void;
+  onOverride: (seg: Segment, person: string | null) => void;
+}) {
+  const [limit, setLimit] = useState(40);
+  if (segments.length === 0) return <p className="empty">Nenhum segmento ainda.</p>;
+  return (
+    <>
+      <ol className={`cards ${calibrating ? "calibrating" : ""}`}>
+        {segments.slice(0, limit).map((seg) => {
+          const who = resolveSpeaker(seg, speakerMap);
+          return (
+            <li key={seg.id} className="card" style={{ ["--cand" as string]: personColor(who, debate.candidates) ?? "var(--line-strong)" }}>
+              <div className="card-head">
+                <span className="row-gap">
+                  <span className="time-static">{fmtTime(videoSeconds(seg.start_ms, debate))}</span>
+                  <PersonTag
+                    name={personName(who, debate.candidates) ?? (seg.speaker_label ? `Rótulo ${seg.speaker_label}` : null)}
+                    color={personColor(who, debate.candidates)}
+                  />
+                  <span className="tag">{seg.analysis_status}</span>
+                </span>
+                <PersonSelect
+                  label={`Falante do segmento ${seg.id}`}
+                  value={seg.speaker_override ?? ""}
+                  candidates={debate.candidates}
+                  emptyLabel="Automático (mapa)"
+                  onChange={(p) => onOverride(seg, p)}
+                />
+              </div>
+              <p className="utter-text">
+                {seg.sentences.length > 0
+                  ? seg.sentences.map((s) => (
+                      <span key={s.i}>
+                        <button
+                          type="button"
+                          className={`sent ${calibrating ? "armed" : ""}`}
+                          disabled={!calibrating}
+                          onClick={() => onCalibrate(s.start_ms)}
+                          title={calibrating ? "Calibrar o offset com esta frase" : undefined}
+                        >
+                          {s.text}
+                        </button>{" "}
+                      </span>
+                    ))
+                  : seg.text}
+              </p>
+            </li>
+          );
+        })}
+      </ol>
+      {segments.length > limit && (
+        <button className="btn" onClick={() => setLimit((l) => l + 40)}>
+          Mostrar mais ({segments.length - limit})
+        </button>
+      )}
+    </>
+  );
+}
+
+function ClaimEditList({
+  claims,
+  segments,
+  debate,
+  speakerMap,
+  onPatch,
+}: {
+  claims: Claim[];
+  segments: Segment[];
+  debate: Debate;
+  speakerMap: Map<string, string>;
+  onPatch: (c: Claim, body: Record<string, unknown>, okMsg: string) => Promise<boolean>;
+}) {
+  const segById = useMemo(() => new Map(segments.map((s) => [s.id, s])), [segments]);
+  if (claims.length === 0) return <p className="empty">Nenhuma checagem ainda.</p>;
+  return (
+    <ol className="cards">
+      {claims.map((c) => (
+        <ClaimEditCard key={c.id} claim={c} debate={debate} seg={segById.get(c.segment_id)} speakerMap={speakerMap} onPatch={onPatch} />
+      ))}
+    </ol>
+  );
+}
+
+function ClaimEditCard({
+  claim: c,
+  debate,
+  seg,
+  speakerMap,
+  onPatch,
+}: {
+  claim: Claim;
+  debate: Debate;
+  seg: Segment | undefined;
+  speakerMap: Map<string, string>;
+  onPatch: (c: Claim, body: Record<string, unknown>, okMsg: string) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [verdict, setVerdict] = useState<Verdict | "">(c.verdict ?? "");
+  const [explanation, setExplanation] = useState(c.explanation ?? "");
+  const who = seg ? resolveSpeaker(seg, speakerMap) : null;
+  const hidden = c.status === "hidden";
+
+  return (
+    <li className={`card ${hidden ? "is-hidden" : ""}`} style={{ ["--cand" as string]: personColor(who, debate.candidates) ?? "var(--line-strong)" }}>
+      <div className="card-head">
+        <span className="row-gap">
+          <span className="time-static">{fmtTime(videoSeconds(c.start_ms, debate))}</span>
+          <PersonTag name={personName(who, debate.candidates)} color={personColor(who, debate.candidates)} />
+          <span className="tag">{hidden ? "oculta" : c.status}</span>
+          {c.duplicate_of != null && <span className="tag">duplicada de #{c.duplicate_of}</span>}
+          {c.edited_by_editor && <span className="tag">editada</span>}
+        </span>
+        <span className="row-gap">
+          <button
+            className="btn small"
+            onClick={() => (hidden ? onPatch(c, { status: "done" }, "Checagem visível.") : onPatch(c, { status: "hidden" }, "Checagem ocultada."))}
+            disabled={hidden && !c.verdict}
+          >
+            {hidden ? "Mostrar" : "Ocultar"}
+          </button>
+          <button className="btn small" onClick={() => setEditing((v) => !v)} aria-expanded={editing}>
+            {editing ? "Fechar" : "Editar"}
+          </button>
+        </span>
+      </div>
+      <blockquote className="quote">“{c.quote}”</blockquote>
+      <p className="claim">
+        <span className="label">Afirmação</span> {c.claim}
+      </p>
+      {c.verdict && (
+        <div className="result">
+          <VerdictBadge verdict={c.verdict} />
+          {c.explanation && <p className="explanation">{c.explanation}</p>}
+          {c.confidence != null && <p className="hint">Confiança do modelo: {Math.round(c.confidence * 100)}%</p>}
+        </div>
+      )}
+      {editing && (
+        <form
+          className="form edit-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!verdict) return;
+            const ok = await onPatch(
+              c,
+              { verdict, explanation, status: hidden ? "hidden" : "done" },
+              "Checagem atualizada.",
+            );
+            if (ok) setEditing(false);
+          }}
+        >
+          <label className="field">
+            <span>Veredito</span>
+            <select className="select" value={verdict} onChange={(e) => setVerdict(e.target.value as Verdict)} required>
+              <option value="" disabled>
+                Escolha…
+              </option>
+              {VERDICT_ORDER.map((v) => (
+                <option key={v} value={v}>
+                  {VERDICT_LABEL[v]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Explicação</span>
+            <textarea className="input" rows={4} value={explanation} onChange={(e) => setExplanation(e.target.value)} />
+          </label>
+          <div className="btn-row">
+            <button className="btn primary" disabled={!verdict}>
+              Salvar
+            </button>
+            <button type="button" className="btn" onClick={() => setEditing(false)}>
+              Cancelar
+            </button>
+          </div>
+        </form>
+      )}
+    </li>
+  );
+}
