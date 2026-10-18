@@ -112,6 +112,8 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
     // Visitante público: ainda não temos a base completa (montagem ou ficou para trás).
     let needSnapshot = !editorToken;
     const base = `/api/debates/${encodeURIComponent(slug)}`;
+    // Feed público fora de /api: a Cloudflare da Guará não cacheia nada sob /api.
+    const pub = `/f/${encodeURIComponent(slug)}`;
 
     const schedule = () => {
       if (stopped) return;
@@ -134,7 +136,7 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
           mode === "editor"
             ? { cache: "no-store", signal, headers: editorToken ? { "x-editor-token": editorToken } : undefined }
             : { cache: mode === "reload" ? "reload" : "default", signal };
-        const res = await fetch(`${base}${path}`, init);
+        const res = await fetch(path.startsWith("/f/") ? path : `${base}${path}`, init);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as T;
         const dateHeader = res.headers.get("date");
@@ -174,15 +176,15 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
           if (needSnapshot) {
             // Base completa. O rev local passa a ser o do snapshot (pode ser <= ao real, o que
             // é seguro: o /live seguinte preenche o resto).
-            accept(await get<FeedResponse>(mine, "/snapshot.txt", "public"));
+            accept(await get<FeedResponse>(mine, `${pub}/snapshot.txt`, "public"));
             needSnapshot = false;
             setLoaded(true);
           }
-          const live = await get<LiveResponse>(mine, "/live.txt", "public");
+          const live = await get<LiveResponse>(mine, `${pub}/live.txt`, "public");
           if (revRef.current < live.window_from) {
             // O /live não cobre o que perdemos: não avança o rev com ele, refaz o snapshot.
             needSnapshot = true;
-            accept(await get<FeedResponse>(mine, "/snapshot.txt", "reload"));
+            accept(await get<FeedResponse>(mine, `${pub}/snapshot.txt`, "reload"));
             needSnapshot = false;
             // Se ainda assim estiver abaixo (snapshot velho na CDN), o próximo poll tenta de novo.
             if (revRef.current < live.window_from) needSnapshot = true;
