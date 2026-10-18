@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { DebateView } from "@/components/DebateView";
-import { getDebateCached } from "@/lib/feed";
+import { getPublicDebateCached } from "@/lib/feed";
 import { getBaseUrl } from "@/lib/share-server";
 import { SLUG_RE } from "@/lib/validate";
 
@@ -19,7 +19,7 @@ type Props = { params: Promise<{ slug: string }> };
 // que passa pela cache em memória do servidor.
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const debate = await getDebateCached(slug).catch(() => null);
+  const debate = await getPublicDebateCached(slug).catch(() => null);
   const title = debate?.title ?? "Debate";
   if (!debate || !SLUG_RE.test(slug)) return { title };
 
@@ -43,7 +43,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function DebatePage({ params }: Props) {
   const { slug } = await params;
-  const debate = await getDebateCached(slug);
+  const debate = await getPublicDebateCached(slug);
   if (!debate) notFound();
   return <DebateView slug={slug} initialDebate={debate} />;
 }

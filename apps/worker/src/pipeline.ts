@@ -92,6 +92,9 @@ export class DebateRun {
     void this.analyzer.sweep(); // recupera órfãos de uma execução anterior já no início
     try {
       if (!d.source_url) throw new Error("debate sem source_url");
+      if (!/^https?:\/\//i.test(d.source_url) && process.env.WORKER_ALLOW_LOCAL_SOURCE !== "1") {
+        throw new Error("source_url do debate precisa ser http(s); arquivo local só pelo dry-run");
+      }
       const baseResumeMs = this.opts.resume ? Math.max(d.live_audio_ms, await db.maxSegmentEndMs(d.id)) : 0;
       if (this.abortIfFinishing()) return;
       const prior = await db.existingSpeakerLabels(d.id);
