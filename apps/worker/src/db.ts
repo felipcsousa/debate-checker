@@ -25,6 +25,8 @@ export interface SegmentRow {
   debate_id: number;
   speaker_label: string | null;
   speaker_override: string | null;
+  speaker_ai: string | null;
+  speaker_ai_reason: string | null;
   start_ms: number;
   end_ms: number;
   text: string;
@@ -57,7 +59,7 @@ export function getPool(): pg.Pool {
     // (evento 'error' tratado abaixo) e novas são abertas sozinhas; query_timeout evita consulta pendurada.
     pool = new pg.Pool({
       connectionString: process.env.DATABASE_URL,
-      max: 8,
+      max: Number(process.env.PG_POOL_MAX ?? 3), // o túnel da Guará aceita no máx. 5 conexões simultâneas
       keepAlive: true,
       keepAliveInitialDelayMillis: 10_000,
       connectionTimeoutMillis: 10_000,
@@ -177,7 +179,7 @@ export async function insertSegment(
 
 export async function getSegment(id: number): Promise<SegmentRow | null> {
   const r = await q<SegmentRow>(
-    `SELECT id, debate_id, speaker_label, speaker_override, start_ms, end_ms, text, sentences, quality, analysis_status FROM segments WHERE id = $1`,
+    `SELECT id, debate_id, speaker_label, speaker_override, speaker_ai, speaker_ai_reason, start_ms, end_ms, text, sentences, quality, analysis_status FROM segments WHERE id = $1`,
     [id],
   );
   return r.rows[0] ?? null;
@@ -185,7 +187,7 @@ export async function getSegment(id: number): Promise<SegmentRow | null> {
 
 export async function previousSegments(debateId: number, beforeStartMs: number, limit: number): Promise<SegmentRow[]> {
   const r = await q<SegmentRow>(
-    `SELECT id, debate_id, speaker_label, speaker_override, start_ms, end_ms, text, sentences, quality, analysis_status
+    `SELECT id, debate_id, speaker_label, speaker_override, speaker_ai, speaker_ai_reason, start_ms, end_ms, text, sentences, quality, analysis_status
        FROM segments WHERE debate_id = $1 AND start_ms < $2 ORDER BY start_ms DESC, id DESC LIMIT $3`,
     [debateId, beforeStartMs, limit],
   );
@@ -196,9 +198,34 @@ export async function setSegmentResult(id: number, status: "done" | "skipped" | 
   await q("UPDATE segments SET analysis_status = $2, quality = $3::jsonb WHERE id = $1", [id, status, quality ? JSON.stringify(quality) : null]);
 }
 
-export async function getSpeakerMap(debateId: number): Promise<Map<string, string>> {
-  const r = await q<{ label: string; person: string }>("SELECT label, person FROM speaker_map WHERE debate_id = $1", [debateId]);
-  return new Map(r.rows.map((x) => [x.label, x.person]));
+/** Mapa rótulo → pessoa e o conjunto de rótulos cujo mapa é do editor (vence a atribuição por fala da IA). */
+export interface SpeakerMaps {
+  map: Map<string, string>;
+  editorLabels: Set<string>;
+}
+
+export async function getSpeakerMaps(debateId: number): Promise<SpeakerMaps> {
+  const r = await q<{ label: string; person: string; source: string }>("SELECT label, person, source FROM speaker_map WHERE debate_id = $1", [debateId]);
+  return {
+    map: new Map(r.rows.map((x) => [x.label, x.person])),
+    editorLabels: new Set(r.rows.filter((x) => x.source === "editor").map((x) => x.label)),
+  };
+}
+
+/** Atribuição por fala da IA (null = incerto). O trigger bump_rev sobe o rev do segmento. */
+export async function setSegmentSpeakerAi(id: number, person: string | null, reason: string | null): Promise<void> {
+  await q("UPDATE segments SET speaker_ai = $2, speaker_ai_reason = $3 WHERE id = $1", [id, person, reason]);
+}
+
+/** Quantas falas deste rótulo já foram atribuídas a cada pessoa pela IA (pista fraca para a próxima atribuição). */
+export async function labelAttributionCounts(debateId: number, label: string): Promise<{ person: string; n: number }[]> {
+  const r = await q<{ person: string; n: number }>(
+    `SELECT speaker_ai AS person, count(*)::bigint AS n FROM segments
+      WHERE debate_id = $1 AND speaker_label = $2 AND speaker_ai IS NOT NULL
+      GROUP BY speaker_ai ORDER BY n DESC`,
+    [debateId, label],
+  );
+  return r.rows;
 }
 
 /** Insere o palpite da IA sem nunca sobrescrever uma linha existente (inclusive do editor). */
@@ -328,12 +355,13 @@ export interface SkippedSegment {
   id: number;
   speaker_label: string | null;
   speaker_override: string | null;
+  speaker_ai: string | null;
 }
 
 /** Segmentos 'skipped' com pelo menos `minWords` palavras (pulados por mediador/outro, não por serem curtos). */
 export async function skippedLongSegments(debateId: number, minWords: number): Promise<SkippedSegment[]> {
   const r = await q<SkippedSegment>(
-    `SELECT id, speaker_label, speaker_override FROM segments
+    `SELECT id, speaker_label, speaker_override, speaker_ai FROM segments
       WHERE debate_id = $1 AND analysis_status = 'skipped'
         AND coalesce(array_length(regexp_split_to_array(btrim(text), '\\s+'), 1), 0) >= $2
       ORDER BY id`,

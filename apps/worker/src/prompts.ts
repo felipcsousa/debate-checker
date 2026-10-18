@@ -3,6 +3,7 @@
 
 import type { Candidate } from "@debate/shared";
 import type { ChatMessage } from "./llm.ts";
+import type { DecisionQuestions } from "./decision.ts";
 
 const IMPARCIALIDADE = `Você é imparcial e apartidário. Aplique exatamente os mesmos critérios a todos os participantes, sem considerar partido, ideologia, popularidade ou o nome de quem fala. Não emita opinião política, não faça juízo de valor sobre propostas e não use adjetivos carregados. Seja factual, sóbrio e conciso.`;
 
@@ -22,18 +23,81 @@ export function todayPt(): string {
   return new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", day: "numeric", month: "long", year: "numeric" });
 }
 
-export function speakerPrompt(candidates: Candidate[], label: string, context: ContextLine[], target: string): ChatMessage[] {
-  const list = candidates.map((c) => `- id "${c.id}": ${c.name}`).join("\n");
+export interface SpeakerContextLine {
+  label: string | null; // rótulo do diarizador desse trecho
+  who: string; // falante já resolvido ("Candidato Lula", "Mediador", "Falante C (não identificado)")
+  text: string;
+}
+
+export interface SpeakerPromptInput {
+  /** rótulo do diarizador do trecho alvo */
+  label: string;
+  /** a quem esse rótulo foi atribuído nas falas anteriores, ex.: "Lula (4 falas), Bolsonaro (1 fala)"; vazio se nada ainda */
+  labelHistory: string;
+  /** últimos trechos, em ordem cronológica, com o falante já resolvido */
+  context: SpeakerContextLine[];
+  target: string;
+}
+
+/** Atribuição do falante de UMA fala (o rótulo do diarizador é só uma pista fraca). */
+export function speakerPrompt(candidates: Candidate[], input: SpeakerPromptInput): ChatMessage[] {
+  const list = candidates.map((c) => `- id "${c.id}": ${c.name}${c.party ? ` (${c.party})` : ""}`).join("\n");
+  const ctx = input.context.length
+    ? input.context
+        .map((l) => `- [rótulo ${l.label ?? "?"}] ${l.who}: ${l.text.length > 300 ? l.text.slice(0, 300) + "…" : l.text}`)
+        .join("\n")
+    : "(sem trechos anteriores)";
+  const target = input.target.length > 1200 ? input.target.slice(0, 1200) + "…" : input.target;
   return [
     {
       role: "system",
-      content: `${IMPARCIALIDADE}\nVocê identifica quem está falando num debate presidencial transcrito automaticamente. O sistema de transcrição separa as vozes em rótulos genéricos ("A", "B"...) sem saber os nomes. ${SO_JSON}`,
+      content: `${IMPARCIALIDADE}\nVocê identifica QUEM DISSE cada fala de um debate presidencial transcrito automaticamente. O transcritor separa as vozes em rótulos genéricos ("A", "B"...) sem saber os nomes, e erra com frequência: às vezes junta vozes diferentes (por exemplo, os dois candidatos) sob o mesmo rótulo. Por isso o rótulo é só uma pista fraca; decida pelo conteúdo e pelo fluxo do debate. ${SO_JSON}`,
     },
     {
       role: "user",
-      content: `Candidatos do debate:\n${list}\n- "mediador": quem conduz o debate, faz perguntas e controla o tempo\n- "outro": qualquer outra pessoa (jornalista de bancada, plateia, vídeo gravado etc.)\n\nPistas úteis: o mediador costuma anunciar nomes ("candidato X, o senhor tem dois minutos"), fazer perguntas e dar a palavra; um candidato costuma ser chamado pelo nome pelo mediador logo antes de falar, ou citar o adversário em terceira pessoa. Quem responde a uma pergunta direcionada a um candidato é provavelmente esse candidato.\n\nÚltimos trechos (em ordem; os rótulos entre colchetes são os do transcritor, os nomes já resolvidos aparecem quando conhecidos):\n${ctxBlock(context, 400)}\n\nTRECHO ALVO — rótulo [${label}]:\n"${target.length > 1200 ? target.slice(0, 1200) + "…" : target}"\n\nQuem é o rótulo [${label}]? Se as pistas não bastarem, responda "incerto" — não chute.\nFormato: {"person": "<id de um candidato | mediador | outro | incerto>", "reason": "<1 frase>"}`,
+      content: `Participantes:\n${list}\n- "mediador": quem conduz o debate, faz perguntas, passa a palavra e controla o tempo\n- "outro": qualquer outra pessoa (jornalista de bancada, plateia, vídeo gravado, anúncio etc.)\n\nPistas fortes (use o conteúdo da fala):\n- O mediador passa a palavra ("candidato Fulano, o senhor tem dois minutos", "sua vez, candidato X", "direito de resposta ao candidato Y"): a PRÓXIMA fala de candidato é dessa pessoa.\n- Fala em primeira pessoa sobre o próprio governo, partido, biografia, propostas ("no meu governo", "o nosso partido", "quando fui presidente/ministro/governador").\n- O adversário é citado em segunda ou terceira pessoa ("o senhor", "o candidato fulano", "o governo dele"): quem fala NÃO é a pessoa citada.\n- Em réplica e tréplica os candidatos se alternam; depois de uma fala longa de um candidato, a resposta costuma ser do outro.\n- Perguntas, avisos de tempo e transições ("vamos ao próximo bloco") são do mediador.\n\nPista fraca: o rótulo do transcritor. O rótulo [${input.label}] foi atribuído até agora a: ${input.labelHistory || "(ninguém ainda)"}. Lembre que ele pode ter juntado vozes diferentes; só confie nele quando o conteúdo não indicar o contrário.\n\nÚltimos trechos, em ordem (com o falante já identificado):\n${ctx}\n\nFALA A IDENTIFICAR — rótulo [${input.label}]:\n"${target}"\n\nQuem disse esta fala? Se as pistas não bastarem, responda "incerto" (não chute). "confidence" de 0 a 1 = sua confiança.\nFormato: {"person": "<id de um candidato | mediador | outro | incerto>", "confidence": <0-1>, "reason": "<1 frase curta com a pista usada>"}`,
     },
   ];
+}
+
+/** Entrada para o modelo de decisão (Jev): `state` em pt-BR + uma pergunta de escolha. */
+export function speakerDecision(
+  candidates: Candidate[],
+  input: SpeakerPromptInput & { debateTitle?: string },
+): { state: string[]; questions: DecisionQuestions } {
+  const who = candidates.map((c) => `${c.name}${c.party ? ` (${c.party})` : ""} [id "${c.id}"]`).join("; ");
+  const state: string[] = [
+    `Debate presidencial transcrito automaticamente${input.debateTitle ? `: ${input.debateTitle}` : ""}. Participantes: candidatos ${who}; o mediador (jornalista que conduz o debate); e eventualmente outras pessoas. O transcritor separa as vozes em rótulos genéricos ("A", "B"...) e às vezes junta vozes diferentes no mesmo rótulo.`,
+  ];
+  if (input.context.length) {
+    state.push("Falas anteriores, em ordem, com o falante já identificado:");
+    for (const l of input.context) {
+      state.push(`${l.who} [rótulo ${l.label ?? "?"}]: ${l.text.length > 300 ? l.text.slice(0, 300) + "…" : l.text}`);
+    }
+  } else {
+    state.push("(Sem falas anteriores.)");
+  }
+  state.push(
+    input.labelHistory
+      ? `Pista fraca: o rótulo [${input.label}] do transcritor foi atribuído até agora a: ${input.labelHistory}. Lembre que o transcritor às vezes junta vozes diferentes no mesmo rótulo; só confie nele se o conteúdo não indicar o contrário.`
+      : `Pista fraca: o rótulo [${input.label}] do transcritor ainda não foi atribuído a ninguém. O transcritor às vezes junta vozes diferentes no mesmo rótulo.`,
+  );
+  state.push(`Fala a classificar (rótulo [${input.label}]): ${input.target.length > 4000 ? input.target.slice(0, 4000) + "…" : input.target}`);
+  const criteria: Record<string, string> = {};
+  for (const c of candidates) criteria[c.id] = `${c.name}${c.party ? `, candidato do ${c.party}` : ", candidato"}`;
+  criteria["mediador"] = "jornalista que conduz o debate: faz perguntas, passa a palavra e controla o tempo";
+  criteria["outro"] = "qualquer outra pessoa (jornalista de bancada, plateia, vídeo gravado, anúncio)";
+  return {
+    state,
+    questions: {
+      speaker: {
+        type: "choice",
+        instructions:
+          "Quem disse a fala a classificar? Pistas: o mediador passa a palavra ao próximo candidato (\"candidato X, o senhor tem...\", \"sua vez, candidato Y\"), então a próxima fala de candidato é dessa pessoa; falas em primeira pessoa sobre o próprio governo, partido ou biografia são do próprio candidato; o adversário é tratado por \"o senhor\" ou citado em terceira pessoa, então quem fala não é ele; na réplica os candidatos se alternam; perguntas, avisos de tempo e transições são do mediador.",
+        criteria,
+      },
+    },
+  };
 }
 
 export function qualityPrompt(who: string, previous: ContextLine[], lastQuestion: string | null, segmentText: string): ChatMessage[] {
@@ -48,6 +112,7 @@ export function qualityPrompt(who: string, previous: ContextLine[], lastQuestion
 - Respondeu ao que foi perguntado ou ao ponto em discussão? (answered_question)
 - Clareza: ideias organizadas, objetivas, compreensíveis (clarity, 0 a 10).
 - Evasão: desvia do tema, muda de assunto, responde outra pergunta (evasion, 0 = enfrentou o tema, 10 = fugiu totalmente).
+- Substância: a fala traz conteúdo concreto e verificável — dados, fatos, propostas específicas, explicação de como fazer — ou é vaga, genérica, slogan, frase de efeito, "abobrinha" (substance, 0 = vazia, 10 = muito concreta).
 - Ataque pessoal: ofensa ou ataque dirigido à pessoa e não aos argumentos/atos (personal_attack).
 - Nota geral (score, 0 a 10), levando em conta os critérios acima; não premie nem puna posições políticas. Quando não houver pergunta clara, avalie clareza e objetividade do argumento e deixe answered_question como true se a fala for coerente com o debate em curso.
 
@@ -60,7 +125,7 @@ ${ctxBlock(previous, 350)}
 FALA AVALIADA — ${who}:
 "${segmentText}"
 
-Formato: {"score": <0-10>, "answered_question": <true|false>, "clarity": <0-10>, "evasion": <0-10>, "personal_attack": <true|false>, "summary": "<1 a 2 frases neutras justificando a nota>", "question": "<a pergunta ou ponto a que a fala respondia, ou null>"}`,
+Formato: {"score": <0-10>, "answered_question": <true|false>, "clarity": <0-10>, "evasion": <0-10>, "substance": <0-10>, "personal_attack": <true|false>, "summary": "<1 a 2 frases neutras justificando a nota>", "question": "<a pergunta ou ponto a que a fala respondia, ou null>"}`,
     },
   ];
 }

@@ -65,6 +65,10 @@ CREATE TABLE IF NOT EXISTS segments (
   updated_at       timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS segments_debate_rev ON segments (debate_id, rev);
+-- Atribuição por fala feita pela IA (o diarizador às vezes junta vozes no mesmo rótulo).
+-- Precedência: speaker_override > mapa do editor > speaker_ai > mapa da IA.
+ALTER TABLE segments ADD COLUMN IF NOT EXISTS speaker_ai text;        -- id do candidato | mediador | outro (null = incerto)
+ALTER TABLE segments ADD COLUMN IF NOT EXISTS speaker_ai_reason text; -- motivo curto da IA
 
 CREATE TABLE IF NOT EXISTS claims (
   id            serial PRIMARY KEY,

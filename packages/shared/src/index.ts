@@ -21,6 +21,8 @@ export interface Candidate {
   id: string;
   name: string;
   color: string;
+  party?: string; // ex.: "PT 13"
+  photo_url?: string;
 }
 
 export interface Debate {
@@ -59,6 +61,7 @@ export interface Quality {
   answered_question: boolean;
   clarity: number; // 0-10
   evasion: number; // 0-10 (10 = fugiu totalmente)
+  substance?: number; // 0-10 (0 = vazia/slogan, 10 = concreta, com dados e propostas)
   personal_attack: boolean;
   summary: string; // 1-2 frases explicando a nota
   question: string | null; // pergunta a que a fala respondia, se houver
@@ -68,6 +71,10 @@ export interface Segment {
   id: number;
   speaker_label: string | null;
   speaker_override: string | null;
+  /** pessoa atribuída pela IA a ESTE segmento (null = incerto/ainda não atribuído) */
+  speaker_ai: string | null;
+  /** motivo curto da atribuição da IA (só carregado onde for útil, ex.: painel do editor) */
+  speaker_ai_reason?: string | null;
   start_ms: number;
   end_ms: number;
   text: string;
@@ -112,14 +119,22 @@ export interface FeedResponse {
   claims: Claim[];
 }
 
-/** Resolve quem falou um segmento: override do editor > mapa > null. */
+/**
+ * Resolve quem falou um segmento. Precedência:
+ * override do editor no segmento > mapa de rótulo definido pelo editor > atribuição da IA ao segmento
+ * > mapa de rótulo da IA > null.
+ * `editorLabels` = rótulos cujo mapa tem source 'editor' (sem ele, todo o mapa conta como da IA).
+ */
 export function resolveSpeaker(
-  seg: Pick<Segment, "speaker_label" | "speaker_override">,
+  seg: Pick<Segment, "speaker_label" | "speaker_override"> & { speaker_ai?: string | null },
   map: Map<string, string>,
+  editorLabels?: ReadonlySet<string>,
 ): string | null {
   if (seg.speaker_override) return seg.speaker_override;
-  if (seg.speaker_label && map.has(seg.speaker_label)) return map.get(seg.speaker_label)!;
-  return null;
+  const mapped = seg.speaker_label ? map.get(seg.speaker_label) ?? null : null;
+  if (mapped && editorLabels?.has(seg.speaker_label!)) return mapped;
+  if (seg.speaker_ai) return seg.speaker_ai;
+  return mapped;
 }
 
 /** Posição no vídeo (segundos) de um instante do áudio capturado. */

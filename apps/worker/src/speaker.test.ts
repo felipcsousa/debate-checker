@@ -1,0 +1,157 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { resolveSpeaker, type Candidate } from "@debate/shared";
+import { CircuitBreaker, decideSpeaker, formatLabelHistory, mapGuess, parseJevAnswer, shouldReanalyzeSkipped, speakerSchema } from "./analysis.ts";
+import { speakerDecision, speakerPrompt } from "./prompts.ts";
+import { capState, decisionResponseSchema } from "./decision.ts";
+
+const cands: Candidate[] = [
+  { id: "lula", name: "Lula", color: "#c00", party: "PT 13" },
+  { id: "bolsonaro", name: "Bolsonaro", color: "#00c", party: "PL 22" },
+];
+
+test("resolveSpeaker: override > mapa do editor > speaker_ai > mapa da IA > null", () => {
+  const map = new Map([["C", "bolsonaro"]]);
+  const editor = new Set(["C"]);
+  const base = { speaker_label: "C", speaker_override: null, speaker_ai: null as string | null };
+  // nada além do mapa da IA
+  assert.equal(resolveSpeaker(base, map), "bolsonaro");
+  assert.equal(resolveSpeaker(base, map, new Set()), "bolsonaro");
+  // speaker_ai vence o mapa da IA
+  assert.equal(resolveSpeaker({ ...base, speaker_ai: "lula" }, map), "lula");
+  assert.equal(resolveSpeaker({ ...base, speaker_ai: "lula" }, map, new Set()), "lula");
+  // mapa do editor vence speaker_ai
+  assert.equal(resolveSpeaker({ ...base, speaker_ai: "lula" }, map, editor), "bolsonaro");
+  // override do segmento vence tudo
+  assert.equal(resolveSpeaker({ ...base, speaker_ai: "lula", speaker_override: "mediador" }, map, editor), "mediador");
+  // sem rótulo, sem mapa: só speaker_ai ou null
+  assert.equal(resolveSpeaker({ speaker_label: null, speaker_override: null, speaker_ai: "outro" }, map), "outro");
+  assert.equal(resolveSpeaker({ speaker_label: null, speaker_override: null, speaker_ai: null }, map), null);
+  assert.equal(resolveSpeaker({ speaker_label: "Z", speaker_override: null }, map), null);
+});
+
+test("speakerSchema: aceita confiança em 0-1, string e porcentagem; razão opcional", () => {
+  assert.deepEqual(speakerSchema.parse({ person: "lula", confidence: 0.9, reason: " 1ª pessoa " }), { person: "lula", confidence: 0.9, reason: "1ª pessoa" });
+  assert.equal(speakerSchema.parse({ person: "lula", confidence: "0.7" }).confidence, 0.7);
+  assert.equal(speakerSchema.parse({ person: "lula", confidence: 85 }).confidence, 0.85);
+  const noConf = speakerSchema.parse({ person: "incerto" });
+  assert.equal(noConf.confidence, 0);
+  assert.equal(noConf.reason, "");
+  assert.throws(() => speakerSchema.parse({ confidence: 0.5 }));
+});
+
+test("decideSpeaker: candidato por id ou nome, mediador/outro; incerto e confiança < 0.6 → null", () => {
+  const d = (person: string, confidence: number) => decideSpeaker(speakerSchema.parse({ person, confidence, reason: "r" }), cands);
+  assert.equal(d("lula", 0.8).person, "lula");
+  assert.equal(d("Lula", 0.8).person, "lula");
+  assert.equal(d(" BOLSONARO ", 0.6).person, "bolsonaro");
+  assert.equal(d("mediador", 0.9).person, "mediador");
+  assert.equal(d("outro", 0.9).person, "outro");
+  assert.equal(d("lula", 0.59).person, null);
+  assert.equal(d("incerto", 0.99).person, null);
+  assert.equal(d("ciro", 0.99).person, null);
+  assert.equal(d("lula", 0.59).reason, "r");
+});
+
+test("formatLabelHistory e speakerPrompt", () => {
+  assert.equal(formatLabelHistory([], cands), "");
+  assert.equal(formatLabelHistory([{ person: "lula", n: 4 }, { person: "mediador", n: 1 }], cands), "Lula (4 falas), Mediador (1 fala)");
+  const msgs = speakerPrompt(cands, { label: "C", labelHistory: "Lula (4 falas)", context: [{ label: "A", who: "Mediador", text: "Candidato Lula, o senhor tem dois minutos." }], target: "No meu governo..." });
+  const user = msgs[1]!.content;
+  assert.match(user, /id "lula": Lula \(PT 13\)/);
+  assert.match(user, /\[C\] foi atribuído até agora a: Lula \(4 falas\)/);
+  assert.match(user, /\[rótulo A\] Mediador: Candidato Lula/);
+  assert.match(user, /No meu governo/);
+});
+
+test("shouldReanalyzeSkipped cobre o caminho novo (speaker_ai/override virando candidato)", () => {
+  const map = new Map([["C", "mediador"]]);
+  // pulado como mediador pelo mapa; IA ou editor corrigem para candidato → reanalisa
+  assert.equal(shouldReanalyzeSkipped(resolveSpeaker({ speaker_label: "C", speaker_override: null, speaker_ai: "lula" }, map), cands), true);
+  assert.equal(shouldReanalyzeSkipped(resolveSpeaker({ speaker_label: "C", speaker_override: "bolsonaro", speaker_ai: "mediador" }, map), cands), true);
+  assert.equal(shouldReanalyzeSkipped(resolveSpeaker({ speaker_label: "C", speaker_override: null, speaker_ai: null }, map), cands), false);
+});
+
+test("decideSpeaker: aceita nome completo devolvido pelo modelo", () => {
+  const full: Candidate[] = [{ id: "bolsonaro", name: "Jair Bolsonaro", color: "#00c" }, { id: "lula", name: "Luiz Inácio Lula da Silva", color: "#c00" }];
+  const d = (person: string) => decideSpeaker(speakerSchema.parse({ person, confidence: 0.9 }), full).person;
+  assert.equal(d("Jair Bolsonaro"), "bolsonaro");
+  assert.equal(d("Candidato Lula"), "lula");
+  assert.equal(d("bolsonaro"), "bolsonaro");
+  assert.equal(d("incerto"), null);
+  assert.equal(d("mediador"), "mediador");
+});
+
+test("decisionResponseSchema valida a resposta do Jev; speakerDecision monta state e criteria", () => {
+  const r = decisionResponseSchema.parse({
+    answers: { speaker: { type: "choice", choice: "lula", probabilities: { lula: 0.99, bolsonaro: 0.01 }, confidence: 0.99 } },
+    usage: { input_tokens: 590, cost: 2.4e-5 },
+  });
+  assert.equal(r.answers.speaker!.choice, "lula");
+  assert.throws(() => decisionResponseSchema.parse({ answers: { speaker: { choice: "lula" } } }));
+  const { state, questions } = speakerDecision(cands, { label: "C", labelHistory: "Lula (2 falas)", context: [], target: "Quando eu governei..." });
+  assert.ok(state.every((x) => typeof x === "string"));
+  assert.match(state[state.length - 1]!, /^Fala a classificar \(rótulo \[C\]\): Quando eu governei/);
+  assert.match(state.join("\n"), /Lula \(2 falas\)/);
+  assert.deepEqual(Object.keys(questions.speaker!.criteria), ["lula", "bolsonaro", "mediador", "outro"]);
+});
+
+test("capState limita o tamanho total sem esvaziar os itens curtos", () => {
+  const out = capState(["curto", "x".repeat(30_000), "fim"], 20_000);
+  assert.ok(out.join("").length <= 20_000);
+  assert.equal(out[0], "curto");
+  assert.equal(out[2], "fim");
+  assert.deepEqual(capState(["a", "b"]), ["a", "b"]);
+});
+
+test("decideSpeaker: casamento exato/palavra inteira, sem acento, e negação → null", () => {
+  const c: Candidate[] = [{ id: "lula", name: "Luiz Inácio Lula da Silva", color: "#c00" }, { id: "ciro", name: "Ciro Gomes", color: "#00c" }];
+  const d = (person: string) => decideSpeaker(speakerSchema.parse({ person, confidence: 0.9 }), c).person;
+  assert.equal(d("LUIZ INACIO LULA DA SILVA"), "lula");
+  assert.equal(d("Ciro"), "ciro");
+  assert.equal(d("Candidato Ciro Gomes"), "ciro");
+  assert.equal(d("o candidato lula"), "lula");
+  assert.equal(d("lulalivre"), null); // não é palavra inteira
+  assert.equal(d("não é o Lula"), null);
+  assert.equal(d("Não é o Lula, é o Ciro"), null);
+  assert.equal(d("Lula ou Ciro"), null); // ambíguo
+});
+
+test("parseJevAnswer: choice fora das opções lança (aciona o fallback de chat)", () => {
+  const ok = parseJevAnswer({ type: "choice", choice: "lula", confidence: 0.9 }, cands);
+  assert.equal(ok.person, "lula");
+  assert.equal(ok.via, "jev");
+  assert.equal(parseJevAnswer({ type: "choice", choice: "mediador", confidence: 0.9 }, cands).person, "mediador");
+  assert.throws(() => parseJevAnswer({ type: "choice", choice: "incerto", confidence: 0.9 }, cands), /fora das opções/);
+  assert.throws(() => parseJevAnswer({ type: "choice", choice: "ciro", confidence: 0.9 }, cands));
+  assert.throws(() => parseJevAnswer({ type: "choice", confidence: 0.9 }, cands));
+});
+
+test("mapGuess: exige 2 atribuições seguras concordantes e nenhuma discordante segura nas 5 últimas", () => {
+  const h = (...x: [string | null, number][]) => x.map(([person, confidence]) => ({ person, confidence }));
+  assert.equal(mapGuess(h(["lula", 0.9])), null);
+  assert.equal(mapGuess(h(["lula", 0.9], ["lula", 0.8])), "lula");
+  assert.equal(mapGuess(h(["lula", 0.9], ["lula", 0.7])), null);
+  assert.equal(mapGuess(h(["lula", 0.9], ["lula", 0.8], ["bolsonaro", 0.76])), null);
+  assert.equal(mapGuess(h(["lula", 0.9], ["lula", 0.8], ["bolsonaro", 0.6], [null, 0.2])), "lula");
+  // a discordante saiu da janela das 5 últimas
+  assert.equal(mapGuess(h(["bolsonaro", 0.9], ["lula", 0.9], ["lula", 0.9], ["lula", 0.9], ["lula", 0.9], ["lula", 0.9])), "lula");
+});
+
+test("CircuitBreaker: abre após 3 falhas seguidas, fecha após o cooldown, success zera", () => {
+  let t = 0;
+  const b = new CircuitBreaker(3, 60_000, () => t);
+  assert.equal(b.failure(), false);
+  b.success();
+  assert.equal(b.failure(), false);
+  assert.equal(b.failure(), false);
+  assert.equal(b.allow(), true);
+  assert.equal(b.failure(), true);
+  assert.equal(b.allow(), false);
+  t = 59_999;
+  assert.equal(b.allow(), false);
+  t = 60_000;
+  assert.equal(b.allow(), true);
+  assert.equal(b.failure(), true); // uma falha na tentativa reabre
+  assert.equal(b.allow(), false);
+});

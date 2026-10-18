@@ -1,5 +1,5 @@
 import { query } from "@/lib/db";
-import { SEGMENT_COLS, getDebateRowBySlug } from "@/lib/feed";
+import { EDITOR_SEGMENT_COLS, getDebateRowBySlug } from "@/lib/feed";
 import { fail, json, readBody, requireEditor } from "@/lib/http";
 import { validPerson } from "@/lib/validate";
 
@@ -23,7 +23,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ slug: 
   }
 
   const rows = await query(
-    `UPDATE segments SET speaker_override = $1 WHERE id = $2 AND debate_id = $3 RETURNING ${SEGMENT_COLS}`,
+    `UPDATE segments SET speaker_override = $1 WHERE id = $2 AND debate_id = $3 RETURNING ${EDITOR_SEGMENT_COLS}`,
     [v, segId, debate.id],
   );
   if (!rows[0]) return fail(404, "Segmento não encontrado.");

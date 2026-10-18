@@ -40,7 +40,7 @@ const HEARTBEAT_OK_S = 15;
 
 function Inner({ slug, initialDebate, api, logout, token }: { slug: string; initialDebate: Debate; api: EditorApi; logout: () => void; token: string }) {
   // O painel lê o feed sem cache (?fresh=1 + x-editor-token).
-  const { debate, speakerMap, mapEntries, segments, claims, error, serverNow, apply, refresh } = useFeed(slug, initialDebate, {
+  const { debate, speakerMap, editorLabels, mapEntries, segments, claims, error, serverNow, apply, refresh } = useFeed(slug, initialDebate, {
     intervalMs: 2000,
     editorToken: token || undefined,
   });
@@ -50,6 +50,8 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
   const [listTab, setListTab] = useState<"segmentos" | "checagens">("segmentos");
   const [now, setNow] = useState(() => Date.now());
   const [playerPos, setPlayerPos] = useState(0);
+  // Segmento selecionado para os atalhos. null = acompanha o mais recente.
+  const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const say = (msg: string, kind: "ok" | "err" = "ok") => {
     setToast({ msg, kind });
@@ -108,27 +110,72 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
   }
 
   /* ---------- atalhos de teclado ---------- */
-  const shortcutRef = useRef<(key: string) => void>(() => {});
-  shortcutRef.current = (key: string) => {
-    const label = debate.live_speaker;
+  // Sem Shift: define o falante do segmento selecionado. Shift+tecla: mapeia o rótulo que está falando agora.
+  /** Devolve true se a tecla foi tratada (o ouvinte então bloqueia o comportamento padrão de setas/Backspace). */
+  const shortcutRef = useRef<(key: string, shift: boolean) => boolean>(() => false);
+  shortcutRef.current = (key: string, shift: boolean) => {
+    const sorted = [...segments].reverse(); // mais recente primeiro (igual à lista)
+    const sel = sorted.find((s) => s.id === selectedId) ?? sorted[0] ?? null;
+    if (key === "escape") {
+      setCalibrating(false);
+      setSelectedId(null);
+      return false;
+    }
+    if (key === "arrowup" || key === "arrowdown") {
+      if (listTab !== "segmentos") return false;
+      if (!sel) return true;
+      const i = sorted.indexOf(sel);
+      const next = sorted[key === "arrowup" ? i - 1 : i + 1];
+      if (!next) return true;
+      // voltar ao primeiro da lista = voltar a seguir o mais recente
+      setSelectedId(next === sorted[0] ? null : next.id);
+      setTimeout(() => document.getElementById(`seg-${next.id}`)?.scrollIntoView({ block: "nearest" }), 50);
+      return true;
+    }
+    if (key === "0" || key === "backspace") {
+      if (shift) return false;
+      if (listTab !== "segmentos") return false;
+      if (!sel) return say("Nenhum segmento ainda.", "err"), key === "backspace";
+      if (!sel.speaker_override) return say("Esta fala já está no automático.", "err"), key === "backspace";
+      void overrideSegment(sel, null);
+      return key === "backspace";
+    }
     let person: string | null = null;
     if (key === "m") person = MEDIATOR;
     else if (key === "o") person = OTHER;
     else {
       const idx = Number(key) - 1;
-      if (Number.isInteger(idx) && debate.candidates[idx]) person = debate.candidates[idx].id;
+      if (/^[1-9]$/.test(key) && debate.candidates[idx]) person = debate.candidates[idx].id;
     }
-    if (!person) return;
-    if (!label) return say("Nenhum falante detectado agora.", "err");
-    void mapSpeaker(label, person);
+    if (!person) return false;
+    if (shift) {
+      const label = debate.live_speaker;
+      if (!label) return say("Nenhum falante detectado agora.", "err"), false;
+      void mapSpeaker(label, person);
+      return false;
+    }
+    if (listTab !== "segmentos") return say("Abra a aba Segmentos para corrigir o falante de uma fala.", "err"), false;
+    if (!sel) return say("Nenhum segmento ainda.", "err"), false;
+    void overrideSegment(sel, person);
+    return false;
   };
   useEffect(() => {
+    const keyOf = (e: KeyboardEvent): string => {
+      // e.key primeiro; com Shift o dígito vira "!" etc. em teclados US, aí vale o código físico do dígito.
+      if (/^[0-9]$/.test(e.key)) return e.key;
+      const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+      if (m && !/^[a-z]/i.test(e.key) && !e.key.startsWith("Arrow")) return m[1]!;
+      return e.key.toLowerCase();
+    };
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
-      if (e.key === "Escape") return setCalibrating(false);
-      shortcutRef.current(e.key.toLowerCase());
+      const key = keyOf(e);
+      const handled = shortcutRef.current(key, e.shiftKey);
+      // setas rolam/ativam controles: não bloqueia o padrão quando o foco está em botão/link/etc.
+      const interactive = !!t?.closest?.("button, a, input, select, textarea, [role='button']");
+      if (handled && !(interactive && (key === "arrowup" || key === "arrowdown"))) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -248,18 +295,18 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
             </p>
             <div className="btn-row wrap">
               {debate.candidates.map((c, i) => (
-                <button key={c.id} className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current(String(i + 1))}>
-                  <kbd>{i + 1}</kbd> {c.name}
+                <button key={c.id} className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current(String(i + 1), true)}>
+                  <kbd>⇧{i + 1}</kbd> {c.name}
                 </button>
               ))}
-              <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("m")}>
-                <kbd>M</kbd> Mediador
+              <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("m", true)}>
+                <kbd>⇧M</kbd> Mediador
               </button>
-              <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("o")}>
-                <kbd>O</kbd> Outro
+              <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("o", true)}>
+                <kbd>⇧O</kbd> Outro
               </button>
             </div>
-            <p className="hint">Atalhos: aperte as teclas para mapear o rótulo que está falando agora.</p>
+            <p className="hint">Estes botões (e Shift + tecla) mapeiam o rótulo inteiro que está falando agora. Para corrigir uma fala só, use as teclas sem Shift na lista de segmentos.</p>
 
             <h3 className="h4">Rótulos → pessoa</h3>
             {labels.length === 0 ? (
@@ -335,12 +382,16 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
               segments={recentSegments}
               debate={debate}
               speakerMap={speakerMap}
+              editorLabels={editorLabels}
+              selectedId={selectedId ?? recentSegments[0]?.id ?? null}
+              following={selectedId === null}
+              onSelect={setSelectedId}
               calibrating={calibrating}
               onCalibrate={calibrateWith}
               onOverride={overrideSegment}
             />
           ) : (
-            <ClaimEditList claims={recentClaims} segments={segments} debate={debate} speakerMap={speakerMap} onPatch={patchClaim} />
+            <ClaimEditList claims={recentClaims} segments={segments} debate={debate} speakerMap={speakerMap} editorLabels={editorLabels} onPatch={patchClaim} />
           )}
         </div>
       </div>
@@ -454,10 +505,29 @@ function SettingsForm({ debate, onSave }: { debate: Debate; onSave: (b: Record<s
   );
 }
 
+/** De onde veio o falante exibido de um segmento (mesma precedência de resolveSpeaker). */
+function speakerSource(
+  seg: Segment,
+  speakerMap: Map<string, string>,
+  editorLabels: ReadonlySet<string>,
+): { text: string; title: string } | null {
+  const label = seg.speaker_label;
+  const mapped = label ? speakerMap.get(label) : undefined;
+  if (seg.speaker_override) return { text: "editor", title: "Definido pelo editor para esta fala." };
+  if (mapped && label && editorLabels.has(label)) return { text: "editor", title: `Rótulo ${label} mapeado pelo editor.` };
+  if (seg.speaker_ai) return { text: "IA", title: seg.speaker_ai_reason ? `IA: ${seg.speaker_ai_reason}` : "Atribuído pela IA a esta fala." };
+  if (mapped && label) return { text: `rótulo ${label}`, title: `Sem atribuição por fala; usa o mapa do rótulo ${label}.` };
+  return null;
+}
+
 function SegmentList({
   segments,
   debate,
   speakerMap,
+  editorLabels,
+  selectedId,
+  following,
+  onSelect,
   calibrating,
   onCalibrate,
   onOverride,
@@ -465,19 +535,44 @@ function SegmentList({
   segments: Segment[];
   debate: Debate;
   speakerMap: Map<string, string>;
+  editorLabels: ReadonlySet<string>;
+  selectedId: number | null;
+  /** true = a seleção acompanha o segmento mais recente */
+  following: boolean;
+  onSelect: (id: number | null) => void;
   calibrating: boolean;
   onCalibrate: (startMs: number) => void;
   onOverride: (seg: Segment, person: string | null) => void;
 }) {
   const [limit, setLimit] = useState(40);
   if (segments.length === 0) return <p className="empty">Nenhum segmento ainda.</p>;
+  const selIdx = segments.findIndex((s) => s.id === selectedId);
+  const shown = Math.max(limit, selIdx + 1);
   return (
     <>
+      <p className="sel-hint">
+        Fala selecionada{following ? " (acompanha a mais recente)" : ""}: <kbd>↑</kbd>/<kbd>↓</kbd> muda · <kbd>1</kbd>–<kbd>{Math.max(1, debate.candidates.length)}</kbd>{" "}
+        candidatos · <kbd>M</kbd> mediador · <kbd>O</kbd> outro · <kbd>0</kbd>/<kbd>⌫</kbd> volta ao automático · <kbd>Esc</kbd> segue a mais recente ·{" "}
+        <kbd>⇧</kbd>+tecla mapeia o rótulo inteiro que está falando.
+      </p>
       <ol className={`cards ${calibrating ? "calibrating" : ""}`}>
-        {segments.slice(0, limit).map((seg) => {
-          const who = resolveSpeaker(seg, speakerMap);
+        {segments.slice(0, shown).map((seg) => {
+          const who = resolveSpeaker(seg, speakerMap, editorLabels);
+          const src = speakerSource(seg, speakerMap, editorLabels);
+          const selected = seg.id === selectedId;
           return (
-            <li key={seg.id} className="card" style={{ ["--cand" as string]: personColor(who, debate.candidates) ?? "var(--line-strong)" }}>
+            <li
+              key={seg.id}
+              id={`seg-${seg.id}`}
+              className={`card ${selected ? "is-selected" : ""}`}
+              aria-current={selected ? "true" : undefined}
+              onClick={(e) => {
+                const t = e.target as HTMLElement;
+                if (t.closest("button, select, a")) return;
+                onSelect(seg.id === segments[0]?.id ? null : seg.id);
+              }}
+              style={{ ["--cand" as string]: personColor(who, debate.candidates) ?? "var(--line-strong)" }}
+            >
               <div className="card-head">
                 <span className="row-gap">
                   <span className="time-static">{fmtTime(videoSeconds(seg.start_ms, debate))}</span>
@@ -485,13 +580,18 @@ function SegmentList({
                     name={personName(who, debate.candidates) ?? (seg.speaker_label ? `Rótulo ${seg.speaker_label}` : null)}
                     color={personColor(who, debate.candidates)}
                   />
+                  {src && (
+                    <span className="tag" title={src.title}>
+                      {src.text}
+                    </span>
+                  )}
                   <span className="tag">{seg.analysis_status}</span>
                 </span>
                 <PersonSelect
                   label={`Falante do segmento ${seg.id}`}
                   value={seg.speaker_override ?? ""}
                   candidates={debate.candidates}
-                  emptyLabel="Automático (mapa)"
+                  emptyLabel="Automático (IA/rótulo)"
                   onChange={(p) => onOverride(seg, p)}
                 />
               </div>
@@ -516,9 +616,9 @@ function SegmentList({
           );
         })}
       </ol>
-      {segments.length > limit && (
-        <button className="btn" onClick={() => setLimit((l) => l + 40)}>
-          Mostrar mais ({segments.length - limit})
+      {segments.length > shown && (
+        <button className="btn" onClick={() => setLimit(shown + 40)}>
+          Mostrar mais ({segments.length - shown})
         </button>
       )}
     </>
@@ -530,12 +630,14 @@ function ClaimEditList({
   segments,
   debate,
   speakerMap,
+  editorLabels,
   onPatch,
 }: {
   claims: Claim[];
   segments: Segment[];
   debate: Debate;
   speakerMap: Map<string, string>;
+  editorLabels: ReadonlySet<string>;
   onPatch: (c: Claim, body: Record<string, unknown>, okMsg: string) => Promise<boolean>;
 }) {
   const segById = useMemo(() => new Map(segments.map((s) => [s.id, s])), [segments]);
@@ -543,7 +645,7 @@ function ClaimEditList({
   return (
     <ol className="cards">
       {claims.map((c) => (
-        <ClaimEditCard key={c.id} claim={c} debate={debate} seg={segById.get(c.segment_id)} speakerMap={speakerMap} onPatch={onPatch} />
+        <ClaimEditCard key={c.id} claim={c} debate={debate} seg={segById.get(c.segment_id)} speakerMap={speakerMap} editorLabels={editorLabels} onPatch={onPatch} />
       ))}
     </ol>
   );
@@ -554,18 +656,20 @@ function ClaimEditCard({
   debate,
   seg,
   speakerMap,
+  editorLabels,
   onPatch,
 }: {
   claim: Claim;
   debate: Debate;
   seg: Segment | undefined;
   speakerMap: Map<string, string>;
+  editorLabels: ReadonlySet<string>;
   onPatch: (c: Claim, body: Record<string, unknown>, okMsg: string) => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState(false);
   const [verdict, setVerdict] = useState<Verdict | "">(c.verdict ?? "");
   const [explanation, setExplanation] = useState(c.explanation ?? "");
-  const who = seg ? resolveSpeaker(seg, speakerMap) : null;
+  const who = seg ? resolveSpeaker(seg, speakerMap, editorLabels) : null;
   const hidden = c.status === "hidden";
 
   return (

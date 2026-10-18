@@ -18,6 +18,10 @@ export interface AudioSourceInfo {
   input: string;
   isUrl: boolean;
   title?: string;
+  /** YouTube: argumentos extras do yt-dlp que funcionaram (client). O áudio sai por `yt-dlp -o -`,
+   *  porque a URL do googlevideo aberta direto pelo ffmpeg costuma dar 403. */
+  ytdlpExtra?: string[];
+  pipeViaYtdlp?: boolean;
 }
 
 function run(cmd: string, args: string[], timeoutMs = 60_000): Promise<{ stdout: string; stderr: string }> {
@@ -64,7 +68,14 @@ export async function resolveSource(source: string): Promise<AudioSourceInfo> {
       if (info.live_status === "is_upcoming") throw new Error("a transmissão ainda não começou (is_upcoming)");
       if (!url) throw new Error("yt-dlp não retornou uma URL de mídia");
       if (extra) log("audio", `yt-dlp funcionou com ${extra[1]}`);
-      return { isLive: info.is_live === true || info.live_status === "is_live", input: url, isUrl: true, title: info.title };
+      return {
+        isLive: info.is_live === true || info.live_status === "is_live",
+        input: url,
+        isUrl: true,
+        title: info.title,
+        ytdlpExtra: extra ?? [],
+        pipeViaYtdlp: /youtube\.com|youtu\.be/i.test(source),
+      };
     } catch (e) {
       lastErr = e;
       const msg = errMsg(e);
@@ -178,20 +189,46 @@ export class AudioCapture extends EventEmitter {
 
   private runFfmpeg(info: AudioSourceInfo, startAt: number): Promise<number | null> {
     return new Promise((resolve) => {
-      const args = ["-hide_banner", "-loglevel", "error", "-nostdin"];
+      const args = ["-hide_banner", "-loglevel", "error"];
       // gravado/arquivo: -re simula tempo real. live: sem -re e sem -ss.
       if (!info.isLive || this.opts.realtime) args.push("-re");
-      if (!info.isLive && startAt > 0) args.push("-ss", String(startAt));
-      if (info.isUrl) args.push("-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5");
-      args.push("-i", info.input, "-vn", "-ac", "1", "-ar", String(SAMPLE_RATE), "-f", "s16le", "pipe:1");
-      const child = spawn("ffmpeg", args, { stdio: ["ignore", "pipe", "pipe"] });
-      this.child = child;
+      let ytdlp: ChildProcess | null = null;
       let stderr = "";
-      child.stderr.on("data", (d: Buffer) => {
+      if (info.pipeViaYtdlp) {
+        // yt-dlp baixa e escreve no stdout; ffmpeg lê do pipe. O corte do início (gravado) é feito
+        // pelo yt-dlp, para não decodificar e descartar o começo no ritmo do -re.
+        const yargs = ["-q", "-f", "bestaudio/best", ...ytDlpBaseArgs(), ...(info.ytdlpExtra ?? [])];
+        if (!info.isLive && startAt > 0) yargs.push("--download-sections", `*${startAt}-inf`);
+        yargs.push("-o", "-", this.opts.source);
+        ytdlp = spawn("yt-dlp", yargs, { stdio: ["ignore", "pipe", "pipe"] });
+        ytdlp.stderr!.on("data", (d: Buffer) => {
+          stderr = (stderr + "[yt-dlp] " + d.toString()).slice(-600);
+        });
+        ytdlp.on("error", (e) => log("audio", `não consegui executar yt-dlp: ${errMsg(e)}`));
+        args.push("-i", "pipe:0");
+      } else {
+        args.push("-nostdin");
+        if (!info.isLive && startAt > 0) args.push("-ss", String(startAt));
+        if (info.isUrl) args.push("-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5");
+        args.push("-i", info.input);
+      }
+      args.push("-vn", "-ac", "1", "-ar", String(SAMPLE_RATE), "-f", "s16le", "pipe:1");
+      const child = spawn("ffmpeg", args, { stdio: [ytdlp ? "pipe" : "ignore", "pipe", "pipe"] });
+      this.child = child;
+      if (ytdlp) {
+        ytdlp.stdout!.pipe(child.stdin!);
+        child.stdin!.on("error", () => {}); // EPIPE quando o ffmpeg sai antes
+        ytdlp.stdout!.on("error", () => {});
+        child.on("close", () => ytdlp?.kill("SIGTERM"));
+        ytdlp.on("close", (code) => {
+          if (code && code !== 0 && !this.stopped) log("audio", `yt-dlp saiu com código ${code}`);
+        });
+      }
+      child.stderr!.on("data", (d: Buffer) => {
         stderr = (stderr + d.toString()).slice(-600);
       });
       let firstChunk = true;
-      child.stdout.on("data", (buf: Buffer) => {
+      child.stdout!.on("data", (buf: Buffer) => {
         const now = Date.now();
         if (firstChunk) {
           firstChunk = false;

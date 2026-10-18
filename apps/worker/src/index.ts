@@ -7,6 +7,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 loadEnv({ path: path.resolve(here, "../../../.env"), quiet: true });
 loadEnv({ path: path.resolve(here, "../.env"), quiet: true });
 
+import "./http.ts";
 import { dryRun } from "./audio.ts";
 import * as db from "./db.ts";
 import { errMsg, log, sleep } from "./log.ts";

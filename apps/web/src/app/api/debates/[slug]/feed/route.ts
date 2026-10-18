@@ -15,7 +15,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
   // token válido; sem ele, ?fresh=1 é ignorado e cai no caminho público (cacheado),
   // então o parâmetro não serve para amplificar carga no banco.
   if (url.searchParams.get("fresh") === "1" && isEditor(req)) {
-    const feed = await getFeedFresh(slug, since);
+    const feed = await getFeedFresh(slug, since, true);
     if (!feed) return fail(404, "Debate não encontrado.");
     return json(feed, 200, { "Cache-Control": "no-store" });
   }

@@ -40,3 +40,65 @@ export async function readBody(req: Request): Promise<Record<string, unknown> | 
     return null;
   }
 }
+
+// ------------------------------------------------------------------------
+// Respostas cacheáveis por CDN (/live, /snapshot)
+// ------------------------------------------------------------------------
+
+export interface CachePolicy {
+  /** Cache do navegador (Cache-Control: max-age). */
+  maxAge: number;
+  /** Cache compartilhado/CDN (s-maxage e CDN-Cache-Control). */
+  sMaxAge: number;
+  staleWhileRevalidate: number;
+}
+
+function cacheHeaders(p: CachePolicy): Record<string, string> {
+  const swr = p.staleWhileRevalidate > 0 ? `, stale-while-revalidate=${p.staleWhileRevalidate}` : "";
+  // CDN-Cache-Control (RFC 9213) e Cloudflare-CDN-Cache-Control miram só o cache da CDN
+  // e têm precedência sobre Cache-Control nela; ali o TTL da CDN é max-age.
+  const cdn = `max-age=${p.sMaxAge}${swr}`;
+  return {
+    "Cache-Control": `public, max-age=${p.maxAge}, s-maxage=${p.sMaxAge}${swr}`,
+    "CDN-Cache-Control": cdn,
+    "Cloudflare-CDN-Cache-Control": cdn,
+  };
+}
+
+/** Confere If-None-Match (lista, `*` e validadores fracos W/ incluídos) com a ETag atual. */
+function etagMatches(header: string | null, etag: string): boolean {
+  if (!header) return false;
+  if (header.trim() === "*") return true;
+  return header.split(",").some((t) => t.trim().replace(/^W\//, "") === etag);
+}
+
+/**
+ * Responde com um corpo JSON já serializado, ETag e headers de cache; 304 se o cliente
+ * já tem a versão atual. `packed === null` vira 404 (também cacheável por poucos segundos,
+ * para que um slug inexistente não chegue ao Node a cada requisição).
+ */
+export function cachedJson(
+  req: Request,
+  packed: { body: string; etag: string } | null,
+  policy: CachePolicy,
+): Response {
+  if (!packed) {
+    return new Response(JSON.stringify({ error: "Debate não encontrado." }), {
+      status: 404,
+      headers: {
+        "Content-Type": "application/json",
+        ...cacheHeaders({ maxAge: 0, sMaxAge: 5, staleWhileRevalidate: 0 }),
+      },
+    });
+  }
+  const headers = { ...cacheHeaders(policy), ETag: packed.etag };
+  if (etagMatches(req.headers.get("if-none-match"), packed.etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+  return new Response(packed.body, { status: 200, headers: { ...headers, "Content-Type": "application/json" } });
+}
+
+/** /live: URL fixa para todos; sobrevive ~2 s na CDN e serve velho por mais 4 s enquanto revalida. */
+export const LIVE_CACHE: CachePolicy = { maxAge: 1, sMaxAge: 2, staleWhileRevalidate: 4 };
+/** /snapshot: estado completo, pesado; cliente só o usa na montagem ou ao ficar para trás. */
+export const SNAPSHOT_CACHE: CachePolicy = { maxAge: 5, sMaxAge: 10, staleWhileRevalidate: 30 };

@@ -29,6 +29,17 @@ export function parseYoutubeId(input: string): string | null {
   return null;
 }
 
+/** Foto do candidato: só https:// (evita conteúdo misto e esquemas como javascript:/data:). */
+function validPhotoUrl(v: string): boolean {
+  if (v.length > 500 || !/^https:\/\//i.test(v)) return false;
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" && u.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export function parseCandidates(input: unknown): Candidate[] | string {
   if (!Array.isArray(input)) return "candidates deve ser uma lista.";
   if (input.length < 1 || input.length > 3) return "Informe de 1 a 3 candidatos.";
@@ -45,8 +56,22 @@ export function parseCandidates(input: unknown): Candidate[] | string {
     if (!name || name.length > 60) return `Candidato ${i + 1}: nome obrigatório (até 60 caracteres).`;
     if (!color) color = FALLBACK_COLORS[i % FALLBACK_COLORS.length];
     if (!COLOR_RE.test(color)) return `Candidato ${i + 1}: cor deve ser #rrggbb.`;
+
+    const rawParty = c?.party;
+    if (rawParty != null && typeof rawParty !== "string") return `Candidato ${i + 1}: partido/número deve ser texto.`;
+    const party = (rawParty ?? "").trim();
+    if (party.length > 20) return `Candidato ${i + 1}: partido/número deve ter até 20 caracteres.`;
+
+    const rawPhoto = c?.photo_url;
+    if (rawPhoto != null && typeof rawPhoto !== "string") return `Candidato ${i + 1}: URL da foto deve ser texto.`;
+    const photo = (rawPhoto ?? "").trim();
+    if (photo && !validPhotoUrl(photo)) return `Candidato ${i + 1}: URL da foto deve começar com https:// e ser um endereço válido.`;
+
     seen.add(id);
-    out.push({ id, name, color: color.toLowerCase() });
+    const cand: Candidate = { id, name, color: color.toLowerCase() };
+    if (party) cand.party = party;
+    if (photo) cand.photo_url = photo;
+    out.push(cand);
   }
   return out;
 }

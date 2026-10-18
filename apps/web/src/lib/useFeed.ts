@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Claim, Debate, FeedResponse, Segment, SpeakerMapEntry } from "@debate/shared";
+import type { LiveResponse } from "./feed";
 
 interface Store {
   debate: Debate;
@@ -81,9 +82,18 @@ function withTimeout(ctrl: AbortController, ms: number) {
   return { signal: ctrl.signal, timedOut: () => expired, done: () => clearTimeout(timer) };
 }
 
+/** Sinal interno: a requisição foi abortada por nós (novo poll, aba oculta, unmount). */
+const ABORTED = Symbol("aborted");
+
 /**
- * Estado do debate a partir do feed incremental. O SSR entrega só o debate; o
- * histórico vem do primeiro poll (`since=0`) e depois `?since=<rev>` periódico.
+ * Estado do debate a partir do feed.
+ *
+ * Visitante público: /snapshot na montagem (estado completo) e depois /live a cada
+ * `intervalMs`. As duas URLs são fixas (iguais para todos), então a CDN as serve sem tocar
+ * o Node. Se o rev local ficar abaixo de `window_from` do /live (aba em segundo plano,
+ * rede parada), o /live não cobre o buraco e o cliente refaz o /snapshot.
+ *
+ * Editor (`editorToken`): continua em `/feed?since=<rev>&fresh=1` com token, sem cache.
  */
 export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOptions = {}) {
   const { intervalMs = 3000, pauseWhenHidden = true, editorToken } = opts;
@@ -99,6 +109,9 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
     let timer: ReturnType<typeof setTimeout> | undefined;
     let ctrl: AbortController | undefined;
     let failures = 0;
+    // Visitante público: ainda não temos a base completa (montagem ou ficou para trás).
+    let needSnapshot = !editorToken;
+    const base = `/api/debates/${encodeURIComponent(slug)}`;
 
     const schedule = () => {
       if (stopped) return;
@@ -106,9 +119,45 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
       clearTimeout(timer);
       // Em erro: backoff exponencial até 15 s. Jitter evita que milhares de abas
       // sincronizem as requisições (e voltem todas juntas após uma queda).
-      const base = failures > 0 ? Math.min(MAX_BACKOFF_MS, intervalMs * 2 ** failures) : intervalMs;
-      timer = setTimeout(tick, base * (0.9 + Math.random() * 0.2));
+      const wait = failures > 0 ? Math.min(MAX_BACKOFF_MS, intervalMs * 2 ** failures) : intervalMs;
+      timer = setTimeout(tick, wait * (0.9 + Math.random() * 0.2));
     };
+
+    /** GET JSON com timeout próprio; lança ABORTED se fomos nós que abortamos. */
+    async function get<T>(mine: AbortController, path: string, mode: "public" | "reload" | "editor"): Promise<T> {
+      const { signal, timedOut, done } = withTimeout(mine, POLL_TIMEOUT_MS);
+      try {
+        // Rotas públicas usam o cache HTTP padrão do navegador (max-age + revalidação por
+        // ETag/304); "reload" ignora o cache do navegador (refazer snapshot por ficar para trás);
+        // o editor precisa sempre do dado fresco.
+        const init: RequestInit =
+          mode === "editor"
+            ? { cache: "no-store", signal, headers: editorToken ? { "x-editor-token": editorToken } : undefined }
+            : { cache: mode === "reload" ? "reload" : "default", signal };
+        const res = await fetch(`${base}${path}`, init);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as T;
+        const dateHeader = res.headers.get("date");
+        // Resposta servida pela CDN carrega `Age`: o Date dela pode ser o da geração, não o de agora.
+        const cached = Number(res.headers.get("age") ?? 0) > 0;
+        if (dateHeader && !cached) {
+          const sample = { server: new Date(dateHeader).getTime(), local: Date.now() };
+          // Só atualiza se a diferença relógio-servidor/relógio-local mudou de verdade.
+          setServerNow((p) => (p && Math.abs(p.server - p.local - (sample.server - sample.local)) < 2000 ? p : sample));
+        }
+        return data;
+      } catch (e) {
+        if (mine.signal.aborted && !timedOut()) throw ABORTED;
+        throw e;
+      } finally {
+        done();
+      }
+    }
+
+    function accept(feed: FeedResponse) {
+      if (feed.rev > revRef.current) revRef.current = feed.rev;
+      setStore((p) => merge(p, feed));
+    }
 
     async function tick() {
       if (stopped) return;
@@ -117,35 +166,39 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
       ctrl?.abort();
       const mine = new AbortController();
       ctrl = mine;
-      const { signal, timedOut, done } = withTimeout(mine, POLL_TIMEOUT_MS);
       try {
-        const fresh = editorToken ? "&fresh=1" : "";
-        const res = await fetch(`/api/debates/${encodeURIComponent(slug)}/feed?since=${revRef.current}${fresh}`, {
-          cache: "no-store",
-          signal,
-          headers: editorToken ? { "x-editor-token": editorToken } : undefined,
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const feed = (await res.json()) as FeedResponse;
-        const dateHeader = res.headers.get("date");
-        if (dateHeader) {
-          const sample = { server: new Date(dateHeader).getTime(), local: Date.now() };
-          // Só atualiza se a diferença relógio-servidor/relógio-local mudou de verdade.
-          setServerNow((p) => (p && Math.abs(p.server - p.local - (sample.server - sample.local)) < 2000 ? p : sample));
+        if (editorToken) {
+          accept(await get<FeedResponse>(mine, `/feed?since=${revRef.current}&fresh=1`, "editor"));
+          setLoaded(true);
+        } else {
+          if (needSnapshot) {
+            // Base completa. O rev local passa a ser o do snapshot (pode ser <= ao real, o que
+            // é seguro: o /live seguinte preenche o resto).
+            accept(await get<FeedResponse>(mine, "/snapshot", "public"));
+            needSnapshot = false;
+            setLoaded(true);
+          }
+          const live = await get<LiveResponse>(mine, "/live", "public");
+          if (revRef.current < live.window_from) {
+            // O /live não cobre o que perdemos: não avança o rev com ele, refaz o snapshot.
+            needSnapshot = true;
+            accept(await get<FeedResponse>(mine, "/snapshot", "reload"));
+            needSnapshot = false;
+            // Se ainda assim estiver abaixo (snapshot velho na CDN), o próximo poll tenta de novo.
+            if (revRef.current < live.window_from) needSnapshot = true;
+          } else {
+            accept(live);
+          }
         }
-        if (feed.rev > revRef.current) revRef.current = feed.rev;
-        setStore((p) => merge(p, feed));
         failures = 0;
         setLoaded(true);
         setError(null);
-      } catch {
+      } catch (e) {
         // Abortado por nós (novo poll, aba oculta, unmount): quem abortou cuida do resto.
-        if (mine.signal.aborted && !timedOut()) return;
+        if (e === ABORTED) return;
         failures = Math.min(failures + 1, 10);
         setError("Sem conexão com o servidor. Tentando novamente…");
         // Timeout (AbortSignal.timeout) e erros de rede/HTTP caem aqui e reagendam abaixo.
-      } finally {
-        done();
       }
       if (ctrl === mine) schedule();
     }
@@ -165,7 +218,7 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
     };
 
     document.addEventListener("visibilitychange", onVisibility);
-    void tick(); // histórico completo logo na montagem (since=0)
+    void tick(); // base completa logo na montagem
     return () => {
       stopped = true;
       clearTimeout(timer);
@@ -185,6 +238,11 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
     [store.map],
   );
   const mapEntries = useMemo(() => Object.values(store.map), [store.map]);
+  /** rótulos cujo mapa foi definido pelo editor (vence a atribuição por segmento da IA) */
+  const editorLabels = useMemo(
+    () => new Set(Object.values(store.map).filter((e) => e.source === "editor").map((e) => e.label)),
+    [store.map],
+  );
   const segments = useMemo(
     () => Object.values(store.segments).sort((a, b) => a.start_ms - b.start_ms || a.id - b.id),
     [store.segments],
@@ -194,5 +252,5 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
     [store.claims],
   );
 
-  return { debate: store.debate, speakerMap, mapEntries, segments, claims, loaded, error, serverNow, apply, refresh };
+  return { debate: store.debate, speakerMap, editorLabels, mapEntries, segments, claims, loaded, error, serverNow, apply, refresh };
 }

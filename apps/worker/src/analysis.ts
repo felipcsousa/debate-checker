@@ -6,7 +6,8 @@ import { MEDIATOR, OTHER, resolveSpeaker, type Candidate, type Quality, type Sou
 import * as db from "./db.ts";
 import { chatJson, type UrlCitation } from "./llm.ts";
 import { errMsg, log, sleep } from "./log.ts";
-import { extractionPrompt, factcheckPrompt, qualityPrompt, speakerPrompt, type ContextLine } from "./prompts.ts";
+import { decide, type DecisionAnswer } from "./decision.ts";
+import { extractionPrompt, factcheckPrompt, qualityPrompt, speakerDecision, speakerPrompt, type ContextLine, type SpeakerContextLine } from "./prompts.ts";
 
 // ---------- schemas ----------
 
@@ -21,12 +22,23 @@ const intOrNull = z.preprocess(
   z.number().int().nullable(),
 );
 
-export const speakerSchema = z.object({ person: z.string(), reason: z.string().optional() });
+// aceita 0-1, "0.8" ou porcentagem (80)
+const confidence01 = z.preprocess((v) => {
+  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : v;
+  return typeof n === "number" && n > 1 && n <= 100 ? n / 100 : n;
+}, num(0, 1));
+export const speakerSchema = z.object({
+  person: z.string(),
+  confidence: confidence01.default(0),
+  reason: z.string().nullish().transform((v) => (v ?? "").trim()),
+});
 export const qualitySchema = z.object({
   score: num(0, 10),
   answered_question: bool,
   clarity: num(0, 10),
   evasion: num(0, 10),
+  // opcional: análises gravadas antes deste campo existir não o têm
+  substance: z.preprocess((v) => v ?? undefined, num(0, 10).optional()),
   personal_attack: bool,
   summary: z.string().min(1),
   question: z.string().nullish().transform((v) => (v && v.trim() && v.trim().toLowerCase() !== "null" ? v.trim() : null)),
@@ -107,19 +119,201 @@ function squash(s: string): string {
   return s.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+// ---------- atribuição de falante por segmento ----------
+
+export interface SpeakerDecision {
+  /** id do candidato | "mediador" | "outro"; null = incerto ou confiança baixa */
+  person: string | null;
+  confidence: number;
+  reason: string;
+  /** caminho usado: modelo de decisão (Jev) ou chat MODEL_FAST */
+  via: "jev" | "chat";
+}
+
+/** minúsculas, sem acentos, espaços colapsados */
+export function normName(s: string): string {
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+const NEGATION = /\b(nao|nem|nunca|jamais)\b/;
+
+/** Casa o texto (já normalizado) com um candidato: exato (id, nome completo ou palavra do nome), depois palavra inteira; negação explícita antes do nome ou ambiguidade → null. */
+function matchCandidate(raw: string, candidates: Candidate[]): string | null {
+  if (!raw) return null;
+  const exact = candidates.find((c) => normName(c.id) === raw || normName(c.name) === raw) ?? candidates.find((c) => normName(c.name).split(" ").includes(raw));
+  if (exact) return exact.id;
+  const hits: { id: string; index: number }[] = [];
+  for (const c of candidates) {
+    for (const term of [normName(c.id), normName(c.name)]) {
+      if (!term) continue;
+      const m = new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).exec(raw);
+      if (m) {
+        hits.push({ id: c.id, index: m.index });
+        break;
+      }
+    }
+  }
+  if (hits.length !== 1) return null;
+  return NEGATION.test(raw.slice(0, hits[0]!.index)) ? null : hits[0]!.id;
+}
+
+/** Normaliza a resposta do modelo: id/nome de candidato, mediador ou outro; "incerto"/desconhecido/baixa confiança → null. */
+export function decideSpeaker(
+  data: z.infer<typeof speakerSchema>,
+  candidates: Candidate[],
+  via: SpeakerDecision["via"] = "chat",
+  minConfidence = SPEAKER_MIN_CONFIDENCE,
+): SpeakerDecision {
+  const raw = normName(data.person);
+  const person = raw === MEDIATOR || raw === OTHER ? raw : matchCandidate(raw, candidates);
+  const reason = data.reason.slice(0, 300);
+  if (!person || data.confidence < minConfidence) return { person: null, confidence: data.confidence, reason, via };
+  return { person, confidence: data.confidence, reason, via };
+}
+
+function shortName(person: string, candidates: Candidate[]): string {
+  if (person === MEDIATOR) return "Mediador";
+  if (person === OTHER) return "Outro";
+  return candidates.find((c) => c.id === person)?.name ?? person;
+}
+
+/** "Lula (4 falas), Mediador (1 fala)" — a quem o rótulo foi atribuído até agora. */
+export function formatLabelHistory(counts: { person: string; n: number }[], candidates: Candidate[]): string {
+  return counts.map((c) => `${shortName(c.person, candidates)} (${c.n} ${c.n === 1 ? "fala" : "falas"})`).join(", ");
+}
+
+export interface AttributeInput {
+  candidates: Candidate[];
+  /** rótulo do diarizador deste segmento (null se não houver) */
+  label: string | null;
+  /** atribuições anteriores desse rótulo, da mais frequente para a menos */
+  labelCounts: { person: string; n: number }[];
+  /** últimos segmentos (cronológico), com o falante já resolvido */
+  context: { label: string | null; person: string | null; text: string }[];
+  text: string;
+  debateTitle?: string;
+  model?: string;
+  /** força o chat MODEL_FAST (sem tentar o Jev) */
+  skipJev?: boolean;
+  /** fila atrasada: só o Jev, com timeout curto e sem retentativa (sem fallback de chat) */
+  jevOnly?: boolean;
+}
+
+/** Jev (Decisions API). Lança em erro de HTTP/timeout/formato. */
+async function attributeWithJev(inp: AttributeInput, promptInput: Parameters<typeof speakerDecision>[1]): Promise<SpeakerDecision> {
+  const { state, questions } = speakerDecision(inp.candidates, promptInput);
+  const r = await decide(state, questions, { timeoutMs: inp.jevOnly ? SPEAKER_JEV_FAST_TIMEOUT_MS : SPEAKER_JEV_TIMEOUT_MS, retries: inp.jevOnly ? 0 : SPEAKER_RETRIES, label: `speaker ${inp.label ?? "?"}` });
+  return parseJevAnswer(r.answers.speaker, inp.candidates);
+}
+
+/** Resposta do Jev → decisão. Lança se faltar choice/confidence ou se a escolha estiver fora das opções (aciona o fallback de chat). */
+export function parseJevAnswer(a: DecisionAnswer | undefined, candidates: Candidate[]): SpeakerDecision {
+  if (!a || a.choice === undefined || a.confidence === undefined) throw new Error("Decisions: resposta sem choice/confidence para 'speaker'");
+  if (a.choice !== MEDIATOR && a.choice !== OTHER && !candidates.some((c) => c.id === a.choice)) throw new Error(`Decisions: choice "${a.choice}" fora das opções`);
+  return decideSpeaker({ person: a.choice, confidence: a.confidence, reason: `Jev p=${a.confidence.toFixed(2)}` }, candidates, "jev");
+}
+
+/** Após `threshold` falhas seguidas, recusa por `cooldownMs` (depois deixa passar uma tentativa; nova falha reabre). */
+export class CircuitBreaker {
+  private fails = 0;
+  private openUntil = 0;
+  constructor(private threshold = 3, private cooldownMs = 60_000, private now: () => number = Date.now) {}
+  allow(): boolean {
+    return this.now() >= this.openUntil;
+  }
+  success(): void {
+    this.fails = 0;
+  }
+  /** true se esta falha abriu o circuito */
+  failure(): boolean {
+    if (++this.fails < this.threshold) return false;
+    this.openUntil = this.now() + this.cooldownMs;
+    return true;
+  }
+}
+const jevBreaker = new CircuitBreaker();
+
+/** Mapa por rótulo: ≥2 atribuições concordantes (≥ minConf) e nenhuma discordante ≥ minConf entre as últimas 5. */
+export function mapGuess(history: { person: string | null; confidence: number }[], minConf = SPEAKER_MAP_MIN_CONFIDENCE): string | null {
+  const strong = history.slice(-5).filter((h) => h.person && h.confidence >= minConf);
+  const people = new Set(strong.map((h) => h.person));
+  return people.size === 1 && strong.length >= 2 ? strong[0]!.person : null;
+}
+
+/** Chat MODEL_FAST (caminho de reserva). Lança em caso de erro. */
+async function attributeWithChat(inp: AttributeInput, promptInput: Parameters<typeof speakerPrompt>[1]): Promise<SpeakerDecision> {
+  const { data } = await chatJson(speakerSchema, {
+    model: inp.model ?? process.env.MODEL_FAST!,
+    messages: speakerPrompt(inp.candidates, promptInput),
+    jsonMode: true,
+    temperature: 0,
+    timeoutMs: SPEAKER_TIMEOUT_MS,
+    retries: SPEAKER_RETRIES,
+    label: `speaker ${inp.label ?? "?"}`,
+  });
+  return decideSpeaker(data, inp.candidates, "chat");
+}
+
+/**
+ * Quem disse esta fala? Tenta o modelo de decisão (Jev); se falhar (HTTP/timeout/formato), cai no chat MODEL_FAST.
+ * Lança só se os dois caminhos falharem (o chamador registra e segue sem speaker_ai).
+ */
+export async function attributeSegment(inp: AttributeInput): Promise<SpeakerDecision> {
+  const context: SpeakerContextLine[] = inp.context.map((c) => ({
+    label: c.label,
+    who: personName(c.person, c.label, inp.candidates),
+    text: c.text,
+  }));
+  const promptInput = {
+    label: inp.label ?? "sem rótulo",
+    labelHistory: formatLabelHistory(inp.labelCounts, inp.candidates),
+    context,
+    target: inp.text,
+    debateTitle: inp.debateTitle,
+  };
+  if (!inp.skipJev) {
+    if (jevBreaker.allow()) {
+      try {
+        const d = await attributeWithJev(inp, promptInput);
+        jevBreaker.success();
+        return d;
+      } catch (e) {
+        if (jevBreaker.failure()) log("speaker", `Jev: 3 falhas seguidas; pulando o Jev por ${SPEAKER_JEV_COOLDOWN_MS / 1000}s`);
+        if (inp.jevOnly) throw e;
+        log("speaker", `Jev falhou (${errMsg(e)}); usando o chat ${process.env.MODEL_FAST ?? "MODEL_FAST"}`);
+      }
+    } else if (inp.jevOnly) {
+      throw new Error("Jev em pausa (circuit breaker) e fila atrasada");
+    }
+  }
+  return attributeWithChat(inp, promptInput);
+}
+
 // ---------- analisador ----------
 
 /** Análise rápida (qualidade + extração) e checagem (web) têm limitadores separados. */
 export const FAST_CONCURRENCY = 4;
 export const CHECK_CONCURRENCY = 4;
 /** Prazo total por afirmação (da fila até o veredito); estourou → status 'error'. */
-export const CLAIM_DEADLINE_MS = 120_000;
+export const CLAIM_DEADLINE_MS = 240_000;
 export const FAST_TIMEOUT_MS = 45_000;
-export const CHECK_TIMEOUT_MS = 90_000;
-export const SPEAKER_TIMEOUT_MS = 30_000;
+export const CHECK_TIMEOUT_MS = 110_000;
+export const SPEAKER_TIMEOUT_MS = 20_000;
+export const SPEAKER_JEV_TIMEOUT_MS = 15_000;
+export const SPEAKER_JEV_FAST_TIMEOUT_MS = 5_000;
+export const SPEAKER_JEV_COOLDOWN_MS = 60_000;
+/** Fila de atribuição: atrasada (espera > 30 s ou > 3 na frente) só usa o Jev; acima de 10 descarta os mais antigos. */
+export const SPEAKER_LATE_MS = 30_000;
+export const SPEAKER_LATE_AHEAD = 3;
+export const SPEAKER_QUEUE_MAX = 10;
+export const SPEAKER_RETRIES = 1;
+/** Abaixo disto a atribuição por fala fica null (incerto) e vale o mapa do rótulo. */
+export const SPEAKER_MIN_CONFIDENCE = 0.6;
+/** Só uma atribuição bem segura vira palpite do mapa por rótulo (fallback para as demais falas do rótulo). */
+export const SPEAKER_MAP_MIN_CONFIDENCE = 0.75;
 export const SWEEP_EVERY_MS = 15_000;
-/** A análise espera no máximo isto pela atribuição de falante em andamento do mesmo rótulo (só ajuda o 1º segmento de cada rótulo). */
-export const SPEAKER_WAIT_MS = 5_000;
+/** A análise espera no máximo isto pela atribuição de falante do próprio segmento (nunca trava a análise). */
+export const SPEAKER_WAIT_MS = 8_000;
 /** Segmento 'skipped' com este nº de palavras ou mais foi pulado por falante (mediador/outro), não por ser curto. */
 export const MIN_ANALYZED_WORDS = 12;
 
@@ -131,9 +325,13 @@ export class Analyzer {
   private fastLimit = pLimit(FAST_CONCURRENCY);
   private checkLimit = pLimit(CHECK_CONCURRENCY);
   private pending = new Set<Promise<unknown>>();
-  /** rótulos com uma atribuição de falante aguardando a vez (evita pedir duas vezes o mesmo) */
-  private speakerWaiting = new Set<string>();
-  private speakerChains = new Map<string, Promise<void>>();
+  /** Atribuições de falante rodam em fila única (cada uma usa as anteriores como contexto). */
+  private speakerQueue: { segmentId: number; label: string | null; at: number; ahead: number; done: () => void }[] = [];
+  private speakerRunning = false;
+  /** últimas atribuições por rótulo (para o mapa por rótulo) */
+  private labelHistory = new Map<string, { person: string | null; confidence: number }[]>();
+  /** atribuição em andamento/na fila por segmento (a análise espera por ela, com limite) */
+  private speakerPending = new Map<number, Promise<void>>();
   private sweeping = false;
   private closed = false;
 
@@ -147,7 +345,7 @@ export class Analyzer {
 
   /** Chamado quando um segmento é gravado. Não bloqueia: a atribuição de falante roda em paralelo. */
   submit(segmentId: number, label: string | null, skipped: boolean, wordCount: number): void {
-    if (label && wordCount >= 6) this.requestSpeaker(label, segmentId);
+    if (wordCount >= 6) this.requestSpeaker(segmentId, label);
     if (!skipped) this.enqueueSegment(segmentId);
   }
 
@@ -202,8 +400,15 @@ export class Analyzer {
         this.enqueueClaim(c.id);
         n++;
       }
-      for (const id of await db.pendingSegmentIds(this.debateId)) {
+      const pendingIds = (await db.pendingSegmentIds(this.debateId)).filter((id) => !inflightSegments.has(id));
+      const sweepMaps = pendingIds.length ? await db.getSpeakerMaps(this.debateId) : null;
+      for (const id of pendingIds) {
         if (inflightSegments.has(id)) continue;
+        // retomada/reinício: sem atribuição de falante ainda → pede antes da análise (que espera por ela)
+        const sg = await db.getSegment(id);
+        if (sg && !sg.speaker_ai && !sg.speaker_override && !(sg.speaker_label && sweepMaps?.editorLabels.has(sg.speaker_label)) && !this.speakerPending.has(id) && sg.text.split(/\s+/).filter(Boolean).length >= 6) {
+          this.requestSpeaker(id, sg.speaker_label);
+        }
         log("sweep", `segmento ${id} pendente fora da fila; reenfileirado`);
         this.enqueueSegment(id);
         n++;
@@ -212,9 +417,9 @@ export class Analyzer {
       if (skipped.length) {
         const debate = await db.getDebate(this.debateId);
         if (debate) {
-          const map = await db.getSpeakerMap(this.debateId);
+          const { map, editorLabels } = await db.getSpeakerMaps(this.debateId);
           for (const sg of skipped) {
-            if (inflightSegments.has(sg.id) || !shouldReanalyzeSkipped(resolveSpeaker(sg, map), debate.candidates)) continue;
+            if (inflightSegments.has(sg.id) || !shouldReanalyzeSkipped(resolveSpeaker(sg, map, editorLabels), debate.candidates)) continue;
             if (!(await db.resetSegmentPending(sg.id))) continue;
             log("sweep", `segmento ${sg.id} pulado, mas o falante agora é candidato; reanalisando`);
             this.enqueueSegment(sg.id);
@@ -230,82 +435,108 @@ export class Analyzer {
     }
   }
 
-  private async contextLines(debateId: number, beforeMs: number, limit: number, candidates: Candidate[], map: Map<string, string>) {
+  private async contextLines(debateId: number, beforeMs: number, limit: number, candidates: Candidate[], maps: db.SpeakerMaps) {
     const prev = await db.previousSegments(debateId, beforeMs, limit);
     return prev.map((p) => {
-      const person = resolveSpeaker(p, map);
+      const person = resolveSpeaker(p, maps.map, maps.editorLabels);
       return { seg: p, person, line: { who: personName(person, p.speaker_label, candidates), text: p.text } satisfies ContextLine };
     });
   }
 
-  // --- 4. atribuição de falante (fora do caminho crítico; serializada por rótulo) ---
-  private requestSpeaker(label: string, segmentId: number): void {
-    if (this.closed || this.speakerWaiting.has(label)) return;
-    this.speakerWaiting.add(label);
-    const prev = this.speakerChains.get(label) ?? Promise.resolve();
-    const next = prev.then(async () => {
-      this.speakerWaiting.delete(label);
-      await this.assignSpeaker(segmentId, label).catch((e) => log("speaker", `seg ${segmentId}: ${errMsg(e)}`));
+  // --- 4. atribuição de falante por segmento (fora do caminho crítico; fila única, na ordem dos segmentos) ---
+  private requestSpeaker(segmentId: number, label: string | null): void {
+    if (this.closed) return;
+    let done!: () => void;
+    const p = new Promise<void>((r) => (done = r));
+    this.speakerQueue.push({ segmentId, label, at: Date.now(), ahead: this.speakerQueue.length + (this.speakerRunning ? 1 : 0), done });
+    // fila grande demais (Jev lento): descarta os mais antigos; as falas ficam sem speaker_ai
+    while (this.speakerQueue.length > SPEAKER_QUEUE_MAX) {
+      const old = this.speakerQueue.shift()!;
+      log("speaker", `seg ${old.segmentId}: fila de atribuição acima de ${SPEAKER_QUEUE_MAX}; descartado (fica sem speaker_ai)`);
+      old.done();
+    }
+    this.speakerPending.set(segmentId, p);
+    void p.finally(() => {
+      if (this.speakerPending.get(segmentId) === p) this.speakerPending.delete(segmentId);
     });
-    this.speakerChains.set(label, next);
-    void next.finally(() => {
-      if (this.speakerChains.get(label) === next) this.speakerChains.delete(label);
-    });
-    void this.track(next);
+    void this.track(p);
+    void this.pumpSpeaker();
   }
 
-  private async assignSpeaker(segmentId: number, label: string): Promise<void> {
+  private async pumpSpeaker(): Promise<void> {
+    if (this.speakerRunning) return;
+    this.speakerRunning = true;
+    try {
+      for (let it = this.speakerQueue.shift(); it; it = this.speakerQueue.shift()) {
+        const late = Date.now() - it.at > SPEAKER_LATE_MS || it.ahead > SPEAKER_LATE_AHEAD;
+        if (late) log("speaker", `seg ${it.segmentId}: fila atrasada; só Jev, timeout curto`);
+        await this.assignSpeaker(it.segmentId, it.label, late).catch((e) => log("speaker", `seg ${it.segmentId}: atribuição falhou (fica sem speaker_ai): ${errMsg(e)}`));
+        it.done();
+      }
+    } finally {
+      this.speakerRunning = false;
+    }
+  }
+
+  private async assignSpeaker(segmentId: number, label: string | null, jevOnly = false): Promise<void> {
+    if (this.closed) return;
     const seg = await db.getSegment(segmentId);
-    if (!seg) return;
-    const map = await db.getSpeakerMap(this.debateId);
-    if (map.has(label)) return;
+    if (!seg || seg.speaker_override) return; // o editor já decidiu esta fala
     const debate = await db.getDebate(this.debateId);
     if (!debate) return;
-    const ctx = await this.contextLines(this.debateId, seg.start_ms, 6, debate.candidates, map);
-    const lines = ctx.map((c) => ({ who: `[${c.seg.speaker_label ?? "?"}] ${c.line.who}`, text: c.line.text }));
-    const model = process.env.MODEL_FAST!;
-    const { data } = await chatJson(speakerSchema, {
-      model,
-      messages: speakerPrompt(debate.candidates, label, lines, seg.text),
-      jsonMode: true,
-      temperature: 0,
-      timeoutMs: SPEAKER_TIMEOUT_MS,
-      retries: 0,
-      label: `speaker ${label}`,
+    const maps = await db.getSpeakerMaps(this.debateId);
+    // rótulo mapeado pelo editor vence a IA: a chamada seria inútil
+    if (label && maps.editorLabels.has(label)) return;
+    const ctx = await this.contextLines(this.debateId, seg.start_ms, 8, debate.candidates, maps);
+    const labelCounts = label ? await db.labelAttributionCounts(this.debateId, label) : [];
+    const d = await attributeSegment({
+      candidates: debate.candidates,
+      label,
+      labelCounts,
+      context: ctx.map((c) => ({ label: c.seg.speaker_label, person: c.person, text: c.seg.text })),
+      text: seg.text,
+      debateTitle: debate.title,
+      jevOnly,
     });
-    const person = data.person.trim().toLowerCase();
-    const cand = debate.candidates.find((c) => c.id.toLowerCase() === person);
-    const resolved = cand ? cand.id : person === MEDIATOR || person === OTHER ? person : null;
-    if (!resolved) {
-      log("speaker", `rótulo ${label}: incerto (${data.reason ?? "sem motivo"})`);
-      return;
+    await db.setSegmentSpeakerAi(segmentId, d.person, d.reason || null);
+    let mapNote = "";
+    // o mapa por rótulo continua como fallback; exige ≥2 atribuições seguras concordantes (sem discordante entre as 5 últimas)
+    // e nunca sobrescreve linha existente (inclusive source='editor')
+    if (label) {
+      const h = [...(this.labelHistory.get(label) ?? []), { person: d.person, confidence: d.confidence }].slice(-5);
+      this.labelHistory.set(label, h);
+      const guess = mapGuess(h);
+      if (guess && !maps.map.has(label) && (await db.insertAiSpeaker(this.debateId, label, guess))) mapNote = ` [mapa ${label} → ${guess}]`;
     }
-    const inserted = await db.insertAiSpeaker(this.debateId, label, resolved);
-    log("speaker", `rótulo ${label} → ${resolved}${inserted ? "" : " (já existia, mantido)"} (${data.reason ?? ""})`);
+    log("speaker", `seg ${segmentId} [${label ?? "?"}] → ${d.person ?? "incerto"} (${d.confidence.toFixed(2)}, ${d.via})${mapNote} ${d.reason}`);
   }
 
   // --- 5. análise do segmento ---
   private async analyze(segmentId: number): Promise<void> {
-    const seg = await db.getSegment(segmentId);
+    let seg = await db.getSegment(segmentId);
     if (!seg || seg.analysis_status !== "pending") return;
-    // atribuição de falante em andamento para este rótulo: espera pouco (nunca trava a análise)
-    const chain = seg.speaker_label && !seg.speaker_override ? this.speakerChains.get(seg.speaker_label) : undefined;
-    if (chain) await Promise.race([chain, sleep(SPEAKER_WAIT_MS)]);
+    // atribuição de falante deste segmento em andamento: espera um pouco (nunca trava a análise)
+    const pendingSpeaker = seg.speaker_override ? undefined : this.speakerPending.get(segmentId);
+    if (pendingSpeaker) {
+      await Promise.race([pendingSpeaker, sleep(SPEAKER_WAIT_MS)]);
+      seg = (await db.getSegment(segmentId)) ?? seg;
+      if (seg.analysis_status !== "pending") return;
+    }
     const debate = await db.getDebate(this.debateId);
     if (!debate) return;
-    const map = await db.getSpeakerMap(this.debateId);
-    const person = resolveSpeaker(seg, map);
+    const maps = await db.getSpeakerMaps(this.debateId);
+    const person = resolveSpeaker(seg, maps.map, maps.editorLabels);
     if (person === MEDIATOR || person === OTHER) {
       await db.setSegmentResult(segmentId, "skipped", null);
       log("analysis", `seg ${segmentId}: ${person} — pulado`);
       return;
     }
     const who = personName(person, seg.speaker_label, debate.candidates);
-    const ctx = await this.contextLines(this.debateId, seg.start_ms, 8, debate.candidates, map);
+    const ctx = await this.contextLines(this.debateId, seg.start_ms, 8, debate.candidates, maps);
     // pergunta: última fala do mediador; senão a última fala de outro falante
     const q =
       [...ctx].reverse().find((c) => c.person === MEDIATOR) ??
-      [...ctx].reverse().find((c) => c.seg.speaker_label !== seg.speaker_label);
+      [...ctx].reverse().find((c) => c.person !== person);
     const lastQuestion = q?.seg.text ?? null;
     const lines = ctx.slice(-4).map((c) => c.line);
 
@@ -379,8 +610,8 @@ export class Analyzer {
   private async whoFor(segmentId: number): Promise<string> {
     const seg = await db.getSegment(segmentId);
     if (!seg) return personName(null, null, []);
-    const [debate, map] = await Promise.all([db.getDebate(this.debateId), db.getSpeakerMap(this.debateId)]);
-    return personName(resolveSpeaker(seg, map), seg.speaker_label, debate?.candidates ?? []);
+    const [debate, maps] = await Promise.all([db.getDebate(this.debateId), db.getSpeakerMaps(this.debateId)]);
+    return personName(resolveSpeaker(seg, maps.map, maps.editorLabels), seg.speaker_label, debate?.candidates ?? []);
   }
 
   private async runClaim(claimId: number): Promise<void> {

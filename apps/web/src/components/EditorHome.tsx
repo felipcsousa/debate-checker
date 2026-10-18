@@ -153,26 +153,46 @@ function CreateForm({ api, onCreated }: { api: EditorApi; onCreated: () => void 
         <fieldset className="field-group">
           <legend>Candidatos (até 3)</legend>
           {cands.map((c, i) => (
-            <div key={i} className="cand-row">
-              <input
-                aria-label={`Nome do candidato ${i + 1}`}
-                placeholder="Nome"
-                value={c.name}
-                onChange={(e) => setCand(i, { name: e.target.value })}
-                required={i < 2}
-              />
-              <input
-                aria-label={`ID do candidato ${i + 1}`}
-                placeholder="id (ex.: lula)"
-                value={c.id || slugify(c.name)}
-                onChange={(e) => setCand(i, { id: e.target.value })}
-              />
-              <input
-                type="color"
-                aria-label={`Cor do candidato ${i + 1}`}
-                value={c.color}
-                onChange={(e) => setCand(i, { color: e.target.value })}
-              />
+            <div key={i} className="cand-block">
+              <div className="cand-row">
+                <input
+                  aria-label={`Nome do candidato ${i + 1}`}
+                  placeholder="Nome"
+                  value={c.name}
+                  onChange={(e) => setCand(i, { name: e.target.value })}
+                  required={i < 2}
+                />
+                <input
+                  aria-label={`ID do candidato ${i + 1}`}
+                  placeholder="id (ex.: lula)"
+                  value={c.id || slugify(c.name)}
+                  onChange={(e) => setCand(i, { id: e.target.value })}
+                />
+                <input
+                  type="color"
+                  aria-label={`Cor do candidato ${i + 1}`}
+                  value={c.color}
+                  onChange={(e) => setCand(i, { color: e.target.value })}
+                />
+              </div>
+              <div className="cand-row cand-extra">
+                <input
+                  aria-label={`Partido/número do candidato ${i + 1} (opcional)`}
+                  placeholder="Partido/número (opcional, ex.: PT 13)"
+                  maxLength={20}
+                  value={c.party ?? ""}
+                  onChange={(e) => setCand(i, { party: e.target.value })}
+                />
+                <input
+                  type="url"
+                  aria-label={`URL da foto do candidato ${i + 1} (opcional)`}
+                  placeholder="URL da foto (opcional, https://…)"
+                  pattern="https://.*"
+                  title="O endereço deve começar com https://"
+                  value={c.photo_url ?? ""}
+                  onChange={(e) => setCand(i, { photo_url: e.target.value })}
+                />
+              </div>
             </div>
           ))}
           {cands.length < 3 && (
