@@ -1,20 +1,27 @@
-import { query } from "./db";
+import { getRedis } from "./redis";
 import { PRESENCE_TTL_S } from "./audience";
 
-// A contagem é compartilhada entre réplicas via Postgres; cache só da leitura, por 2 s.
+// Um sorted set por debate (membro = visitorId, score = último heartbeat em ms), compartilhado
+// entre réplicas via Redis; cache só da leitura, por 2 s.
 const counts = new Map<number, { expires: number; promise: Promise<number> }>();
-let cleanupAfter = 0;
+
+const key = (debateId: number) => `presence:${debateId}`;
 
 function countVisitors(debateId: number): Promise<number> {
   const cached = counts.get(debateId);
   if (cached && cached.expires > Date.now()) return cached.promise;
   const entry = {
     expires: Date.now() + 2000,
-    promise: query<{ count: number }>(
-      `SELECT count(*)::integer AS count FROM debate_visitors
-       WHERE debate_id = $1 AND last_seen > now() - make_interval(secs => $2)`,
-      [debateId, PRESENCE_TTL_S],
-    ).then((rows) => rows[0].count),
+    promise: (async () => {
+      const results = await getRedis()
+        .multi()
+        .zremrangebyscore(key(debateId), "-inf", Date.now() - PRESENCE_TTL_S * 1000)
+        .zcard(key(debateId))
+        .exec();
+      const [error, count] = results?.[1] ?? [new Error("resposta vazia do Redis")];
+      if (error) throw error;
+      return Number(count);
+    })(),
   };
   counts.set(debateId, entry);
   entry.promise.catch(() => {
@@ -27,15 +34,24 @@ function countVisitors(debateId: number): Promise<number> {
 
 /** Um heartbeat por navegador/debate; o cliente nunca informa a contagem. */
 export async function recordVisitor(debateId: number, visitorId: string): Promise<number> {
-  await query(
-    `INSERT INTO debate_visitors (debate_id, visitor_id, last_seen) VALUES ($1, $2, now())
-     ON CONFLICT (debate_id, visitor_id) DO UPDATE SET last_seen = now()`,
-    [debateId, visitorId],
-  );
-  // Limpeza no máximo uma vez por minuto por processo, sem afetar as revisões do feed.
-  if (Date.now() >= cleanupAfter) {
-    cleanupAfter = Date.now() + 60_000;
-    await query(`DELETE FROM debate_visitors WHERE last_seen < now() - interval '1 day'`);
-  }
+  // A chave some sozinha uma hora depois do último heartbeat (debate encerrado).
+  const results = await getRedis().multi().zadd(key(debateId), Date.now(), visitorId).pexpire(key(debateId), 3_600_000).exec();
+  const failed = results?.find(([error]) => error);
+  if (failed) throw failed[0];
   return countVisitors(debateId);
+}
+
+/** Saída imediata ao fechar a aba; o próximo heartbeat (se houver) recria a presença. */
+export async function removeVisitor(debateId: number, visitorId: string): Promise<void> {
+  await getRedis().zrem(key(debateId), visitorId);
+}
+
+/** Limite por IP (300/min, alto de propósito por causa de CGNAT) contra UUIDs aleatórios inflando a contagem. */
+export async function allowHeartbeat(ip: string | null): Promise<boolean> {
+  if (!ip) return true;
+  const bucket = `rl:presence:${ip}:${Math.floor(Date.now() / 60_000)}`;
+  const results = await getRedis().multi().incr(bucket).expire(bucket, 120).exec();
+  const [error, hits] = results?.[0] ?? [new Error("resposta vazia do Redis")];
+  if (error) throw error;
+  return Number(hits) <= 300;
 }

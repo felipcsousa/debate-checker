@@ -63,13 +63,25 @@ export function useAudience(slug: string, status: DebateStatus, startsAt: string
       if (document.hidden) controller?.abort();
       else void heartbeat();
     };
+    // Ao fechar a aba, avisa o servidor para tirar a presença na hora (best effort).
+    const onPageHide = () => {
+      // keepalive sobrevive ao fechamento da aba; se falhar, a presença expira sozinha em 90 s.
+      fetch(`/api/debates/${encodeURIComponent(slug)}/presence`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ visitorId: id, leave: true }),
+        keepalive: true,
+      }).catch(() => {});
+    };
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
     void heartbeat();
     return () => {
       stopped = true;
       clearTimeout(timer);
       controller?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
     };
   }, [slug, active]);
 

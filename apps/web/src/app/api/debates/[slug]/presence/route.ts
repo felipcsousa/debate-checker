@@ -1,6 +1,6 @@
 import { getPublicDebateCached } from "@/lib/feed";
 import { fail, json, readBody } from "@/lib/http";
-import { recordVisitor } from "@/lib/presence";
+import { allowHeartbeat, recordVisitor, removeVisitor } from "@/lib/presence";
 import { VISITOR_ID_RE } from "@/lib/audience";
 import { SLUG_RE } from "@/lib/validate";
 
@@ -15,9 +15,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ slug: s
   if (Number(req.headers.get("content-length")) > 256) return fail(413, "Corpo muito grande.");
   const body = await readBody(req);
   if (typeof body?.visitorId !== "string" || !VISITOR_ID_RE.test(body.visitorId)) return fail(400, "Visitante inválido.");
+  // Atrás da Cloudflare o IP real vem em cf-connecting-ip; senão, o primeiro do x-forwarded-for.
+  const ip = req.headers.get("cf-connecting-ip")?.trim() || req.headers.get("x-forwarded-for")?.split(",")[0].trim() || null;
   try {
+    if (!(await allowHeartbeat(ip))) return fail(429, "Muitas requisições.");
     const debate = await getPublicDebateCached(slug);
     if (!debate) return fail(404, "Debate não encontrado.");
+    // Saída imediata (pagehide do cliente); sem corpo, o navegador ignora a resposta.
+    if (body.leave === true) {
+      await removeVisitor(debate.id, body.visitorId);
+      return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+    }
     if (debate.status === "ended" || debate.status === "stopping") return json({ count: 0, now: Date.now() });
     const count = await recordVisitor(debate.id, body.visitorId);
     return json({ count, now: Date.now() });

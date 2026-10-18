@@ -162,9 +162,10 @@ passa a "assistindo"; a simulação continua até 1.499. A partir de **1.500 vis
 site**, exibe a contagem real; se cair abaixo do corte ou ficar indisponível, retorna à curva.
 O selo some ao encerrar. Os parâmetros ficam em `apps/web/src/lib/audience.ts`.
 
-Antes de publicar esta versão, aplique `pnpm db:migrate` para criar `debate_visitors` e seus
-índices. Essa tabela não altera as revisões nem o cache do feed. Registros com mais de um dia
-são removidos periodicamente pelos heartbeats.
+A presença fica no Redis (um sorted set por debate, `presence:<id>`), sem tocar no Postgres nem
+nas revisões do feed: defina `REDIS_URL` no serviço web (serviço `redis-e53d29` na Guará). Sem
+Redis, o contador mostra só a simulação. O teste de presença só roda com `TEST_REDIS_URL`:
+`TEST_REDIS_URL=redis://127.0.0.1:6379 pnpm --filter web test`.
 
 ```bash
 pnpm install
