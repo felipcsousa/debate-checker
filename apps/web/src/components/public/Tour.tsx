@@ -30,7 +30,7 @@ export function Tour({ tv }: { tv: boolean }) {
   const titleId = useId();
   const balloonRef = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
-  const barRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLElement>(null);
   const tvRef = useRef(tv);
   const openerRef = useRef<Element | null>(null);
   const idsRef = useRef<string[] | null>(null);
@@ -136,7 +136,7 @@ export function Tour({ tv }: { tv: boolean }) {
     };
   }, [open, measure]);
 
-  // Avanço automático e barra de progresso. Pausa com o mouse no balão, Tab dentro dele ou aba oculta.
+  // Avanço automático e progresso (pílula do passo atual). Pausa com o mouse no balão, Tab dentro dele ou aba oculta.
   useEffect(() => {
     if (!open) return;
     const timer = window.setInterval(() => {
@@ -194,9 +194,6 @@ export function Tour({ tv }: { tv: boolean }) {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) kbPause.current = false;
         }}
       >
-        <div className="pv-tour-bar" aria-hidden="true">
-          <div ref={barRef} className="pv-tour-bar-fill" />
-        </div>
         <div aria-live="polite" aria-atomic="true">
           <h2 id={titleId} className="pv-tour-title">
             {step.title}
@@ -204,8 +201,13 @@ export function Tour({ tv }: { tv: boolean }) {
           <p className="pv-tour-text">{step.text}</p>
         </div>
         <div className="pv-tour-foot">
-          <span className="pv-tour-count">
-            {i + 1}/{ids.length}
+          {/* um ponto por passo; o atual vira pílula e enche com o tempo do avanço automático */}
+          <span className="pv-tour-dots" role="img" aria-label={`Passo ${i + 1} de ${ids.length}`}>
+            {ids.map((id, n) => (
+              <i key={id} className={n === i ? "is-on" : n < i ? "is-done" : undefined}>
+                {n === i && <b ref={barRef} />}
+              </i>
+            ))}
           </span>
           {!last && (
             <button type="button" className="pv-tour-skip" onClick={finish}>

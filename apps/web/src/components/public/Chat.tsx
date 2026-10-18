@@ -27,10 +27,12 @@ function IconDown({ size = 14 }: { size?: number }) {
   );
 }
 
-function Message({ m, mine, canModerate, onRemove }: { m: ChatMessage; mine: boolean; canModerate: boolean; onRemove: (m: ChatMessage) => void }) {
+function Message({ m, mine, live, canModerate, onRemove }: { m: ChatMessage; mine: boolean; live: boolean; canModerate: boolean; onRemove: (m: ChatMessage) => void }) {
   const at = new Date(m.at);
+  // Congelado na montagem: só quem chega depois da primeira carga entra com animação.
+  const [fresh] = useState(live);
   return (
-    <li className={`pv-chat-msg ${mine ? "is-mine" : ""}`}>
+    <li className={`pv-chat-msg${mine ? " is-mine" : ""}${fresh ? " is-new" : ""}`}>
       <time className="pv-chat-time pv-num" dateTime={at.toISOString()}>
         {hhmm.format(at)}
       </time>
@@ -66,6 +68,8 @@ export function ChatBlock({ slug, readOnly, active }: { slug: string; readOnly: 
   const [notice, setNotice] = useState<{ text: string; tone: "warn" | "info" } | null>(null);
   const [unseen, setUnseen] = useState(0);
   const [announce, setAnnounce] = useState("");
+  // Primeira carga já veio: daqui em diante as mensagens novas entram animadas.
+  const [live, setLive] = useState(false);
 
   const listRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLInputElement>(null);
@@ -84,6 +88,10 @@ export function ChatBlock({ slug, readOnly, active }: { slug: string; readOnly: 
       /* sem armazenamento */
     }
   }, []);
+
+  useEffect(() => {
+    if (chat.status !== "loading") setLive(true);
+  }, [chat.status]);
 
   // Contagem regressiva do intervalo entre mensagens (ou do 429).
   useEffect(() => {
@@ -250,13 +258,18 @@ export function ChatBlock({ slug, readOnly, active }: { slug: string; readOnly: 
           {unavailable ? (
             <p className="pv-chat-empty">Chat indisponível no momento.</p>
           ) : chat.status === "loading" && messages.length === 0 ? (
-            <p className="pv-chat-empty">Carregando o chat…</p>
+            <div className="pv-chat-skel" aria-busy="true">
+              <span className="sr-only">Carregando o chat…</span>
+              <i aria-hidden="true" />
+              <i aria-hidden="true" />
+              <i aria-hidden="true" />
+            </div>
           ) : messages.length === 0 ? (
             <p className="pv-chat-empty">{closed ? "Ninguém escreveu neste debate." : "Ninguém escreveu ainda. O que você está achando do debate?"}</p>
           ) : (
             <ol className="pv-chat-msgs">
               {messages.map((m) => (
-                <Message key={m.id} m={m} mine={mineIds.has(m.id)} canModerate={chat.canModerate} onRemove={onRemove} />
+                <Message key={m.id} m={m} mine={mineIds.has(m.id)} live={live} canModerate={chat.canModerate} onRemove={onRemove} />
               ))}
             </ol>
           )}
@@ -277,6 +290,10 @@ export function ChatBlock({ slug, readOnly, active }: { slug: string; readOnly: 
         <p className="pv-chat-closed">O debate acabou: o chat fica só para leitura.</p>
       ) : unavailable ? null : needsNick ? (
         <form className="pv-chat-form" onSubmit={saveNick}>
+          {/* mesma linha de apoio do formulário de mensagem: a altura não pula ao entrar */}
+          <div className="pv-chat-as">
+            <span>{editingNick && nick ? "Trocar apelido" : "Para escrever, escolha um apelido"}</span>
+          </div>
           <label className="sr-only" htmlFor={`${uid}-nick`}>
             Seu apelido no chat
           </label>

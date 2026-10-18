@@ -152,6 +152,7 @@ export function ShareNudge({ slug, title, candidates, tv }: { slug: string; titl
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPaused(false);
       }}
     >
+      <span className="pv-nudge-timer" style={{ ["--nudge-ms" as string]: `${AUTO_CLOSE_MS}ms`, animationPlayState: paused ? "paused" : undefined }} aria-hidden="true" />
       <div className="pv-nudge-text">
         <strong className="pv-nudge-title">Tá curtindo?</strong>
         <span className="pv-nudge-msg pv-nudge-long">
@@ -159,7 +160,7 @@ export function ShareNudge({ slug, title, candidates, tv }: { slug: string; titl
             ? "Chame a galera pra acompanhar com checagem ao vivo: manda no Instagram, WhatsApp ou grupo da família."
             : "Chame a galera pra acompanhar com checagem ao vivo: mande no WhatsApp ou cole o link no story do Instagram."}
         </span>
-        <span className="pv-nudge-msg pv-nudge-short">Manda pra galera no Instagram ou WhatsApp.</span>
+        <span className="pv-nudge-msg pv-nudge-short">Manda pra galera.</span>
       </div>
       <div className="pv-nudge-actions">
         {native ? (

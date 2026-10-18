@@ -11,6 +11,13 @@
     0 0 0 4px var(--pv-strong),
     0 0 0 100vmax rgba(0, 0, 0, 0.22);
 }
+/* no escuro o véu precisa de mais densidade para se notar */
+:root[data-theme="dark"] .pv-tour-ring {
+  box-shadow:
+    0 0 0 2px var(--pv-surface),
+    0 0 0 4px var(--pv-strong),
+    0 0 0 100vmax rgba(0, 0, 0, 0.45);
+}
 
 /* balão: só ele recebe cliques */
 .pv-tour {
@@ -18,7 +25,7 @@
   z-index: 201;
   box-sizing: border-box;
   width: min(320px, calc(100vw - 24px));
-  padding: 14px 14px 12px;
+  padding: 16px 16px 12px;
   border: 1px solid var(--pv-rule-2);
   border-radius: var(--pv-r);
   background: var(--pv-surface);
@@ -52,36 +59,20 @@
   border-top: 0;
 }
 
-/* barra de progresso do passo (some o avanço automático ao pausar) */
-.pv-tour-bar {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  top: 0;
-  height: 2px;
-  overflow: hidden;
-  border-radius: 0 0 2px 2px;
-  background: var(--pv-rule);
-}
-.pv-tour-bar-fill {
-  height: 100%;
-  background: var(--pv-strong);
-  transform: scaleX(0);
-  transform-origin: left;
-}
-
 .pv-tour-title {
   margin: 0 0 4px;
-  font-family: var(--font-serif), Georgia, serif;
+  font-family: var(--serif);
   font-size: 17px;
   font-weight: 650;
   line-height: 1.2;
+  letter-spacing: -0.005em;
 }
 .pv-tour-text {
   margin: 0;
   color: var(--pv-ink-2);
   font-size: 13.5px;
   line-height: 1.45;
+  text-wrap: pretty;
 }
 
 .pv-tour-foot {
@@ -90,17 +81,39 @@
   gap: 8px;
   margin-top: 12px;
 }
-.pv-tour-count {
+/* passos: pontos; o atual é uma pílula que enche (o JS escala o <b>) */
+.pv-tour-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   margin-right: auto;
-  color: var(--pv-ink-3);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+}
+.pv-tour-dots i {
+  position: relative;
+  width: 6px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--pv-rule-2);
+}
+.pv-tour-dots i.is-done {
+  background: var(--pv-ink-3);
+}
+.pv-tour-dots i.is-on {
+  width: 22px;
+}
+.pv-tour-dots b {
+  position: absolute;
+  inset: 0;
+  background: var(--pv-strong);
+  transform: scaleX(0);
+  transform-origin: left;
 }
 .pv-tour-skip,
 .pv-tour-next {
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 8px;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -113,12 +126,24 @@
   color: var(--pv-ink-3);
 }
 .pv-tour .pv-tour-skip:hover {
+  background: var(--pv-sunken);
   color: var(--pv-ink);
 }
 .pv-tour .pv-tour-next {
   border: 1px solid var(--pv-strong);
   background: var(--pv-strong);
   color: var(--pv-bg);
+}
+.pv-tour .pv-tour-next:hover {
+  border-color: var(--pv-ink-2);
+  background: var(--pv-ink-2);
+}
+/* toque: alvos de 40px */
+@media (pointer: coarse) {
+  .pv-tour-skip,
+  .pv-tour-next {
+    min-height: 40px;
+  }
 }
 .pv-tour-skip:focus-visible,
 .pv-tour-next:focus-visible {
@@ -127,8 +152,15 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .pv-tour-skip,
+  .pv-tour-next {
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+  }
+  .pv-tour-dots i {
+    transition: width 0.25s var(--pv-ease), background-color 0.25s;
+  }
   .pv-tour[data-ready="on"] {
-    animation: pv-tour-in 0.22s var(--pv-ease);
+    animation: pv-tour-in 0.24s var(--pv-ease);
     transition:
       left 0.25s var(--pv-ease),
       top 0.25s var(--pv-ease);
@@ -141,8 +173,13 @@
       height 0.25s var(--pv-ease);
   }
 }
+/* entra deslizando 4px a partir do alvo */
+.pv-tour[data-side="above"] {
+  --tour-dy: 4px;
+}
 @keyframes pv-tour-in {
   from {
     opacity: 0;
+    transform: translateY(var(--tour-dy, -4px));
   }
 }

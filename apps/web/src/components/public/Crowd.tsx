@@ -48,7 +48,9 @@ function Svg({ size, children }: { size: number; children: ReactNode }) {
 }
 const IconChat = ({ size = 16 }: { size?: number }) => (
   <Svg size={size}>
-    <path d="M20 12a7.5 7.5 0 0 1-11 6.6L4 20l1.4-4.6A7.5 7.5 0 1 1 20 12Z" />
+    {/* balão quadrado com rabicho: o redondo, pequeno, parecia uma lupa */}
+    <path d="M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5h-8.5L6 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5Z" />
+    <path d="M8 9.5h8M8 12.5h5" />
   </Svg>
 );
 const IconEyeOff = ({ size = 14 }: { size?: number }) => (
@@ -104,6 +106,13 @@ function shares(values: number[], total: number): (number | null)[] {
 
 const fmtCount = (n: number) => n.toLocaleString("pt-BR");
 
+/** Nome curto de cada candidato; se dois encurtam igual ("Candidato A/B" → "Candidato"), usa o completo. */
+function shortLabels(names: string[]): string[] {
+  const shorts = names.map((n) => shortName(n));
+  const key = (s: string) => s.toLocaleLowerCase("pt-BR");
+  return shorts.map((s, i) => (shorts.some((o, j) => j !== i && key(o) === key(s)) ? names[i].trim() : s));
+}
+
 function SupportBlock({ slug, candidates, readOnly, active, onHide }: { slug: string; candidates: Candidate[]; readOnly: boolean; active: boolean; onHide: () => void }) {
   const { state, status, notice, closed, vote } = useSupport(slug, active, readOnly);
   const uid = useId();
@@ -113,8 +122,9 @@ function SupportBlock({ slug, candidates, readOnly, active, onHide }: { slug: st
   const [editing, setEditing] = useState<boolean | null>(null);
   const expanded = !locked && state != null && (editing ?? mine == null);
 
+  const shorts = shortLabels(candidates.map((c) => c.name));
   const options = [
-    ...candidates.map((c) => ({ id: c.id, name: c.name, short: shortName(c.name), cand: c as Candidate | null })),
+    ...candidates.map((c, i) => ({ id: c.id, name: c.name, short: shorts[i], cand: c as Candidate | null })),
     { id: UNDECIDED, name: "Ainda não decidi", short: "Indecisos", cand: null },
   ];
   const total = state?.total ?? 0;
