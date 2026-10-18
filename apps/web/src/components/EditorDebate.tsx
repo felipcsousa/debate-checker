@@ -37,6 +37,8 @@ function compareLabels(a: string, b: string): number {
 
 type Toast = { msg: string; kind: "ok" | "err" } | null;
 const HEARTBEAT_OK_S = 15;
+/** O áudio do worker chega alguns segundos atrás da ponta ao vivo do player. */
+const LIVE_EDGE_LAG_S = 3;
 
 function Inner({ slug, initialDebate, api, logout, token }: { slug: string; initialDebate: Debate; api: EditorApi; logout: () => void; token: string }) {
   // O painel lê o feed sem cache (?fresh=1 + x-editor-token).
@@ -182,6 +184,36 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
   }, []);
 
   /* ---------- calibração ---------- */
+  // Em live, o YouTube conta o tempo desde o início da transmissão e o worker conta desde que
+  // começou a capturar. offset = ponta ao vivo no player − relógio de áudio do worker agora
+  // (live_audio_ms e worker_heartbeat são gravados juntos, então extrapolamos pelo heartbeat).
+  function liveEdgeOffset(): number | null {
+    const p = player.current;
+    const dur = p?.getDuration();
+    if (!p || !dur || !p.isLive() || !debate.worker_heartbeat) return null;
+    const serverTime = serverNow ? serverNow.server + (Date.now() - serverNow.local) : Date.now();
+    const sinceBeat = Math.max(0, (serverTime - Date.parse(debate.worker_heartbeat)) / 1000);
+    if (sinceBeat > HEARTBEAT_OK_S) return null;
+    const audioNow = debate.live_audio_ms / 1000 + sinceBeat;
+    if (audioNow <= 0) return null;
+    return Math.round((dur - audioNow - LIVE_EDGE_LAG_S) * 10) / 10;
+  }
+  async function calibrateLiveEdge() {
+    const offset = liveEdgeOffset();
+    if (offset == null) return say("Dê play no vídeo ao vivo (com o worker rodando) e tente de novo.", "err");
+    await patchDebate({ offset_s: offset }, `Offset pela ponta ao vivo: ${offset.toLocaleString("pt-BR")} s`);
+  }
+  // Calibra sozinho uma vez, assim que o player ao vivo e o worker estiverem prontos.
+  const autoCalibrated = useRef(false);
+  useEffect(() => {
+    if (autoCalibrated.current || debate.offset_s !== 0) return;
+    const offset = liveEdgeOffset();
+    if (offset == null || offset <= 0) return;
+    autoCalibrated.current = true;
+    void patchDebate({ offset_s: offset }, `Offset calibrado automaticamente pela ponta ao vivo: ${offset.toLocaleString("pt-BR")} s`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [now]);
+
   async function calibrateWith(startMs: number) {
     const pos = player.current?.getCurrentTime();
     setCalibrating(false);
@@ -356,11 +388,14 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
               <button className={`btn ${calibrating ? "primary" : ""}`} onClick={() => setCalibrating((v) => !v)} aria-pressed={calibrating}>
                 {calibrating ? "Cancelar calibração" : "Calibrar aqui"}
               </button>
+              <button className="btn" onClick={() => void calibrateLiveEdge()} title="Live: alinha os tempos com a ponta ao vivo do player">
+                Calibrar pela ponta ao vivo
+              </button>
             </div>
             <p className="hint">
               {calibrating
                 ? "Pause o vídeo no momento exato da frase que você está ouvindo e clique nessa frase na lista de segmentos."
-                : "Pause o vídeo numa frase conhecida, ative “Calibrar aqui” e clique na mesma frase na lista de segmentos."}
+                : "Live: dê play no vídeo; o offset é calibrado sozinho pela ponta ao vivo (ou use o botão). Ajuste fino: pause numa frase conhecida, ative “Calibrar aqui” e clique na mesma frase na lista."}
             </p>
           </section>
 

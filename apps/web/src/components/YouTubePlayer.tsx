@@ -6,12 +6,17 @@ export interface PlayerHandle {
   seekTo(seconds: number): void;
   /** null enquanto o player não está pronto. */
   getCurrentTime(): number | null;
+  /** Em live, a ponta ao vivo em segundos desde o início da transmissão (0 até o vídeo carregar). */
+  getDuration(): number | null;
+  isLive(): boolean;
 }
 
 interface YTPlayer {
   seekTo(s: number, allowSeekAhead: boolean): void;
   playVideo(): void;
   getCurrentTime(): number;
+  getDuration(): number;
+  getVideoData?(): { isLive?: boolean };
   destroy(): void;
 }
 interface YTApi {
@@ -70,6 +75,13 @@ export function YouTubePlayer({ videoId, ref }: { videoId: string | null; ref?: 
       getCurrentTime() {
         const p = playerRef.current;
         return p ? p.getCurrentTime() : null;
+      },
+      getDuration() {
+        const p = playerRef.current;
+        return p ? p.getDuration() : null;
+      },
+      isLive() {
+        return playerRef.current?.getVideoData?.().isLive === true;
       },
     }),
     [],
