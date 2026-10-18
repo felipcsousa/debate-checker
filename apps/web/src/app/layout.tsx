@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 
 const GA_MEASUREMENT_ID = "G-D7HWB0QDER";
+const GA_HOSTNAME = "www.debates.cc";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.PUBLIC_BASE_URL?.trim() || "https://www.debates.cc"),
@@ -32,13 +33,18 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body>
         {children}
-        {/* Google tag (gtag.js) */}
-        <Script src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`} strategy="afterInteractive" />
+        {/* Google tag (gtag.js): só no domínio de produção, para dev local e o endereço antigo não sujarem o GA. */}
         <Script id="google-analytics" strategy="afterInteractive">
-          {`window.dataLayer = window.dataLayer || [];
-function gtag(){dataLayer.push(arguments);}
+          {`if (location.hostname === '${GA_HOSTNAME}') {
+window.dataLayer = window.dataLayer || [];
+window.gtag = function gtag(){dataLayer.push(arguments);};
 gtag('js', new Date());
-gtag('config', '${GA_MEASUREMENT_ID}');`}
+gtag('config', '${GA_MEASUREMENT_ID}');
+var s = document.createElement('script');
+s.async = true;
+s.src = 'https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}';
+document.head.appendChild(s);
+}`}
         </Script>
       </body>
     </html>
