@@ -59,7 +59,7 @@ export const Timeline = memo(function Timeline({
   totalS: number;
   getTime: () => number | null;
   onSeek: (s: number) => void;
-  onPick: (claimId: number, candId: string) => void;
+  onPick: (claimId: number) => void;
 }) {
   const ticks = useMemo(() => {
     const step = STEPS.find((s) => totalS / s <= 7) ?? STEPS[STEPS.length - 1];
@@ -99,7 +99,7 @@ export const Timeline = memo(function Timeline({
               style={{ left: pct(m.s) }}
               onClick={() => {
                 onSeek(m.s);
-                onPick(m.id, c.id);
+                onPick(m.id);
               }}
               title={m.label}
               aria-label={m.label}

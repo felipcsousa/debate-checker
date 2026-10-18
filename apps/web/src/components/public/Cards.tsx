@@ -4,7 +4,7 @@ import { memo } from "react";
 import { videoSeconds, type Candidate, type Claim, type Quality } from "@debate/shared";
 import { fmtTime } from "@/lib/format";
 import { shareClaim } from "@/lib/share";
-import { IconChevron, IconExternal, IconRepeat, IconShare, IconWarn, TimeChip, VerdictSeal, candVars } from "./ui";
+import { CandTag, IconChevron, IconExternal, IconRepeat, IconShare, IconWarn, TimeChip, VerdictSeal, candVars } from "./ui";
 
 export function hostOf(url: string): string {
   try {
@@ -116,8 +116,7 @@ export const ClaimCard = memo(function ClaimCard({
         )}
         {showWho && (
           <span className="pv-claim-who">
-            <i className="pv-dot" aria-hidden="true" />
-            <b>{cand.name}</b>
+            <CandTag candidate={cand} />
           </span>
         )}
         <span className="pv-grow" />

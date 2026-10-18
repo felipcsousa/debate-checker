@@ -174,7 +174,6 @@ export const Feed = memo(function Feed({
   offset,
   loaded,
   liveWho,
-  isLive,
   reveal,
   onSeekMs,
   onJump,
@@ -186,7 +185,6 @@ export const Feed = memo(function Feed({
   offset: number;
   loaded: boolean;
   liveWho: string | null;
-  isLive: boolean;
   reveal: RevealRequest | null;
   onSeekMs: (ms: number) => void;
   onJump: (id: number) => void;
@@ -231,7 +229,7 @@ export const Feed = memo(function Feed({
   }, [claimItems, who]);
 
   const total = view === "claims" ? claimsDesc.length : turnsDesc.length;
-  const liveKey = isLive && liveWho && turnsDesc[0]?.who === liveWho && turns[turns.length - 1] === turnsDesc[0] ? turnsDesc[0].key : null;
+  const liveKey = liveWho && turnsDesc[0]?.who === liveWho && turns[turns.length - 1] === turnsDesc[0] ? turnsDesc[0].key : null;
 
   /* ---- "n novos ↑" sem mexer na rolagem de quem está lendo mais abaixo ---- */
 

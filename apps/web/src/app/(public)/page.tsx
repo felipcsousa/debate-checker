@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { Candidate, DebateStatus } from "@debate/shared";
+import { isRunning, type Candidate, type DebateStatus } from "@debate/shared";
 import { query } from "@/lib/db";
 import { METRICS } from "@/lib/score";
 import { VERDICT_HELP, VERDICT_ORDER } from "@/lib/format";
@@ -130,15 +130,15 @@ function whenText(e: Entry, today: string): string {
 }
 
 function StatusPill({ e }: { e: Entry }) {
+  if (isRunning(e.status)) {
+    return (
+      <span className="pv-status is-live">
+        <span className="pv-live-dot" aria-hidden="true" />
+        <span>Ao vivo</span>
+      </span>
+    );
+  }
   switch (e.status) {
-    case "live":
-    case "stopping":
-      return (
-        <span className="pv-status is-live">
-          <span className="pv-live-dot" aria-hidden="true" />
-          <span>Ao vivo</span>
-        </span>
-      );
     case "ended":
       return <span className="pv-status">Encerrado</span>;
     case "announced":
@@ -159,7 +159,7 @@ function Arrow() {
 }
 
 function DebateCard({ e, today }: { e: Entry; today: string }) {
-  const live = e.status === "live" || e.status === "stopping";
+  const live = isRunning(e.status);
   const cta = live ? "Acompanhar ao vivo" : e.status === "ended" ? "Ver checagens" : "Abrir a página";
   const body = (
     <>
@@ -297,12 +297,12 @@ export default async function Home() {
     });
   }
 
-  const rank = (e: Entry) => (e.status === "live" || e.status === "stopping" ? 0 : 1);
+  const rank = (e: Entry) => (isRunning(e.status) ? 0 : 1);
   const byDay = (a: Entry, b: Entry) => (a.day ?? "9999").localeCompare(b.day ?? "9999");
   const upcoming = entries.filter((e) => e.status !== "ended").sort((a, b) => rank(a) - rank(b) || byDay(a, b));
   const past = entries.filter((e) => e.status === "ended").sort((a, b) => byDay(b, a));
   const next = upcoming.find((e) => e.href);
-  const nextLive = next && (next.status === "live" || next.status === "stopping");
+  const nextLive = next && isRunning(next.status);
 
   return (
     <div className="pv hm">

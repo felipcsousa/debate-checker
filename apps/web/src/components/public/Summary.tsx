@@ -6,7 +6,7 @@ import { fmtTime } from "@/lib/format";
 import type { ClaimItem } from "@/lib/live";
 import type { CandidateScore, Headline } from "@/lib/score";
 import { Tally } from "./Scorebar";
-import { Avatar, IconChevron, TimeChip, VerdictSeal, candVars, fmtPct } from "./ui";
+import { Avatar, CandTag, IconChevron, TimeChip, VerdictSeal, candVars, fmtPct } from "./ui";
 
 /** Peso de destaque: o que mais interessa rever depois do debate. */
 const NOTABLE: Partial<Record<Verdict, number>> = { falso: 0, enganoso: 1, impreciso: 2 };
@@ -103,8 +103,7 @@ export const Summary = memo(function Summary({
                   <div>
                     <p className="pv-sum-hl-who">
                       <VerdictSeal verdict={i.claim.verdict!} size="sm" />
-                      <i className="pv-dot" aria-hidden="true" />
-                      <b>{c?.name}</b>
+                      <CandTag candidate={c} />
                       <span className="pv-grow" />
                       <TimeChip label={fmtTime(videoSeconds(i.claim.start_ms, { offset_s: offset }))} onClick={() => onSeekMs(i.claim.start_ms)} quiet />
                     </p>

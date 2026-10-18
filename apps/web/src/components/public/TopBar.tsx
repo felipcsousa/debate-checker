@@ -3,17 +3,10 @@
 import { memo } from "react";
 import type { Candidate, DebateStatus } from "@debate/shared";
 import { shareDebate } from "@/lib/share";
-import { fmtTime } from "@/lib/format";
+import { STATUS_LABEL, fmtTime } from "@/lib/format";
 import { ThemeToggle } from "../ThemeToggle";
 import { IconShare } from "./ui";
 import { MIN_VIEWERS_SHOWN, Viewers } from "./Viewers";
-
-const STATUS_TEXT: Record<DebateStatus, string> = {
-  idle: "Em breve",
-  live: "Ao vivo",
-  stopping: "Encerrando",
-  ended: "Encerrado",
-};
 
 function ShareButton({ title, candidates }: { title: string; candidates: Candidate[] }) {
   return (
@@ -57,7 +50,7 @@ export const TopBar = memo(function TopBar({
       <span className="pv-grow" />
       <span className={`pv-status is-${status}`}>
         {status === "live" && <span className="pv-live-dot" aria-hidden="true" />}
-        <span>{STATUS_TEXT[status]}</span>
+        <span>{status === "idle" ? "Em breve" : STATUS_LABEL[status]}</span>
         {showClock && elapsedS > 0 && (
           <span className="pv-status-clock" title="Tempo de debate">
             {fmtTime(elapsedS)}

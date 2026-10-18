@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BREAK, VERDICT_LABEL, videoSeconds, type Debate } from "@debate/shared";
+import { BREAK, VERDICT_LABEL, isRunning, videoSeconds, type Debate } from "@debate/shared";
 import { useFeed } from "@/lib/useFeed";
 import { fmtTime, personName } from "@/lib/format";
 import { deriveLive } from "@/lib/live";
@@ -28,7 +28,7 @@ type Phase = "pre" | "live" | "ended";
 const PIN_KEY = "dc-pin";
 
 export function DebateView({ slug, initialDebate }: { slug: string; initialDebate: Debate }) {
-  const { debate, speakerMap, editorLabels, segments, claims, loaded, error, serverNow } = useFeed(slug, initialDebate);
+  const { debate, speakerMaps, segments, claims, loaded, error, serverNow } = useFeed(slug, initialDebate);
   const player = useRef<PlayerHandle>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -45,7 +45,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
 
   // Fase da página. O "agora" da contagem regressiva fica no cliente (PlayerCountdown):
   // o HTML vem de CDN e a fase aqui só depende de dados, então não diverge na hidratação.
-  const phase: Phase = status === "ended" ? "ended" : status === "live" || status === "stopping" || segments.length > 0 ? "live" : "pre";
+  const phase: Phase = status === "ended" ? "ended" : isRunning(status) || segments.length > 0 ? "live" : "pre";
   const skewMs = serverNow ? serverNow.server - serverNow.local : 0;
 
   /* ---------------------------------- player ---------------------------------- */
@@ -92,8 +92,8 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
 
   /* ----------------------------------- dados ----------------------------------- */
 
-  const live = useMemo(() => deriveLive(candidates, segments, claims, speakerMap, editorLabels), [candidates, segments, claims, speakerMap, editorLabels]);
-  const scores = useMemo(() => computeScoreboard(candidates, segments, claims, speakerMap, editorLabels), [candidates, segments, claims, speakerMap, editorLabels]);
+  const live = useMemo(() => deriveLive(candidates, segments, claims, speakerMaps), [candidates, segments, claims, speakerMaps]);
+  const scores = useMemo(() => computeScoreboard(candidates, segments, claims, speakerMaps), [candidates, segments, claims, speakerMaps]);
   const headline = useMemo(() => computeHeadline(scores), [scores]);
 
   const { latest, working } = useMemo(() => {
@@ -145,7 +145,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   const liveLabel = debate.live_speaker;
   // Intervalo detectado no último trecho do mesmo rótulo vence o mapa (anúncios reaproveitam rótulos).
   const lastSegWho = lastSeg && lastSeg.speaker_label === liveLabel ? live.whoBySeg.get(lastSeg.id) ?? null : null;
-  const liveWho = liveLabel ? (lastSegWho === BREAK ? BREAK : speakerMap.get(liveLabel) ?? lastSegWho) : null;
+  const liveWho = liveLabel ? (lastSegWho === BREAK ? BREAK : speakerMaps.map.get(liveLabel) ?? lastSegWho) : null;
   const liveIsBreak = liveWho === BREAK;
   const liveCand = candidates.find((c) => c.id === liveWho) ?? null;
   const liveText = status === "live" && !liveIsBreak ? debate.live_text.trim() : "";
@@ -163,8 +163,6 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
     setReveal({ id, n: ++revealN.current, instant });
   }, []);
   const jumpTo = useCallback((id: number) => openClaim(id), [openClaim]);
-  const pickMarker = jumpTo;
-
   // Link direto para uma checagem (?c=<id>, destino de /d/<slug>/c/<id>): abre a transcrição
   // nela, destaca e leva o vídeo ao trecho (o player guarda o pedido até ficar pronto).
   // Lido uma vez, depois da primeira carga; se a checagem não estiver no feed, ignora.
@@ -304,7 +302,6 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
             offset={offsetS}
             loaded={loaded}
             liveWho={speakingId}
-            isLive={status === "live"}
             reveal={reveal}
             onSeekMs={seekMs}
             onJump={jumpTo}
@@ -324,7 +321,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
                 onOpen={jumpTo}
               />
             )}
-            <Timeline candidates={candidates} markers={markers} spans={spans} totalS={totalS} getTime={getTime} onSeek={seekS} onPick={pickMarker} />
+            <Timeline candidates={candidates} markers={markers} spans={spans} totalS={totalS} getTime={getTime} onSeek={seekS} onPick={jumpTo} />
             <Metrics scores={scores} loaded={loaded} onHow={openHow} />
           </div>
         </div>

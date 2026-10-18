@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useState } from "react";
 import type { Candidate, DebateStatus } from "@debate/shared";
-import { IconLive, IconPin, candVars } from "./ui";
+import { CandTag, IconLive, IconPin, candVars } from "./ui";
 
 /** Atraso (s) em relação à ponta ao vivo a partir do qual oferecemos "Voltar ao vivo". */
 const BEHIND_S = 25;
@@ -108,8 +108,7 @@ export const NowBar = memo(function NowBar({
         <span className="pv-now-eyebrow">{eyebrow}</span>
         {name && (
           <span className="pv-now-who">
-            {who && tone !== "speaking" && <i className="pv-dot" aria-hidden="true" />}
-            <b>{name}</b>
+            <CandTag candidate={who} name={name} dot={!!who && tone !== "speaking"} />
           </span>
         )}
         <span className="pv-grow" />

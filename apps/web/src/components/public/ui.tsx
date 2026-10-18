@@ -191,6 +191,19 @@ export const Avatar = memo(function Avatar({ candidate, size = 40 }: { candidate
   );
 });
 
+/**
+ * Bolinha na cor do candidato + nome em negrito (a cor vem de `--cand`, via candVars no pai).
+ * `name` substitui o nome do candidato (ex.: mediador); `dot={false}` omite a bolinha.
+ */
+export function CandTag({ candidate, name = candidate?.name, dot = true }: { candidate: Candidate | null | undefined; name?: string; dot?: boolean }) {
+  return (
+    <>
+      {dot && <i className="pv-dot" aria-hidden="true" />}
+      <b>{name}</b>
+    </>
+  );
+}
+
 export function TimeChip({ label, onClick, quiet = false }: { label: string; onClick: () => void; quiet?: boolean }) {
   return (
     <button type="button" className={`pv-time ${quiet ? "is-quiet" : ""}`} onClick={onClick} aria-label={`Assistir a partir de ${label}`} title="Assistir este trecho">

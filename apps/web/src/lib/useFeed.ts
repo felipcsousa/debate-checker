@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Claim, Debate, FeedResponse, Segment, SpeakerMapEntry } from "@debate/shared";
+import { buildSpeakerMaps, type Claim, type Debate, type FeedResponse, type Segment, type SpeakerMapEntry } from "@debate/shared";
 import type { LiveResponse } from "./feed";
 
 interface Store {
@@ -236,16 +236,8 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
 
   // Os memos dependem de cada mapa individualmente: se um poll não traz linhas
   // de um tipo, o mapa mantém a identidade e nada daquele tipo é recalculado.
-  const speakerMap = useMemo(
-    () => new Map(Object.values(store.map).map((e) => [e.label, e.person])),
-    [store.map],
-  );
   const mapEntries = useMemo(() => Object.values(store.map), [store.map]);
-  /** rótulos cujo mapa foi definido pelo editor (vence a atribuição por segmento da IA) */
-  const editorLabels = useMemo(
-    () => new Set(Object.values(store.map).filter((e) => e.source === "editor").map((e) => e.label)),
-    [store.map],
-  );
+  const speakerMaps = useMemo(() => buildSpeakerMaps(mapEntries), [mapEntries]);
   const segments = useMemo(
     () => Object.values(store.segments).sort((a, b) => a.start_ms - b.start_ms || a.id - b.id),
     [store.segments],
@@ -255,5 +247,5 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
     [store.claims],
   );
 
-  return { debate: store.debate, speakerMap, editorLabels, mapEntries, segments, claims, loaded, error, serverNow, apply, refresh };
+  return { debate: store.debate, speakerMaps, mapEntries, segments, claims, loaded, error, serverNow, apply, refresh };
 }

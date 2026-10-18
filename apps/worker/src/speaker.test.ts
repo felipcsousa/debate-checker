@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resolveSpeaker, type Candidate } from "@debate/shared";
+import { buildSpeakerMaps, resolveSpeaker, resolveSpeakerSource, type Candidate } from "@debate/shared";
 import { CircuitBreaker, decideSpeaker, formatLabelHistory, isSkippedSpeaker, mapGuess, parseJevAnswer, personName, shouldReanalyzeSkipped, speakerSchema } from "./analysis.ts";
 import { speakerDecision, speakerPrompt } from "./prompts.ts";
 import { capState, decisionResponseSchema } from "./decision.ts";
@@ -10,24 +10,36 @@ const cands: Candidate[] = [
   { id: "bolsonaro", name: "Bolsonaro", color: "#00c", party: "PL 22" },
 ];
 
-test("resolveSpeaker: override > mapa do editor > speaker_ai > mapa da IA > null", () => {
-  const map = new Map([["C", "bolsonaro"]]);
-  const editor = new Set(["C"]);
+test("resolveSpeaker: override > intervalo > mapa do editor > speaker_ai > mapa da IA > null", () => {
+  const ai = { map: new Map([["C", "bolsonaro"]]), editorLabels: new Set<string>() };
+  const editor = { map: ai.map, editorLabels: new Set(["C"]) };
   const base = { speaker_label: "C", speaker_override: null, speaker_ai: null as string | null };
   // nada além do mapa da IA
-  assert.equal(resolveSpeaker(base, map), "bolsonaro");
-  assert.equal(resolveSpeaker(base, map, new Set()), "bolsonaro");
+  assert.equal(resolveSpeaker(base, ai), "bolsonaro");
   // speaker_ai vence o mapa da IA
-  assert.equal(resolveSpeaker({ ...base, speaker_ai: "lula" }, map), "lula");
-  assert.equal(resolveSpeaker({ ...base, speaker_ai: "lula" }, map, new Set()), "lula");
+  assert.equal(resolveSpeaker({ ...base, speaker_ai: "lula" }, ai), "lula");
   // mapa do editor vence speaker_ai
-  assert.equal(resolveSpeaker({ ...base, speaker_ai: "lula" }, map, editor), "bolsonaro");
+  assert.equal(resolveSpeaker({ ...base, speaker_ai: "lula" }, editor), "bolsonaro");
   // override do segmento vence tudo
-  assert.equal(resolveSpeaker({ ...base, speaker_ai: "lula", speaker_override: "mediador" }, map, editor), "mediador");
+  assert.equal(resolveSpeaker({ ...base, speaker_ai: "lula", speaker_override: "mediador" }, editor), "mediador");
   // sem rótulo, sem mapa: só speaker_ai ou null
-  assert.equal(resolveSpeaker({ speaker_label: null, speaker_override: null, speaker_ai: "outro" }, map), "outro");
-  assert.equal(resolveSpeaker({ speaker_label: null, speaker_override: null, speaker_ai: null }, map), null);
-  assert.equal(resolveSpeaker({ speaker_label: "Z", speaker_override: null }, map), null);
+  assert.equal(resolveSpeaker({ speaker_label: null, speaker_override: null, speaker_ai: "outro" }, ai), "outro");
+  assert.equal(resolveSpeaker({ speaker_label: null, speaker_override: null, speaker_ai: null }, ai), null);
+  assert.equal(resolveSpeaker({ speaker_label: "Z", speaker_override: null }, ai), null);
+});
+
+test("resolveSpeakerSource: informa a regra; intervalo vence o mapa do editor", () => {
+  const maps = buildSpeakerMaps([
+    { label: "C", person: "bolsonaro", source: "editor" },
+    { label: "D", person: "lula", source: "ai" },
+  ]);
+  assert.deepEqual([...maps.editorLabels], ["C"]);
+  assert.deepEqual(resolveSpeakerSource({ speaker_label: "C", speaker_override: "lula", speaker_ai: null }, maps), { person: "lula", source: "override" });
+  assert.deepEqual(resolveSpeakerSource({ speaker_label: "C", speaker_override: null, speaker_ai: "intervalo" }, maps), { person: "intervalo", source: "break" });
+  assert.deepEqual(resolveSpeakerSource({ speaker_label: "C", speaker_override: null, speaker_ai: "lula" }, maps), { person: "bolsonaro", source: "label-editor" });
+  assert.deepEqual(resolveSpeakerSource({ speaker_label: "D", speaker_override: null, speaker_ai: "mediador" }, maps), { person: "mediador", source: "ai" });
+  assert.deepEqual(resolveSpeakerSource({ speaker_label: "D", speaker_override: null, speaker_ai: null }, maps), { person: "lula", source: "label-ai" });
+  assert.deepEqual(resolveSpeakerSource({ speaker_label: "Z", speaker_override: null, speaker_ai: null }, maps), { person: null, source: null });
 });
 
 test("speakerSchema: aceita confiança em 0-1, string e porcentagem; razão opcional", () => {
@@ -65,7 +77,7 @@ test("formatLabelHistory e speakerPrompt", () => {
 });
 
 test("shouldReanalyzeSkipped cobre o caminho novo (speaker_ai/override virando candidato)", () => {
-  const map = new Map([["C", "mediador"]]);
+  const map = { map: new Map([["C", "mediador"]]), editorLabels: new Set<string>() };
   // pulado como mediador pelo mapa; IA ou editor corrigem para candidato → reanalisa
   assert.equal(shouldReanalyzeSkipped(resolveSpeaker({ speaker_label: "C", speaker_override: null, speaker_ai: "lula" }, map), cands), true);
   assert.equal(shouldReanalyzeSkipped(resolveSpeaker({ speaker_label: "C", speaker_override: "bolsonaro", speaker_ai: "mediador" }, map), cands), true);
@@ -198,7 +210,7 @@ test("intervalo: pulado da análise como mediador/outro; nunca reanalisado; nome
   assert.equal(isSkippedSpeaker(null), false);
   assert.equal(shouldReanalyzeSkipped("intervalo", cands), false);
   // speaker_ai = intervalo vence o mapa de rótulo da IA
-  assert.equal(resolveSpeaker({ speaker_label: "C", speaker_override: null, speaker_ai: "intervalo" }, new Map([["C", "lula"]])), "intervalo");
+  assert.equal(resolveSpeaker({ speaker_label: "C", speaker_override: null, speaker_ai: "intervalo" }, buildSpeakerMaps([{ label: "C", person: "lula", source: "ai" }])), "intervalo");
   assert.equal(personName("intervalo", "C", cands), "Intervalo comercial");
   assert.equal(formatLabelHistory([{ person: "intervalo", n: 2 }], cands), "Intervalo (2 falas)");
 });

@@ -5,7 +5,7 @@ import { VERDICT_LABEL, videoSeconds, type Candidate } from "@debate/shared";
 import { fmtTime } from "@/lib/format";
 import type { ClaimItem } from "@/lib/live";
 import { ShareClaimButton } from "./Cards";
-import { IconChevron, TimeChip, VerdictSeal, candVars } from "./ui";
+import { CandTag, IconChevron, TimeChip, VerdictSeal, candVars } from "./ui";
 
 /**
  * Última checagem concluída, em destaque no topo da coluna ao vivo. Quando chega um
@@ -81,8 +81,7 @@ export const Spotlight = memo(function Spotlight({
           <div className="pv-spot-main">
             <p className="pv-spot-who">
               {c.verdict && <VerdictSeal verdict={c.verdict} size="sm" />}
-              <i className="pv-dot" aria-hidden="true" />
-              <b>{cand?.name}</b>
+              <CandTag candidate={cand} />
               <span className="pv-grow" />
               <TimeChip label={fmtTime(videoSeconds(c.start_ms, { offset_s: offset }))} onClick={() => onSeekMs(c.start_ms)} quiet />
             </p>

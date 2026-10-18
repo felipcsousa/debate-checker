@@ -1,14 +1,13 @@
 "use client";
 
 import { memo, type CSSProperties } from "react";
-import type { Verdict } from "@debate/shared";
-import { fmtTime } from "@/lib/format";
+import { fmtTime, orderVerdicts } from "@/lib/format";
 import { initials } from "@/lib/color";
 import type { CandidateScore, Headline } from "@/lib/score";
 import { Avatar, IconInfo, VERDICT_ICON, VERDICT_SHORT, candVars, fmtPct } from "./ui";
 
 /** Ordem do placar de vereditos: o que pesa contra primeiro. */
-const TALLY: Verdict[] = ["falso", "enganoso", "impreciso", "verdadeiro", "sem_dados"];
+const TALLY = orderVerdicts({ falso: 0, enganoso: 1, impreciso: 2, verdadeiro: 3, sem_dados: 4 });
 
 export function Tally({ score, compact = false }: { score: CandidateScore; compact?: boolean }) {
   const items = TALLY.filter((v) => score.verdicts[v] > 0);

@@ -2,7 +2,7 @@
 
 import pLimit from "p-limit";
 import { z } from "zod";
-import { BREAK, MEDIATOR, OTHER, resolveSpeaker, type Candidate, type Quality, type Source, type Verdict } from "@debate/shared";
+import { BREAK, MEDIATOR, OTHER, VERDICTS, resolveSpeaker, type Candidate, type SpeakerMaps, type Quality, type Source, type Verdict } from "@debate/shared";
 import * as db from "./db.ts";
 import { chatJson, type UrlCitation } from "./llm.ts";
 import { errMsg, log, sleep } from "./log.ts";
@@ -53,7 +53,6 @@ export const extractionSchema = z.object({
     }),
   ),
 });
-export const VERDICTS = ["verdadeiro", "falso", "impreciso", "enganoso", "sem_dados"] as const;
 export const factSchema = z.object({
   verdict: z.preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase().replace(/\s+/g, "_") : v), z.enum(VERDICTS)),
   explanation: z.string().min(1),
@@ -420,9 +419,9 @@ export class Analyzer {
       if (skipped.length) {
         const debate = await db.getDebate(this.debateId);
         if (debate) {
-          const { map, editorLabels } = await db.getSpeakerMaps(this.debateId);
+          const maps = await db.getSpeakerMaps(this.debateId);
           for (const sg of skipped) {
-            if (inflightSegments.has(sg.id) || !shouldReanalyzeSkipped(resolveSpeaker(sg, map, editorLabels), debate.candidates)) continue;
+            if (inflightSegments.has(sg.id) || !shouldReanalyzeSkipped(resolveSpeaker(sg, maps), debate.candidates)) continue;
             if (!(await db.resetSegmentPending(sg.id))) continue;
             log("sweep", `segmento ${sg.id} pulado, mas o falante agora é candidato; reanalisando`);
             this.enqueueSegment(sg.id);
@@ -438,10 +437,10 @@ export class Analyzer {
     }
   }
 
-  private async contextLines(debateId: number, beforeMs: number, limit: number, candidates: Candidate[], maps: db.SpeakerMaps) {
+  private async contextLines(debateId: number, beforeMs: number, limit: number, candidates: Candidate[], maps: SpeakerMaps) {
     const prev = await db.previousSegments(debateId, beforeMs, limit);
     return prev.map((p) => {
-      const person = resolveSpeaker(p, maps.map, maps.editorLabels);
+      const person = resolveSpeaker(p, maps);
       return { seg: p, person, line: { who: personName(person, p.speaker_label, candidates), text: p.text } satisfies ContextLine };
     });
   }
@@ -538,7 +537,7 @@ export class Analyzer {
     const debate = await db.getDebate(this.debateId);
     if (!debate) return;
     const maps = await db.getSpeakerMaps(this.debateId);
-    const person = resolveSpeaker(seg, maps.map, maps.editorLabels);
+    const person = resolveSpeaker(seg, maps);
     if (isSkippedSpeaker(person)) {
       await db.setSegmentResult(segmentId, "skipped", null);
       log("analysis", `seg ${segmentId}: ${person} — pulado`);
@@ -625,7 +624,7 @@ export class Analyzer {
     const seg = await db.getSegment(segmentId);
     if (!seg) return personName(null, null, []);
     const [debate, maps] = await Promise.all([db.getDebate(this.debateId), db.getSpeakerMaps(this.debateId)]);
-    return personName(resolveSpeaker(seg, maps.map, maps.editorLabels), seg.speaker_label, debate?.candidates ?? []);
+    return personName(resolveSpeaker(seg, maps), seg.speaker_label, debate?.candidates ?? []);
   }
 
   private async runClaim(claimId: number): Promise<void> {

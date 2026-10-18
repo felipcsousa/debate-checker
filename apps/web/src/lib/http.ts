@@ -25,13 +25,6 @@ export function requireEditor(req: Request): Response | null {
   return null;
 }
 
-/** true se o x-editor-token é válido (sem gerar resposta de erro). */
-export function isEditor(req: Request): boolean {
-  const expected = process.env.EDITOR_TOKEN;
-  if (!expected) return false;
-  return timingSafeEqual(digest(req.headers.get("x-editor-token") ?? ""), digest(expected));
-}
-
 export async function readBody(req: Request): Promise<Record<string, unknown> | null> {
   try {
     const body = await req.json();
