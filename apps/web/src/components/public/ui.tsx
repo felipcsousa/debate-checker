@@ -96,6 +96,16 @@ export const IconShare = (p: IconProps) => (
     <path d="M12 3.5v11M7.5 8 12 3.5 16.5 8M5 12.5v6a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-6" />
   </Svg>
 );
+export const IconExpand = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+  </Svg>
+);
+export const IconContract = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+  </Svg>
+);
 export const IconWhatsApp = (p: IconProps) => (
   <Svg {...p}>
     <path d="M3.5 20.5 5 16A8.5 8.5 0 1 1 8.2 19z" />

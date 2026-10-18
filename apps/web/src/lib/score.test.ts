@@ -54,6 +54,7 @@ const claim = (segment: Segment, verdict: Verdict, over: Partial<Claim> = {}): C
   explanation: null,
   sources: [],
   confidence: null,
+  check_ms: null,
   edited_by_editor: false,
   rev: 1,
   ...over,
@@ -324,6 +325,20 @@ test("computeHeadline: aguardando com menos de 3 falas avaliadas", () => {
   // um só candidato com nota
   assert.deepEqual(computeHeadline(computeScoreboard(cands, segsFor("lula", 5, {}), [], maps)), { kind: "waiting" });
   assert.deepEqual(computeHeadline([]), { kind: "waiting" });
+});
+
+test("computeHeadline: debate parado (idle) vira pré-debate com o horário previsto", () => {
+  const few = [...segsFor("lula", 2, {}), ...segsFor("bolsonaro", 5, {})];
+  const sc = computeScoreboard(cands, few, [], maps);
+  assert.deepEqual(computeHeadline(sc, "idle", "2026-10-24T23:00:00Z"), { kind: "pre", startsAt: "2026-10-24T23:00:00Z" });
+  assert.deepEqual(computeHeadline([], "idle"), { kind: "pre", startsAt: null });
+  // ao vivo continua "waiting"
+  assert.deepEqual(computeHeadline(sc, "live", "2026-10-24T23:00:00Z"), { kind: "waiting" });
+  // encerrado sem avaliações suficientes: nunca "avaliando as primeiras falas"
+  assert.deepEqual(computeHeadline(sc, "ended"), { kind: "insufficient" });
+  // idle com avaliações suficientes (ex.: reprocessamento) mostra o placar normalmente
+  const same = [...segsFor("lula", 4, {}), ...segsFor("bolsonaro", 4, {})];
+  assert.deepEqual(computeHeadline(computeScoreboard(cands, same, [], maps), "idle"), { kind: "tie" });
 });
 
 test("computeHeadline: empate técnico e liderança", () => {

@@ -4,8 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BREAK, VERDICT_LABEL, isRunning, videoSeconds, type Debate } from "@debate/shared";
 import { useFeed } from "@/lib/useFeed";
 import { useAudience } from "@/lib/useAudience";
+import { useTvMode } from "@/lib/useTvMode";
 import { fmtTime, personName } from "@/lib/format";
 import { deriveLive } from "@/lib/live";
+import { checkPace } from "@/lib/pace";
 import { computeHeadline, computeScoreboard } from "@/lib/score";
 import { YouTubePlayer, type PlayerHandle } from "./YouTubePlayer";
 import { AI_NOTICE } from "./Shared";
@@ -20,6 +22,7 @@ import { PlayerCountdown } from "./public/PlayerCountdown";
 import { Summary } from "./public/Summary";
 import { HowModal } from "./public/HowModal";
 import { Toast } from "./public/Toast";
+import { TvTicker } from "./public/TvTicker";
 import { IconInfo } from "./public/ui";
 import { isWorking } from "./public/Cards";
 
@@ -46,6 +49,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   const offsetS = debate.offset_s;
   const status = debate.status;
   const audience = useAudience(slug, status, debate.starts_at);
+  const { tv, toggle: toggleTv } = useTvMode();
 
   // Fase da página. O "agora" da contagem regressiva fica no cliente (PlayerCountdown):
   // o HTML vem de CDN e a fase aqui só depende de dados, então não diverge na hidratação.
@@ -57,7 +61,8 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   /** No celular, se o vídeo saiu da tela (não fixado), traz de volta ao tocar num horário. */
   const showPlayer = useCallback(() => {
     const box = playerBoxRef.current;
-    if (!box || window.innerWidth >= 1024) return;
+    // Modo TV: o vídeo sempre está à vista (lido do DOM para não mudar a identidade do callback).
+    if (!box || rootRef.current?.dataset.mode === "tv" || window.innerWidth >= 1024) return;
     const r = box.getBoundingClientRect();
     if (r.bottom < 40 || r.top > window.innerHeight - 40) {
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -98,7 +103,8 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
 
   const live = useMemo(() => deriveLive(candidates, segments, claims, speakerMaps), [candidates, segments, claims, speakerMaps]);
   const scores = useMemo(() => computeScoreboard(candidates, segments, claims, speakerMaps), [candidates, segments, claims, speakerMaps]);
-  const headline = useMemo(() => computeHeadline(scores), [scores]);
+  const paceMs = useMemo(() => checkPace(claims), [claims]);
+  const headline = useMemo(() => computeHeadline(scores, status, debate.starts_at), [scores, status, debate.starts_at]);
 
   const { latest, working } = useMemo(() => {
     let latest = null as (typeof live.claimItems)[number] | null;
@@ -248,6 +254,11 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
     const root = rootRef.current;
     const stage = stageRef.current;
     if (!root || !stage) return;
+    // Modo TV: nada gruda (palco estático, faixa "falando agora" oculta).
+    if (tv) {
+      root.style.setProperty("--pv-stick", "0px");
+      return;
+    }
     const now = stage.querySelector<HTMLElement>(".pv-now");
     const measure = () => {
       let h = 0;
@@ -264,14 +275,23 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
       ro?.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [phase, pinned, pane]);
+  }, [phase, pinned, pane, tv]);
 
   const playerEl = <YouTubePlayer videoId={debate.youtube_id} ref={player} />;
   const cols = candidates.length;
 
   return (
-    <div ref={rootRef} className="pv pv-room" data-phase={phase} data-pane={pane} data-pin={pinned ? "on" : "off"} data-cols={cols}>
-      <TopBar title={debate.title} candidates={candidates} status={status} elapsedS={elapsedS} showClock={phase === "live"} viewers={audience} />
+    <div ref={rootRef} className="pv pv-room" data-phase={phase} data-pane={pane} data-pin={pinned ? "on" : "off"} data-cols={cols} data-mode={tv ? "tv" : undefined}>
+      <TopBar
+        title={debate.title}
+        candidates={candidates}
+        status={status}
+        elapsedS={elapsedS}
+        showClock={phase === "live"}
+        viewers={audience}
+        tv={tv}
+        onToggleTv={toggleTv}
+      />
 
       {error && loaded && (
         <p className="pv-conn" role="status">
@@ -279,7 +299,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
         </p>
       )}
 
-      <Scorebar scores={scores} headline={headline} loaded={loaded} speakingId={speakingId} onHow={openHow} />
+      <Scorebar scores={scores} headline={headline} loaded={loaded} speakingId={speakingId} skewMs={skewMs} onHow={openHow} />
 
       <div className="pv-main">
         <div className="pv-stagecol">
@@ -337,7 +357,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
             onSeekMs={seekMs}
             onJump={jumpTo}
           >
-            <Spotlight item={latest} loaded={loaded} working={working} candidates={candidates} offset={offsetS} onSeekMs={seekMs} onOpen={jumpTo} />
+            <Spotlight item={latest} loaded={loaded} working={working} paceMs={paceMs} candidates={candidates} offset={offsetS} onSeekMs={seekMs} onOpen={jumpTo} />
           </Feed>
 
           <div id="score" className="pv-pane-score">
@@ -357,6 +377,8 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
           </div>
         </div>
       </div>
+
+      {tv && <TvTicker item={latest} candidates={candidates} />}
 
       <HowModal open={howOpen} onClose={closeHow} />
       <Toast />

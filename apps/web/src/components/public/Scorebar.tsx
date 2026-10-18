@@ -1,8 +1,9 @@
 "use client";
 
-import { memo, type CSSProperties } from "react";
+import { memo, useEffect, useState, type CSSProperties } from "react";
 import { fmtTime, orderVerdicts } from "@/lib/format";
 import { initials } from "@/lib/color";
+import { preDebateText } from "@/lib/live";
 import type { CandidateScore, Headline } from "@/lib/score";
 import { Avatar, IconInfo, VERDICT_ICON, VERDICT_SHORT, candVars, fmtPct } from "./ui";
 
@@ -61,8 +62,30 @@ function CandBlock({ score, side, loaded, speaking }: { score: CandidateScore; s
   );
 }
 
-function HeadlineText({ headline }: { headline: Headline }) {
-  if (headline.kind === "waiting") return <>Aguardando as primeiras falas</>;
+/**
+ * "Hoje"/"amanhã" depende do relógio: null até montar (o HTML vem da CDN e não pode congelar um
+ * "agora"), depois confere a cada minuto. Corrigido pelo relógio do servidor (`skewMs`).
+ */
+function useNowMinute(skewMs: number): number | null {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    const tick = () => setNow(Date.now() + skewMs);
+    tick();
+    const t = setInterval(tick, 60_000);
+    return () => clearInterval(t);
+  }, [skewMs]);
+  return now;
+}
+
+function PreHeadline({ startsAt, skewMs }: { startsAt: string | null; skewMs: number }) {
+  const now = useNowMinute(skewMs);
+  return <>{preDebateText(startsAt, now)}</>;
+}
+
+function HeadlineText({ headline, skewMs }: { headline: Headline; skewMs: number }) {
+  if (headline.kind === "pre") return <PreHeadline startsAt={headline.startsAt} skewMs={skewMs} />;
+  if (headline.kind === "waiting") return <>Avaliando as primeiras falas</>;
+  if (headline.kind === "insufficient") return <>Sem avaliações suficientes</>;
   if (headline.kind === "tie") return <>Empate técnico</>;
   const { leader, diff } = headline;
   return (
@@ -117,6 +140,7 @@ export const Scorebar = memo(function Scorebar({
   headline,
   loaded,
   speakingId,
+  skewMs,
   onHow,
 }: {
   scores: CandidateScore[];
@@ -124,6 +148,8 @@ export const Scorebar = memo(function Scorebar({
   loaded: boolean;
   /** candidato com a palavra agora (ao vivo) */
   speakingId: string | null;
+  /** diferença servidor − cliente (ms), para o horário previsto do debate */
+  skewMs: number;
   onHow: () => void;
 }) {
   const first = scores[0];
@@ -137,7 +163,7 @@ export const Scorebar = memo(function Scorebar({
         <div className="pv-score-mid">
           <p className="pv-score-eyebrow">Placar do debate</p>
           <p className="pv-headline" role="status" aria-live="polite">
-            {loaded ? <HeadlineText headline={headline} /> : <span className="pv-dim">Carregando placar…</span>}
+            {loaded ? <HeadlineText headline={headline} skewMs={skewMs} /> : <span className="pv-dim">Carregando placar…</span>}
           </p>
           <Scale scores={scores} loaded={loaded} />
           {middle.length > 0 && (

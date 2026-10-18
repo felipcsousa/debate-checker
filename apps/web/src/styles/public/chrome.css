@@ -128,6 +128,20 @@
   }
 }
 
+/* botão do Modo TV (tela cheia): só de 720px para cima, não existe no celular */
+.pv-top .pv-tvbtn {
+  display: none;
+}
+@media (min-width: 720px) {
+  .pv-top .pv-tvbtn {
+    display: inline-grid;
+  }
+}
+/* se o modo estiver ligado numa tela estreita, a saída continua à vista */
+.pv-top .pv-tvbtn[aria-pressed="true"] {
+  display: inline-grid;
+}
+
 /* resultado final: botões de compartilhar */
 .pv-sum-share {
   display: flex;

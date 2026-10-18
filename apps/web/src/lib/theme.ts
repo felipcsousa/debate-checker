@@ -18,14 +18,25 @@ export function readTheme(): Theme {
   return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
 }
 
-export function applyTheme(t: Theme) {
+/** Pinta o tema no <html> e na cor da barra do navegador, sem guardar nada. */
+function paintTheme(t: Theme) {
   const d = document.documentElement;
   d.setAttribute("data-theme", t);
   d.style.colorScheme = t;
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", THEME_COLOR[t]));
+}
+
+/** Escolha do visitante: pinta e guarda no localStorage. */
+export function applyTheme(t: Theme) {
+  paintTheme(t);
   try {
     localStorage.setItem(THEME_KEY, t);
   } catch {
     /* sem armazenamento: vale só nesta visita */
   }
+}
+
+/** Tema só visual (ex.: Modo TV): não toca no localStorage; quem chamou restaura com outro paintTheme. */
+export function previewTheme(t: Theme) {
+  paintTheme(t);
 }

@@ -6,7 +6,7 @@ import { debatePayload } from "@/lib/share";
 import { STATUS_LABEL, fmtTime } from "@/lib/format";
 import { ThemeToggle } from "../ThemeToggle";
 import { ShareMenu } from "./ShareMenu";
-import { IconShare } from "./ui";
+import { IconContract, IconExpand, IconShare } from "./ui";
 import { Viewers } from "./Viewers";
 
 function ShareButton({ title, candidates }: { title: string; candidates: Candidate[] }) {
@@ -30,6 +30,8 @@ export const TopBar = memo(function TopBar({
   elapsedS,
   showClock,
   viewers,
+  tv,
+  onToggleTv,
 }: {
   title: string;
   candidates: Candidate[];
@@ -37,6 +39,9 @@ export const TopBar = memo(function TopBar({
   elapsedS: number;
   showClock: boolean;
   viewers: { count: number; waiting: boolean } | null;
+  /** Modo TV ligado */
+  tv: boolean;
+  onToggleTv: () => void;
 }) {
   return (
     <header className="pv-top">
@@ -48,18 +53,30 @@ export const TopBar = memo(function TopBar({
       </a>
       <h1 className="pv-title">{title}</h1>
       <span className="pv-grow" />
-      <span className={`pv-status is-${status}`}>
-        {status === "live" && <span className="pv-live-dot" aria-hidden="true" />}
-        <span>{status === "idle" ? "Em breve" : STATUS_LABEL[status]}</span>
-        {showClock && elapsedS > 0 && (
-          <span className="pv-status-clock" title="Tempo de debate">
-            {fmtTime(elapsedS)}
-          </span>
-        )}
-      </span>
+      {status !== "idle" && (
+        <span className={`pv-status is-${status}`}>
+          {status === "live" && <span className="pv-live-dot" aria-hidden="true" />}
+          <span>{STATUS_LABEL[status]}</span>
+          {showClock && elapsedS > 0 && (
+            <span className="pv-status-clock" title="Tempo de debate">
+              {fmtTime(elapsedS)}
+            </span>
+          )}
+        </span>
+      )}
       {viewers && <Viewers count={viewers.count} waiting={viewers.waiting} />}
       <ShareButton title={title} candidates={candidates} />
       <ThemeToggle className="pv-iconbtn pv-theme" />
+      <button
+        type="button"
+        className="pv-iconbtn pv-tvbtn"
+        aria-pressed={tv}
+        aria-label="Tela cheia"
+        title={tv ? "Sair da tela cheia (Esc)" : "Tela cheia (F)"}
+        onClick={onToggleTv}
+      >
+        {tv ? <IconContract size={17} /> : <IconExpand size={17} />}
+      </button>
     </header>
   );
 });

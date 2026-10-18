@@ -54,6 +54,19 @@
   font-weight: 650;
   color: var(--pv-ink-3);
 }
+/* Ritmo das checagens: linha discreta logo abaixo do cartão. */
+.pv-spot-pace {
+  margin: -6px var(--pv-col) 14px;
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--pv-ink-3);
+  cursor: help;
+}
+.pv-spot.is-waiting + .pv-spot-pace {
+  margin-top: -8px;
+}
 .pv-spot-body {
   display: grid;
   gap: 8px;

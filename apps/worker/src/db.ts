@@ -322,7 +322,8 @@ export async function finishClaim(
 ): Promise<boolean> {
   const r = await q(
     `UPDATE claims SET status = 'done', verdict = $2, explanation = $3, sources = $4::jsonb, confidence = $5,
-            duplicate_of = COALESCE($6, duplicate_of)
+            duplicate_of = COALESCE($6, duplicate_of),
+            check_ms = LEAST(2147483647, GREATEST(0, EXTRACT(EPOCH FROM (now() - (SELECT created_at FROM segments WHERE id = claims.segment_id))) * 1000))::int
       WHERE id = $1 AND status IN ('pending','checking') AND NOT edited_by_editor`,
     [id, f.verdict, f.explanation, JSON.stringify(f.sources), f.confidence, f.duplicateOf ?? null],
   );

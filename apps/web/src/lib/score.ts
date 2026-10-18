@@ -1,4 +1,4 @@
-import { resolveSpeaker, type Candidate, type SpeakerMaps, type Claim, type Quality, type Segment, type Verdict } from "@debate/shared";
+import { resolveSpeaker, type Candidate, type DebateStatus, type SpeakerMaps, type Claim, type Quality, type Segment, type Verdict } from "@debate/shared";
 
 export type MetricKey = "veracity" | "direct" | "substance" | "clarity" | "respect";
 
@@ -253,21 +253,28 @@ export function computeScoreboard(
 }
 
 export type Headline =
+  /** debate ainda não começou (status "idle"): o horário previsto vem em `startsAt` */
+  | { kind: "pre"; startsAt: string | null }
+  /** ao vivo, mas sem falas avaliadas o bastante */
   | { kind: "waiting" }
+  /** debate encerrado sem falas avaliadas o bastante para um placar */
+  | { kind: "insufficient" }
   | { kind: "tie" }
   | { kind: "lead"; leader: CandidateScore; diff: number };
 
 /**
  * Manchete do placar: quem lidera e por quantos pontos. Precisa de 2+ candidatos com nota e de
  * ao menos MIN_SEGMENTS falas avaliadas nos dois primeiros; o limite de empate técnico é
- * max(3, 10 / raiz(n)), com n = menor número de falas avaliadas entre os dois.
+ * max(3, 10 / raiz(n)), com n = menor número de falas avaliadas entre os dois. Sem isso, a manchete
+ * é "pre" se o debate está parado (idle), "insufficient" se já acabou ou "waiting" se está no ar.
  */
-export function computeHeadline(scores: CandidateScore[]): Headline {
+export function computeHeadline(scores: CandidateScore[], status?: DebateStatus, startsAt: string | null = null): Headline {
+  const waiting: Headline = status === "idle" ? { kind: "pre", startsAt } : status === "ended" ? { kind: "insufficient" } : { kind: "waiting" };
   const ranked = scores.filter((s) => s.overall != null).sort((a, b) => b.overall! - a.overall!);
-  if (ranked.length < 2) return { kind: "waiting" };
+  if (ranked.length < 2) return waiting;
   const [first, second] = ranked;
   const nMin = Math.min(first.evaluated, second.evaluated);
-  if (nMin < MIN_SEGMENTS) return { kind: "waiting" };
+  if (nMin < MIN_SEGMENTS) return waiting;
   // Compara as notas como são exibidas (arredondadas), para a manchete bater com a barra.
   const diff = Math.round(first.overall!) - Math.round(second.overall!);
   if (diff < Math.max(3, 10 / Math.sqrt(nMin))) return { kind: "tie" };

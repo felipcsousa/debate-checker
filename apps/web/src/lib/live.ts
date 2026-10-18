@@ -169,6 +169,8 @@ export interface BrtParts {
   time: string;
   /** dia civil em Brasília, para comparar "hoje"/"amanhã" */
   dayKey: number;
+  /** "24/10" */
+  dayMonth: string;
 }
 
 /** Formata sem Intl (servidor e navegador dão exatamente o mesmo texto: sem divergência de hidratação). */
@@ -182,5 +184,20 @@ export function brtParts(ms: number): BrtParts {
     month: MONTHS[d.getUTCMonth()],
     time: m ? `${h}h${String(m).padStart(2, "0")}` : `${h}h`,
     dayKey: Math.floor((ms + BRT_OFFSET_MS) / 86_400_000),
+    dayMonth: `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}`,
   };
+}
+
+/**
+ * Texto do placar antes do debate começar. Sem `now` (renderização no servidor/CDN e primeiro
+ * render do cliente) assume "hoje", para não depender do relógio e não divergir na hidratação.
+ * Horário já passado e debate ainda parado: "começa em breve".
+ */
+export function preDebateText(startsAt: string | null, now: number | null): string {
+  const start = startsAt ? Date.parse(startsAt) : NaN;
+  if (!Number.isFinite(start)) return "Pré-debate";
+  if (now != null && start <= now) return "Pré-debate · começa em breve";
+  const when = brtParts(start);
+  if (now == null || brtParts(now).dayKey === when.dayKey) return `Pré-debate · começa às ${when.time}`;
+  return `Pré-debate · ${when.dayMonth} às ${when.time}`;
 }

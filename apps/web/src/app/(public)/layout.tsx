@@ -1,6 +1,6 @@
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
-// Ordem da cascata: não reordenar (responsive.css por último sobrepõe as seções).
+// Ordem da cascata: não reordenar (responsive.css sobrepõe as seções; tv.css, o Modo TV, vai por último).
 import "@/styles/public/tokens.css";
 import "@/styles/public/base.css";
 import "@/styles/public/scoreboard.css";
@@ -12,6 +12,7 @@ import "@/styles/public/timeline.css";
 import "@/styles/public/metrics.css";
 import "@/styles/public/chrome.css";
 import "@/styles/public/responsive.css";
+import "@/styles/public/tv.css";
 
 // Fontes hospedadas junto do app (OFL; sem depender de rede no build ou no navegador).
 // Source Serif 4: títulos, manchete e citações. Libre Franklin: interface e números (tabulares).
