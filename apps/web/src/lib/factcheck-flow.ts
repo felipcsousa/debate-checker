@@ -1,0 +1,449 @@
+/**
+ * Máquina de estados pura da redação (docs/redes.md, 2.3). Não toca em banco nem em rede:
+ * recebe o estado atual da checagem, quem age e o que pediu, e devolve o que gravar (campos + evento)
+ * ou o erro. `lib/factchecks-editor.ts` aplica o resultado dentro de uma transação.
+ *
+ *   triage    → checking (assign) | discarded (discard)
+ *   checking  → review (submit) | triage (unassign) | discarded (discard)
+ *   review    → published (publish; reviewer ≠ assignee, salvo chefe) | checking (return, com nota)
+ *   published → published (correct, com nota pública)
+ *   discarded → triage (reopen)
+ *   qualquer estado não descartado: recheck (pede nova checagem à IA); qualquer estado: note
+ */
+import { isVerdict, type FactEventKind, type FactStatus, type Source, type Verdict } from "@debate/shared";
+
+export type Role = "editor" | "chefe";
+export interface Actor {
+  name: string;
+  role: Role;
+}
+
+export const FACT_ACTIONS = [
+  "assign", "unassign", "edit", "submit", "return", "publish", "correct", "discard", "reopen", "recheck", "note",
+] as const;
+export type FactAction = (typeof FACT_ACTIONS)[number];
+export function isFactAction(v: unknown): v is FactAction {
+  return typeof v === "string" && (FACT_ACTIONS as readonly string[]).includes(v);
+}
+
+export const LIMITS = {
+  claim: 600,
+  topic: 60,
+  headline: 140,
+  explanation: 1500,
+  note: 1000,
+  sources: 20,
+  sourceTitle: 200,
+  sourceUrl: 2000,
+} as const;
+
+/** Campos editoriais: o que a redação escreve (a IA nunca toca neles). */
+export interface EditableFields {
+  claim: string;
+  topic: string | null;
+  verdict: Verdict | null;
+  headline: string | null;
+  explanation: string | null;
+  sources: Source[];
+}
+export type FieldsPatch = Partial<EditableFields>;
+export const EDITABLE_KEYS = ["claim", "topic", "verdict", "headline", "explanation", "sources"] as const;
+
+export interface FlowState extends EditableFields {
+  status: FactStatus;
+  assignee: string | null;
+  reviewer: string | null;
+}
+
+/** O que a transição manda gravar. Só estas colunas são tocadas. */
+export interface FlowSet extends FieldsPatch {
+  status?: FactStatus;
+  assignee?: string | null;
+  reviewer?: string | null;
+  discard_reason?: string | null;
+  ai_status?: "pending";
+  ai_error?: null;
+}
+
+export interface FlowEvent {
+  kind: FactEventKind;
+  note: string | null;
+  diff: Record<string, unknown> | null;
+  public: boolean;
+}
+
+export type FlowResult =
+  | { ok: true; set: FlowSet; event: FlowEvent | null; needsSlug: boolean; setPublishedAt: boolean }
+  | { ok: false; status: 400 | 403 | 409 | 422; error: string };
+
+export interface FlowInput {
+  fields?: unknown;
+  note?: unknown;
+}
+
+/** Ações que mudam texto e por isso exigem a `base` (editorial_hash) lida; as demais são protegidas pelo próprio estado. */
+export const REV_REQUIRED: ReadonlySet<FactAction> = new Set(["edit", "submit", "return", "publish", "correct"]);
+
+// ---------------------------------------------------------------------------
+// Validação de campos
+// ---------------------------------------------------------------------------
+
+export function isHttpUrl(v: string): boolean {
+  if (v.length > LIMITS.sourceUrl || /\s/.test(v)) return false;
+  try {
+    const u = new URL(v);
+    return (u.protocol === "http:" || u.protocol === "https:") && u.hostname.includes(".");
+  } catch {
+    return false;
+  }
+}
+
+function optText(v: unknown, max: number, label: string): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (v === null) return { ok: true, value: null };
+  if (typeof v !== "string") return { ok: false, error: `${label} deve ser texto.` };
+  const t = v.trim();
+  if (t.length > max) return { ok: false, error: `${label} passa de ${max} caracteres.` };
+  return { ok: true, value: t || null };
+}
+
+/** Valida e normaliza um `fields` vindo do cliente. Chaves desconhecidas são ignoradas. */
+export function parseFields(raw: unknown): { ok: true; fields: FieldsPatch } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true, fields: {} };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "fields deve ser um objeto." };
+  const r = raw as Record<string, unknown>;
+  const out: FieldsPatch = {};
+
+  if (r.claim !== undefined) {
+    const v = optText(r.claim, LIMITS.claim, "A afirmação");
+    if (!v.ok) return v;
+    if (!v.value) return { ok: false, error: "A afirmação não pode ficar vazia." };
+    out.claim = v.value;
+  }
+  if (r.topic !== undefined) {
+    const v = optText(r.topic, LIMITS.topic, "O tema");
+    if (!v.ok) return v;
+    out.topic = v.value;
+  }
+  if (r.verdict !== undefined) {
+    if (r.verdict !== null && !isVerdict(r.verdict)) return { ok: false, error: "Veredito inválido." };
+    out.verdict = r.verdict;
+  }
+  if (r.headline !== undefined) {
+    const v = optText(r.headline, LIMITS.headline, "O título");
+    if (!v.ok) return v;
+    out.headline = v.value;
+  }
+  if (r.explanation !== undefined) {
+    const v = optText(r.explanation, LIMITS.explanation, "A explicação");
+    if (!v.ok) return v;
+    out.explanation = v.value;
+  }
+  if (r.sources !== undefined) {
+    if (!Array.isArray(r.sources)) return { ok: false, error: "sources deve ser uma lista." };
+    if (r.sources.length > LIMITS.sources) return { ok: false, error: `No máximo ${LIMITS.sources} fontes.` };
+    const list: Source[] = [];
+    for (const s of r.sources) {
+      const o = s as Record<string, unknown> | null;
+      const title = typeof o?.title === "string" ? o.title.trim() : "";
+      const url = typeof o?.url === "string" ? o.url.trim() : "";
+      if (!title || title.length > LIMITS.sourceTitle) return { ok: false, error: `Cada fonte precisa de título (até ${LIMITS.sourceTitle} caracteres).` };
+      if (!isHttpUrl(url)) return { ok: false, error: `URL inválida na fonte "${title}". Use um endereço http(s) completo.` };
+      list.push({ title, url });
+    }
+    out.sources = list;
+  }
+  return { ok: true, fields: out };
+}
+
+export function mergeFields<T extends EditableFields>(state: T, patch: FieldsPatch): T {
+  return { ...state, ...patch };
+}
+
+/** Campos que mudaram, como { campo: [antes, depois] }. */
+/** Comparação estável: a ordem das chaves em jsonb vem do banco e não pode gerar diff falso. */
+export function stable(v: unknown): string {
+  if (Array.isArray(v)) return "[" + v.map(stable).join(",") + "]";
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return "{" + Object.keys(o).sort().map((k) => JSON.stringify(k) + ":" + stable(o[k])).join(",") + "}";
+  }
+  return JSON.stringify(v ?? null);
+}
+
+export function diffFields(before: EditableFields, after: EditableFields): Record<string, [unknown, unknown]> {
+  const diff: Record<string, [unknown, unknown]> = {};
+  for (const k of EDITABLE_KEYS) {
+    if (stable(before[k]) !== stable(after[k])) diff[k] = [before[k] ?? null, after[k] ?? null];
+  }
+  return diff;
+}
+
+/** O que falta para a checagem poder ir para revisão ou ser publicada. */
+export function missingForReview(f: EditableFields): string[] {
+  const missing: string[] = [];
+  if (!f.verdict) missing.push("veredito");
+  if (!f.headline) missing.push("título");
+  if (!f.explanation) missing.push("explicação");
+  if (f.verdict !== "sem_dados" && f.sources.length === 0) missing.push("pelo menos uma fonte");
+  return missing;
+}
+
+function incomplete(f: EditableFields): FlowResult | null {
+  const missing = missingForReview(f);
+  if (missing.length === 0) return null;
+  return { ok: false, status: 422, error: `Faltam: ${missing.join(", ")}.` };
+}
+
+function cleanNote(v: unknown, max: number = LIMITS.note): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (v === undefined || v === null) return { ok: true, value: null };
+  if (typeof v !== "string") return { ok: false, error: "A nota deve ser texto." };
+  const t = v.trim();
+  if (t.length > max) return { ok: false, error: `A nota passa de ${max} caracteres.` };
+  return { ok: true, value: t || null };
+}
+
+// ---------------------------------------------------------------------------
+// Permissões
+// ---------------------------------------------------------------------------
+
+export const isChief = (a: Actor) => a.role === "chefe";
+/** Pode mexer na checagem em andamento: quem assumiu ou o chefe. */
+export const ownsCheck = (s: Pick<FlowState, "assignee">, a: Actor) => isChief(a) || s.assignee === a.name;
+/** Regra das duas pessoas: quem checou não publica, salvo o chefe. */
+export const canPublish = (s: Pick<FlowState, "assignee">, a: Actor) => isChief(a) || s.assignee !== a.name;
+
+const wrongState = (action: string, s: FactStatus): FlowResult => ({
+  ok: false,
+  status: 409,
+  error: `Não dá para "${action}" uma checagem em estado "${s}". Atualize a página.`,
+});
+const forbidden = (error: string): FlowResult => ({ ok: false, status: 403, error });
+const bad = (error: string): FlowResult => ({ ok: false, status: 400, error });
+
+// ---------------------------------------------------------------------------
+// Transição
+// ---------------------------------------------------------------------------
+
+export function transition(state: FlowState, action: FactAction, actor: Actor, input: FlowInput = {}): FlowResult {
+  const parsed = parseFields(input.fields);
+  if (!parsed.ok) return bad(parsed.error);
+  const patch = parsed.fields;
+  const noteMax = action === "discard" || action === "correct" ? 500 : LIMITS.note;
+  const note = cleanNote(input.note, noteMax);
+  if (!note.ok) return bad(note.error);
+  const n = note.value;
+
+  switch (action) {
+    case "assign": {
+      if (state.status === "triage") {
+        return {
+          ok: true,
+          set: { status: "checking", assignee: actor.name },
+          event: { kind: "assigned", note: n, diff: { assignee: [null, actor.name] }, public: false },
+          needsSlug: false,
+          setPublishedAt: false,
+        };
+      }
+      // O chefe pode assumir de quem sumiu.
+      if (state.status === "checking" && isChief(actor) && state.assignee !== actor.name) {
+        return {
+          ok: true,
+          set: { assignee: actor.name },
+          event: { kind: "assigned", note: n ?? "Chefe assumiu a checagem.", diff: { assignee: [state.assignee, actor.name] }, public: false },
+          needsSlug: false,
+          setPublishedAt: false,
+        };
+      }
+      if (state.status === "checking") return { ok: false, status: 409, error: `Já assumida por ${state.assignee ?? "outra pessoa"}.` };
+      return wrongState(action, state.status);
+    }
+
+    case "unassign": {
+      if (state.status !== "checking") return wrongState(action, state.status);
+      if (!ownsCheck(state, actor)) return forbidden("Só quem assumiu (ou o chefe) pode devolver à triagem.");
+      return {
+        ok: true,
+        set: { status: "triage", assignee: null },
+        event: { kind: "unassigned", note: n ?? "Devolvida à triagem.", diff: { assignee: [state.assignee, null] }, public: false },
+        needsSlug: false,
+        setPublishedAt: false,
+      };
+    }
+
+    case "edit": {
+      if (state.status !== "checking") {
+        return state.status === "published"
+          ? bad('Checagem publicada só muda por "correct", com nota pública.')
+          : wrongState(action, state.status);
+      }
+      if (!ownsCheck(state, actor)) return forbidden(`${state.assignee ?? "Outra pessoa"} está com esta checagem.`);
+      const diff = diffFields(state, mergeFields(state, patch));
+      if (Object.keys(diff).length === 0) return { ok: true, set: {}, event: null, needsSlug: false, setPublishedAt: false };
+      return {
+        ok: true,
+        set: patch,
+        event: { kind: "edited", note: n, diff, public: false },
+        needsSlug: false,
+        setPublishedAt: false,
+      };
+    }
+
+    case "submit": {
+      if (state.status !== "checking") return wrongState(action, state.status);
+      if (!ownsCheck(state, actor)) return forbidden(`${state.assignee ?? "Outra pessoa"} está com esta checagem.`);
+      const merged = mergeFields(state, patch);
+      const inc = incomplete(merged);
+      if (inc) return inc;
+      const diff = diffFields(state, merged);
+      return {
+        ok: true,
+        set: { ...patch, status: "review", reviewer: null },
+        event: { kind: "submitted", note: n, diff: Object.keys(diff).length ? diff : null, public: false },
+        needsSlug: false,
+        setPublishedAt: false,
+      };
+    }
+
+    case "return": {
+      if (state.status !== "review") return wrongState(action, state.status);
+      if (!n) return bad("Explique à pessoa que checou o que precisa mudar (nota obrigatória).");
+      return {
+        ok: true,
+        set: { status: "checking", reviewer: null },
+        event: { kind: "returned", note: n, diff: { by: actor.name, assignee: state.assignee }, public: false },
+        needsSlug: false,
+        setPublishedAt: false,
+      };
+    }
+
+    case "publish": {
+      if (state.status !== "review") return wrongState(action, state.status);
+      if (!canPublish(state, actor)) return forbidden("Quem checou não pode publicar a própria checagem. Peça a outra pessoa da redação.");
+      const inc = incomplete(state);
+      if (inc) return inc;
+      const self = state.assignee === actor.name;
+      return {
+        ok: true,
+        set: { status: "published", reviewer: actor.name },
+        event: {
+          kind: "published",
+          note: n,
+          diff: { assignee: state.assignee, reviewer: actor.name, self_published: self },
+          public: false,
+        },
+        needsSlug: true,
+        setPublishedAt: true,
+      };
+    }
+
+    case "correct": {
+      if (state.status !== "published") return wrongState(action, state.status);
+      if (!n) return bad("Uma correção precisa de nota pública explicando o que mudou e por quê.");
+      if (Object.keys(patch).length === 0) return bad("Informe os campos corrigidos.");
+      const merged = mergeFields(state, patch);
+      const diff = diffFields(state, merged);
+      if (Object.keys(diff).length === 0) return bad("Nenhuma alteração em relação ao texto publicado.");
+      const inc = incomplete(merged);
+      if (inc) return inc;
+      return {
+        ok: true,
+        set: patch,
+        event: { kind: "corrected", note: n, diff, public: true },
+        needsSlug: false,
+        setPublishedAt: false,
+      };
+    }
+
+    case "discard": {
+      if (state.status !== "triage" && state.status !== "checking") return wrongState(action, state.status);
+      if (state.status === "checking" && !ownsCheck(state, actor)) return forbidden("Só quem assumiu (ou o chefe) pode descartar.");
+      if (!n) return bad("Diga o motivo do descarte.");
+      return {
+        ok: true,
+        set: { status: "discarded", discard_reason: n, assignee: null, reviewer: null },
+        event: { kind: "discarded", note: n, diff: { from: state.status }, public: false },
+        needsSlug: false,
+        setPublishedAt: false,
+      };
+    }
+
+    case "reopen": {
+      if (state.status !== "discarded") return wrongState(action, state.status);
+      return {
+        ok: true,
+        set: { status: "triage", discard_reason: null, assignee: null, reviewer: null },
+        event: { kind: "reopened", note: n ?? "Reaberta para triagem.", diff: { status: ["discarded", "triage"] }, public: false },
+        needsSlug: false,
+        setPublishedAt: false,
+      };
+    }
+
+    case "recheck": {
+      if (state.status === "discarded") return wrongState(action, state.status);
+      return {
+        ok: true,
+        set: { ai_status: "pending", ai_error: null },
+        event: { kind: "recheck", note: n ?? "Rechecagem pela IA solicitada.", diff: { recheck: true }, public: false },
+        needsSlug: false,
+        setPublishedAt: false,
+      };
+    }
+
+    case "note": {
+      if (!n) return bad("Escreva a nota.");
+      return { ok: true, set: {}, event: { kind: "note", note: n, diff: null, public: false }, needsSlug: false, setPublishedAt: false };
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Slug
+// ---------------------------------------------------------------------------
+
+/** Slug legível de um título: sem acento, minúsculo, hífens, cortado em palavra quando possível. 58 + sufixo "-NN" cabe nos 63 caracteres que o SLUG_RE público aceita. */
+export function slugifyTitle(s: string, max = 58): string {
+  const base = s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (base.length <= max) return base;
+  const cut = base.slice(0, max);
+  const lastDash = cut.lastIndexOf("-");
+  return (lastDash > max * 0.6 ? cut.slice(0, lastDash) : cut).replace(/-+$/g, "");
+}
+
+/** Primeiro slug livre: `base`, `base-2`, `base-3`… `taken` é o conjunto já usado. */
+export function pickSlug(base: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(base)) return base;
+  for (let i = 2; ; i++) {
+    const s = `${base}-${i}`;
+    if (!taken.has(s)) return s;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Apresentação
+// ---------------------------------------------------------------------------
+
+/** Parte um texto em trechos, marcando onde `quote` aparece (sem diferenciar maiúsculas/acentos de caixa). */
+export function splitHighlight(text: string, quote: string): { text: string; hit: boolean }[] {
+  const q = quote.trim();
+  if (!q) return [{ text, hit: false }];
+  const i = text.toLowerCase().indexOf(q.toLowerCase());
+  if (i < 0) return [{ text, hit: false }];
+  const parts = [
+    { text: text.slice(0, i), hit: false },
+    { text: text.slice(i, i + q.length), hit: true },
+    { text: text.slice(i + q.length), hit: false },
+  ];
+  return parts.filter((p) => p.text.length > 0);
+}
+
+/** Alcance de um post: visualizações se houver; senão curtidas + compartilhamentos + comentários. */
+export function reachOf(metrics: Record<string, unknown> | null | undefined): number {
+  if (!metrics) return 0;
+  const num = (k: string) => (typeof metrics[k] === "number" && Number.isFinite(metrics[k]) ? (metrics[k] as number) : 0);
+  return num("views") || num("likes") + num("shares") + num("comments");
+}

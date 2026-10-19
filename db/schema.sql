@@ -158,10 +158,160 @@ CREATE TABLE IF NOT EXISTS claim_reviews (
 );
 CREATE INDEX IF NOT EXISTS claim_reviews_debate ON claim_reviews (debate_id);
 
+-- ============================================================================
+-- Checagem de redes sociais e redação (docs/redes.md)
+-- Independente do pipeline ao vivo dos debates: o debate continua em claims/turns; aqui moram as checagens editoriais.
+-- ============================================================================
+
+-- Pessoas públicas monitoradas, fora de um debate específico. id é um slug estável ('lula', 'flavio-bolsonaro').
+CREATE TABLE IF NOT EXISTS people (
+  id           text PRIMARY KEY,
+  name         text NOT NULL,
+  party        text,
+  role         text,                          -- ex.: "Candidato a presidente"
+  color        text,
+  photo_url    text,
+  active       boolean NOT NULL DEFAULT true,
+  rev          bigint NOT NULL DEFAULT 0,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);
+
+-- Contas oficiais de cada pessoa. mode 'auto' = coletor automático; 'manual' = só por envio de link pela redação.
+CREATE TABLE IF NOT EXISTS social_accounts (
+  id             serial PRIMARY KEY,
+  person_id      text NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  platform       text NOT NULL,               -- bluesky | youtube | telegram | x | instagram | facebook | tiktok | threads | site
+  handle         text NOT NULL,               -- @ ou id do canal, como a plataforma identifica
+  url            text,
+  external_id    text,                        -- ex.: channel_id do YouTube, did do Bluesky
+  mode           text NOT NULL DEFAULT 'auto',
+  active         boolean NOT NULL DEFAULT true,
+  followers      bigint,
+  cursor         text,                        -- último item visto (por coletor)
+  last_polled_at timestamptz,
+  last_error     text,
+  rev            bigint NOT NULL DEFAULT 0,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (platform, handle)
+);
+
+-- Post capturado. Guarda prova (texto, mídia, cópia arquivada, hash) porque posts são editados e apagados.
+CREATE TABLE IF NOT EXISTS social_posts (
+  id            serial PRIMARY KEY,
+  account_id    integer REFERENCES social_accounts(id) ON DELETE SET NULL,
+  person_id     text NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  platform      text NOT NULL,
+  external_id   text NOT NULL,
+  url           text NOT NULL,
+  posted_at     timestamptz,
+  text          text NOT NULL DEFAULT '',     -- texto/legenda
+  transcript    text,                         -- fala do vídeo/áudio, transcrita
+  media         jsonb NOT NULL DEFAULT '[]',  -- [{ "type": "video|image|audio", "url": "...", "thumb": "..." }]
+  metrics       jsonb NOT NULL DEFAULT '{}',  -- { "likes", "shares", "views", "comments" } na última leitura
+  archive_url   text,                         -- cópia no web.archive.org
+  content_hash  text,                         -- sha256 de text+transcript: detecta edição
+  edited_at     timestamptz,
+  deleted_at    timestamptz,                  -- some da plataforma: a prova fica
+  source        text NOT NULL DEFAULT 'collector', -- collector | editor (enviado pela redação)
+  submitted_by  text,
+  -- new | fetching | transcribing | extracting | done | error | ignored
+  status        text NOT NULL DEFAULT 'new',
+  error         text,
+  attempts      integer NOT NULL DEFAULT 0,
+  rev           bigint NOT NULL DEFAULT 0,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (platform, external_id)
+);
+CREATE INDEX IF NOT EXISTS social_posts_status ON social_posts (status, created_at);
+CREATE INDEX IF NOT EXISTS social_posts_person ON social_posts (person_id, posted_at DESC);
+
+-- Checagem editorial: uma afirmação canônica, que pode aparecer em vários posts e falas (claim_occurrences).
+-- A IA preenche ai_*; a redação escreve a versão publicada (verdict, headline, explanation, sources).
+CREATE TABLE IF NOT EXISTS fact_checks (
+  id               serial PRIMARY KEY,
+  slug             text UNIQUE,                -- URL pública; gerado na publicação
+  claim            text NOT NULL,              -- afirmação canônica e verificável
+  person_id        text REFERENCES people(id) ON DELETE SET NULL,
+  topic            text,
+  -- triage | checking | review | published | discarded
+  status           text NOT NULL DEFAULT 'triage',
+  priority         real NOT NULL DEFAULT 0,    -- 0..100: checabilidade × alcance × dano
+  checkworthiness  real,                       -- 0..10 (IA)
+  harm             text,                       -- baixo | medio | alto (IA)
+  ai_status        text NOT NULL DEFAULT 'pending', -- pending | checking | done | error
+  ai_verdict       text,
+  ai_explanation   text,
+  ai_sources       jsonb NOT NULL DEFAULT '[]',
+  ai_confidence    real,
+  ai_error         text,
+  ai_parts         jsonb NOT NULL DEFAULT '[]', -- fatos atômicos (revisão v2)
+  verdict          text,
+  headline         text,                       -- frase curta da conclusão, para o público
+  explanation      text,
+  sources          jsonb NOT NULL DEFAULT '[]',
+  assignee         text,                       -- editor que checa
+  reviewer         text,                       -- editor que revisa (precisa ser outro)
+  discard_reason   text,
+  published_at     timestamptz,
+  rev              bigint NOT NULL DEFAULT 0,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS fact_checks_status ON fact_checks (status, priority DESC);
+CREATE INDEX IF NOT EXISTS fact_checks_rev ON fact_checks (rev);
+ALTER TABLE fact_checks ADD COLUMN IF NOT EXISTS ai_error text;
+CREATE INDEX IF NOT EXISTS fact_checks_published ON fact_checks (published_at DESC, id DESC) WHERE status = 'published';
+
+-- Onde a afirmação apareceu: num post ou numa afirmação de debate (claims).
+CREATE TABLE IF NOT EXISTS claim_occurrences (
+  id               serial PRIMARY KEY,
+  fact_check_id    integer NOT NULL REFERENCES fact_checks(id) ON DELETE CASCADE,
+  person_id        text REFERENCES people(id) ON DELETE SET NULL,
+  post_id          integer REFERENCES social_posts(id) ON DELETE CASCADE,
+  debate_claim_id  integer REFERENCES claims(id) ON DELETE CASCADE,
+  quote            text NOT NULL,              -- trecho literal
+  said_at          timestamptz,
+  match_score      real,                       -- 1 = criou a checagem; <1 = casou com uma existente
+  rev              bigint NOT NULL DEFAULT 0,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (post_id, quote),
+  UNIQUE (debate_claim_id)
+);
+CREATE INDEX IF NOT EXISTS claim_occurrences_fc ON claim_occurrences (fact_check_id);
+CREATE INDEX IF NOT EXISTS claim_occurrences_post ON claim_occurrences (post_id);
+
+-- Trilha de auditoria. Correções depois de publicar são públicas (public = true).
+CREATE TABLE IF NOT EXISTS fact_check_events (
+  id             serial PRIMARY KEY,
+  fact_check_id  integer NOT NULL REFERENCES fact_checks(id) ON DELETE CASCADE,
+  actor          text NOT NULL,                -- 'ia', 'coletor' ou o nome do editor
+  -- created | ai_checked | matched | assigned | edited | submitted | returned | published | corrected | discarded | merged | note
+  kind           text NOT NULL,
+  note           text,
+  diff           jsonb,
+  public         boolean NOT NULL DEFAULT false,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS fact_check_events_fc ON fact_check_events (fact_check_id, id);
+
+-- Editores com identidade (regra das duas pessoas: quem checa não aprova). O EDITOR_TOKEN do ambiente continua valendo como "admin".
+CREATE TABLE IF NOT EXISTS editors (
+  id           serial PRIMARY KEY,
+  name         text NOT NULL UNIQUE,
+  token_hash   text NOT NULL UNIQUE,           -- sha256 hex do token
+  role         text NOT NULL DEFAULT 'editor', -- editor | chefe
+  active       boolean NOT NULL DEFAULT true,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['debates','speaker_map','segments','claims','turns','claim_reviews'] LOOP
+  FOREACH t IN ARRAY ARRAY['debates','speaker_map','segments','claims','turns','claim_reviews','people','social_accounts','social_posts','fact_checks','claim_occurrences'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS %I_rev ON %I', t, t);
     EXECUTE format('CREATE TRIGGER %I_rev BEFORE INSERT OR UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION bump_rev()', t, t);
   END LOOP;

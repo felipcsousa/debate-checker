@@ -31,6 +31,9 @@ function HomeInner({ api, logout }: { api: EditorApi; logout: () => void }) {
         <div className="masthead-top">
           <p className="kicker">Painel do editor</p>
           <span className="row-gap">
+            <Link href="/editor/redacao" className="btn small">
+              Redação
+            </Link>
             <ThemeToggle />
             <button className="btn small" onClick={logout}>
               Sair

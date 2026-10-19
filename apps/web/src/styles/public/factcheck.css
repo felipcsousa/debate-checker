@@ -1,0 +1,750 @@
+/* ==========================================================================
+   Checagens públicas (/checagens, /checagens/[slug], /candidatos/[id], /metodologia) e a seção
+   "Checagens recentes" da home. Mesmo mundo visual do restante do site (.pv, variáveis --pv-*,
+   dois temas); o topo e o rodapé reaproveitam as classes hm-* de home.css. Classes fc-*.
+   ========================================================================== */
+
+.fc-main {
+  flex: 1 0 auto;
+}
+.fc-wrap {
+  padding-bottom: 24px;
+}
+.fc-narrow {
+  max-width: calc(760px + 2 * var(--hm-gutter));
+}
+
+.fc-nav a {
+  white-space: nowrap;
+}
+
+/* ------------------------------ cabeçalhos de página ------------------------------ */
+
+.fc-pagehead {
+  padding: 64px 0 28px;
+}
+.fc-h1 {
+  margin-top: 16px;
+  font-family: var(--serif);
+  font-size: clamp(32px, 4.4vw, 52px);
+  font-weight: 650;
+  line-height: 1.08;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+.fc-lede {
+  max-width: 38em;
+  margin-top: 18px;
+  font-size: 17.5px;
+  line-height: 1.6;
+  color: var(--pv-ink-2);
+  text-wrap: pretty;
+}
+.fc-lede a,
+.fc-section a:not(.fc-btn):not(.fc-ext),
+.fc-counts-note a {
+  text-decoration: underline;
+}
+.fc-dim {
+  color: var(--pv-ink-3);
+}
+
+/* ------------------------------ botões ------------------------------ */
+
+.fc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 18px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 999px;
+  background: var(--pv-surface);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--pv-ink);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.fc-btn:hover {
+  border-color: var(--pv-ink-3);
+}
+.fc-btn.is-primary {
+  border-color: var(--pv-strong);
+  background: var(--pv-strong);
+  color: var(--pv-bg);
+}
+.fc-btn.is-primary:hover {
+  background: color-mix(in srgb, var(--pv-strong) 86%, var(--pv-bg));
+}
+
+/* ------------------------------ filtros ------------------------------ */
+
+.fc-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 16px;
+  padding: 18px 0 22px;
+  margin-bottom: 28px;
+  border-top: 2px solid var(--pv-strong);
+  border-bottom: 1px solid var(--pv-rule);
+}
+.fc-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.fc-filters label > span {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--pv-ink-3);
+}
+.fc-filters select {
+  height: 42px;
+  min-width: 160px;
+  max-width: 100%;
+  padding: 0 34px 0 12px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 10px;
+  background: var(--pv-surface);
+  font: inherit;
+  font-size: 14.5px;
+  color: var(--pv-ink);
+}
+.fc-filter-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* ------------------------------ lista e cartões ------------------------------ */
+
+.fc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+  list-style: none;
+  padding: 0;
+}
+.fc-grid > li {
+  display: flex;
+  min-width: 0;
+}
+.fc-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  padding: 20px 22px 18px;
+  border: 1px solid var(--pv-rule);
+  border-top: 4px solid var(--v-mk, var(--pv-rule-2));
+  border-radius: 14px;
+  background: var(--pv-surface);
+  box-shadow: var(--pv-shadow);
+  transition: border-color 0.18s, box-shadow 0.25s var(--pv-ease), transform 0.25s var(--pv-ease);
+}
+.fc-card:hover {
+  border-color: var(--pv-rule-2);
+  border-top-color: var(--v-mk, var(--pv-rule-2));
+  box-shadow: var(--pv-shadow-lg);
+  transform: translateY(-2px);
+}
+.fc-card:focus-within {
+  outline: 2px solid var(--pv-ink);
+  outline-offset: 3px;
+}
+.fc-card-top,
+.fc-head-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.fc-topic {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--pv-ink-3);
+}
+.fc-card-title {
+  font-family: var(--serif);
+  font-size: 21px;
+  font-weight: 650;
+  line-height: 1.22;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+/* O título inteiro é o link; a área clicável cobre o cartão. */
+.fc-card-link {
+  color: inherit;
+  text-decoration: none;
+}
+.fc-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+}
+.fc-card-link:focus-visible {
+  outline: none;
+}
+.fc-card-claim {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--pv-ink-2);
+}
+.fc-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: 13px;
+  color: var(--pv-ink-3);
+}
+.fc-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  color: var(--pv-ink-2);
+}
+.fc-pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 32px;
+}
+
+/* ------------------------------ página da checagem ------------------------------ */
+
+.fc-article {
+  max-width: 760px;
+  margin-inline: auto;
+  padding-top: 40px;
+}
+.fc-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--pv-ink-3);
+}
+.fc-crumbs a {
+  text-decoration: none;
+  color: var(--pv-ink-2);
+}
+.fc-crumbs a:hover {
+  text-decoration: underline;
+}
+.fc-head {
+  padding: 22px 0 26px;
+}
+.fc-title {
+  margin-top: 16px;
+  font-family: var(--serif);
+  font-size: clamp(30px, 4.6vw, 46px);
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+.fc-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  margin-top: 16px;
+  font-size: 13.5px;
+  color: var(--pv-ink-3);
+}
+.fc-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--pv-ink-3);
+}
+.fc-claim {
+  padding: 22px 24px;
+  border: 1px solid var(--pv-rule);
+  border-left: 5px solid var(--v-mk, var(--pv-rule-2));
+  border-radius: 12px;
+  background: var(--pv-surface);
+}
+.fc-claim-text {
+  margin-top: 10px;
+  font-family: var(--serif);
+  font-size: clamp(20px, 2.6vw, 25px);
+  font-weight: 450;
+  line-height: 1.38;
+  text-wrap: pretty;
+}
+.fc-claim-text::before {
+  content: "“";
+}
+.fc-claim-text::after {
+  content: "”";
+}
+.fc-claim-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  font-size: 14.5px;
+}
+.fc-person {
+  font-weight: 750;
+  text-decoration: none;
+}
+.fc-person:hover {
+  text-decoration: underline;
+}
+.fc-verdict {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-top: 16px;
+  padding: 16px 20px;
+  border-radius: 12px;
+  background: var(--v-bg, var(--pv-sunken));
+  color: var(--v-fg, var(--pv-ink));
+}
+.fc-verdict .pv-seal {
+  /* o selo some no próprio fundo; vira uma etiqueta de contorno */
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.fc-verdict p {
+  font-size: 15px;
+  line-height: 1.55;
+}
+.fc-inline {
+  text-decoration: underline;
+  white-space: nowrap;
+}
+.fc-section {
+  margin-top: 44px;
+  scroll-margin-top: 72px;
+}
+.fc-section > h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 18px;
+  border-bottom: 2px solid var(--pv-strong);
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+.fc-count {
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--pv-ink-3);
+}
+.fc-section-lede {
+  margin: -6px 0 16px;
+  font-size: 14px;
+  color: var(--pv-ink-3);
+}
+.fc-prose p,
+.fc-section > p {
+  max-width: 40em;
+  font-size: 17px;
+  line-height: 1.7;
+  color: var(--pv-ink);
+}
+.fc-prose p + p,
+.fc-section > p + p {
+  margin-top: 14px;
+}
+.fc-sources {
+  display: grid;
+  gap: 10px;
+  list-style: decimal;
+  padding-left: 22px;
+}
+.fc-sources li::marker {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--pv-ink-3);
+}
+.fc-sources li {
+  padding-left: 4px;
+}
+.fc-host {
+  margin-left: 10px;
+  font-size: 12.5px;
+  color: var(--pv-ink-3);
+}
+.fc-ext {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--pv-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--pv-rule-2);
+  text-underline-offset: 0.25em;
+}
+.fc-ext:hover {
+  text-decoration-color: currentColor;
+}
+.fc-ext svg {
+  flex: none;
+  color: var(--pv-ink-3);
+}
+
+/* ocorrências */
+.fc-occs {
+  display: grid;
+  gap: 14px;
+  list-style: none;
+  padding: 0;
+}
+.fc-occ {
+  padding: 16px 20px;
+  border: 1px solid var(--pv-rule);
+  border-radius: 12px;
+  background: var(--pv-surface);
+}
+.fc-occ-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 13px;
+  color: var(--pv-ink-3);
+}
+.fc-plat {
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--pv-ink);
+}
+.fc-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: var(--pv-sunken);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--pv-ink-2);
+}
+.fc-tag.is-deleted {
+  background: var(--pv-warn-bg);
+  color: var(--pv-warn-fg);
+}
+.fc-occ-quote {
+  margin-top: 10px;
+  font-family: var(--serif);
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--pv-ink);
+}
+.fc-occ-quote::before {
+  content: "“";
+}
+.fc-occ-quote::after {
+  content: "”";
+}
+.fc-occ-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin-top: 12px;
+  font-size: 14px;
+}
+.fc-occ-links:empty {
+  display: none;
+}
+
+/* correções */
+.fc-corrs {
+  display: grid;
+  gap: 16px;
+  list-style: none;
+  padding: 0;
+}
+.fc-corrs li {
+  padding: 4px 0 4px 18px;
+  border-left: 3px solid var(--pv-warn-fg);
+}
+.fc-corrs time {
+  font-size: 12.5px;
+  font-weight: 750;
+  color: var(--pv-ink-3);
+}
+.fc-corrs p {
+  margin-top: 4px;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.fc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 48px;
+  padding-top: 24px;
+  border-top: 1px solid var(--pv-rule);
+}
+.fc-section > .fc-actions {
+  margin-top: 28px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* ------------------------------ candidato ------------------------------ */
+
+.fc-profile {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 56px 0 8px;
+}
+.fc-profile .fc-h1 {
+  margin-top: 10px;
+}
+.fc-profile .fc-lede {
+  margin-top: 8px;
+  font-size: 16px;
+}
+.fc-counts-wrap {
+  margin-top: 36px;
+}
+.fc-counts-wrap .hm-sub {
+  margin-top: 0;
+}
+.fc-counts {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+}
+.fc-counts li > a,
+.fc-counts li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--pv-rule);
+  border-top: 4px solid var(--v-mk);
+  border-radius: 10px;
+  background: var(--pv-surface);
+  text-decoration: none;
+}
+.fc-counts li > a:hover {
+  border-color: var(--pv-rule-2);
+  border-top-color: var(--v-mk);
+}
+.fc-counts b {
+  font-family: var(--serif);
+  font-size: 30px;
+  font-weight: 650;
+  line-height: 1.1;
+}
+.fc-counts span {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--pv-ink-2);
+}
+.fc-counts .is-zero > div {
+  opacity: 0.6;
+}
+.fc-counts-note {
+  max-width: 44em;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+/* ------------------------------ metodologia ------------------------------ */
+
+.fc-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 26px;
+  list-style: none;
+  padding: 0;
+}
+.fc-toc a {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--pv-ink-2);
+  text-decoration: none;
+}
+.fc-toc a:hover {
+  border-color: var(--pv-ink-3);
+  color: var(--pv-ink);
+}
+.fc-steps {
+  display: grid;
+  gap: 22px;
+  list-style: none;
+  padding: 0;
+  counter-reset: fc-step;
+}
+.fc-steps li {
+  position: relative;
+  padding-left: 52px;
+  counter-increment: fc-step;
+}
+.fc-steps li::before {
+  content: counter(fc-step, decimal-leading-zero);
+  position: absolute;
+  left: 0;
+  top: 2px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: var(--pv-live);
+}
+.fc-steps h3 {
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 650;
+}
+.fc-steps p {
+  margin-top: 4px;
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--pv-ink-2);
+}
+.fc-bullets {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+  padding-left: 20px;
+  list-style: disc;
+  font-size: 16.5px;
+  line-height: 1.6;
+}
+.fc-verdict-list {
+  display: grid;
+  gap: 14px;
+  margin-top: 16px;
+  list-style: none;
+  padding: 0;
+}
+.fc-verdict-list li {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--pv-rule);
+}
+.fc-verdict-list p {
+  max-width: none;
+  font-size: 15.5px;
+  line-height: 1.55;
+}
+.fc-verdict-list .fc-dim {
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+.fc-foot-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin-top: 14px;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+/* ------------------------------ responsivo ------------------------------ */
+
+@media (max-width: 760px) {
+  .fc-counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  /* home.css esconde o menu do topo no celular; aqui ele é o único caminho para Checagens e Metodologia. */
+  .fc .hm-nav {
+    display: flex;
+    gap: 0;
+  }
+  .fc .hm-nav a {
+    padding: 7px 8px;
+    font-size: 13px;
+  }
+  .fc .pv-brand-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .fc-pagehead {
+    padding-top: 40px;
+  }
+  .fc-lede {
+    font-size: 16.5px;
+  }
+  .fc-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fc-filters select {
+    min-width: 0;
+    width: 100%;
+  }
+  .fc-filter-actions {
+    grid-column: 1 / -1;
+  }
+  .fc-article {
+    padding-top: 24px;
+  }
+  .fc-claim {
+    padding: 18px;
+  }
+  .fc-profile {
+    gap: 16px;
+    padding-top: 36px;
+  }
+  .fc-verdict-list li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .fc-section > h2 {
+    font-size: 23px;
+  }
+  .fc-actions .fc-btn,
+  .fc-pager .fc-btn {
+    flex: 1 1 auto;
+  }
+}

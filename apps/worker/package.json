@@ -7,9 +7,11 @@
     "start": "tsx src/index.ts",
     "once": "tsx src/index.ts --once",
     "dry-run": "tsx src/index.ts --dry-run",
-    "test": "tsx --test src/*.test.ts src/v2/*.test.ts",
+    "test": "tsx --test src/*.test.ts src/v2/*.test.ts src/social/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "mock": "tsx scripts/mock-services.ts"
+    "mock": "tsx scripts/mock-services.ts",
+    "social": "tsx src/social/index.ts",
+    "social:seed": "tsx scripts/social-seed.ts"
   },
   "dependencies": {
     "@debate/shared": "workspace:*",

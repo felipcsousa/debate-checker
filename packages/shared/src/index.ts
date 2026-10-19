@@ -297,3 +297,274 @@ export function resolveSpeaker(seg: SpeakerSeg, maps: SpeakerMaps): string | nul
 export function videoSeconds(audioMs: number, debate: Pick<Debate, "offset_s">): number {
   return Math.max(0, audioMs / 1000 + debate.offset_s);
 }
+
+// ============================================================================
+// Checagem de redes sociais e redação (docs/redes.md)
+// ============================================================================
+
+export const PLATFORMS = ["bluesky", "youtube", "telegram", "x", "instagram", "facebook", "tiktok", "threads", "site"] as const;
+export type Platform = (typeof PLATFORMS)[number];
+export const PLATFORM_LABELS: Record<Platform, string> = {
+  bluesky: "Bluesky",
+  youtube: "YouTube",
+  telegram: "Telegram",
+  x: "X",
+  instagram: "Instagram",
+  facebook: "Facebook",
+  tiktok: "TikTok",
+  threads: "Threads",
+  site: "Site",
+};
+/** Plataformas com coletor automático sem chave paga; as demais entram por link enviado pela redação. */
+export const AUTO_PLATFORMS: readonly Platform[] = ["bluesky", "youtube", "telegram"];
+
+export interface Person {
+  id: string;
+  name: string;
+  party: string | null;
+  role: string | null;
+  color: string | null;
+  photo_url: string | null;
+  active: boolean;
+}
+
+export type AccountMode = "auto" | "manual";
+export interface SocialAccount {
+  id: number;
+  person_id: string;
+  platform: Platform;
+  handle: string;
+  url: string | null;
+  external_id: string | null;
+  mode: AccountMode;
+  active: boolean;
+  followers: number | null;
+  last_polled_at: string | null;
+  last_error: string | null;
+}
+
+export type PostStatus = "new" | "fetching" | "transcribing" | "extracting" | "done" | "error" | "ignored";
+export interface PostMedia {
+  type: "video" | "image" | "audio";
+  url: string;
+  thumb?: string;
+}
+export interface PostMetrics {
+  likes?: number;
+  shares?: number;
+  views?: number;
+  comments?: number;
+}
+export interface SocialPost {
+  id: number;
+  account_id: number | null;
+  person_id: string;
+  platform: Platform;
+  external_id: string;
+  url: string;
+  posted_at: string | null;
+  text: string;
+  transcript: string | null;
+  media: PostMedia[];
+  metrics: PostMetrics;
+  archive_url: string | null;
+  edited_at: string | null;
+  deleted_at: string | null;
+  source: "collector" | "editor";
+  submitted_by: string | null;
+  status: PostStatus;
+  error: string | null;
+  created_at: string;
+}
+
+export const FACT_STATUSES = ["triage", "checking", "review", "published", "discarded"] as const;
+export type FactStatus = (typeof FACT_STATUSES)[number];
+export const FACT_STATUS_LABELS: Record<FactStatus, string> = {
+  triage: "Triagem",
+  checking: "Em checagem",
+  review: "Em revisão",
+  published: "Publicada",
+  discarded: "Descartada",
+};
+export type Harm = "baixo" | "medio" | "alto";
+
+export interface FactCheck {
+  id: number;
+  slug: string | null;
+  claim: string;
+  person_id: string | null;
+  topic: string | null;
+  status: FactStatus;
+  priority: number;
+  checkworthiness: number | null;
+  harm: Harm | null;
+  ai_status: "pending" | "checking" | "done" | "error";
+  ai_verdict: Verdict | null;
+  ai_explanation: string | null;
+  ai_sources: Source[];
+  ai_confidence: number | null;
+  ai_error: string | null;
+  ai_parts: { fact: string; verdict: Verdict }[];
+  verdict: Verdict | null;
+  headline: string | null;
+  explanation: string | null;
+  sources: Source[];
+  assignee: string | null;
+  reviewer: string | null;
+  discard_reason: string | null;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+  rev: number;
+}
+
+export interface ClaimOccurrence {
+  id: number;
+  fact_check_id: number;
+  person_id: string | null;
+  post_id: number | null;
+  debate_claim_id: number | null;
+  quote: string;
+  said_at: string | null;
+  match_score: number | null;
+}
+
+export const FACT_EVENT_KINDS = [
+  "created", "ai_checked", "matched", "assigned", "edited", "submitted", "returned", "published", "corrected", "discarded", "merged", "note", "unassigned", "reopened", "recheck",
+] as const;
+export type FactEventKind = (typeof FACT_EVENT_KINDS)[number];
+export interface FactCheckEvent {
+  id: number;
+  fact_check_id: number;
+  actor: string;
+  kind: FactEventKind;
+  note: string | null;
+  diff: Record<string, unknown> | null;
+  public: boolean;
+  created_at: string;
+}
+
+/** Checagem publicada, como o público a vê (sem campos internos da redação). */
+export interface PublicFactCheck {
+  id: number;
+  slug: string;
+  claim: string;
+  person: Pick<Person, "id" | "name" | "party" | "color" | "photo_url"> | null;
+  topic: string | null;
+  verdict: Verdict;
+  headline: string;
+  explanation: string;
+  sources: Source[];
+  published_at: string;
+  updated_at: string;
+  occurrences: (Pick<ClaimOccurrence, "quote" | "said_at"> & {
+    platform: Platform | "debate";
+    url: string | null;
+    archive_url: string | null;
+    deleted: boolean;
+    debate_slug?: string | null;
+  })[];
+  corrections: { note: string; created_at: string }[];
+}
+
+// ============================================================================
+// URL de post de rede social: plataforma e forma canônica (pura, sem Node).
+// Web (envio por link) e worker (coletores) usam estas funções, então o mesmo post
+// gera o mesmo `external_id`, a mesma `url` e a mesma `platform` nos dois lados.
+// ============================================================================
+
+const SOCIAL_HOSTS: [RegExp, Platform][] = [
+  [/^(x|twitter)\.com$/, "x"],
+  [/^(instagram\.com|instagr\.am)$/, "instagram"],
+  [/^(facebook\.com|fb\.com|fb\.watch|fb\.me)$/, "facebook"],
+  [/^([a-z]+\.)?tiktok\.com$/, "tiktok"],
+  [/^threads\.(net|com)$/, "threads"],
+  [/^(youtube\.com|youtu\.be|youtube-nocookie\.com)$/, "youtube"],
+  [/^(t|telegram)\.me$/, "telegram"],
+  [/^bsky\.app$/, "bluesky"],
+];
+
+function socialHost(h: string): string {
+  return h.toLowerCase().replace(/\.+$/, "").replace(/^(www|m|mobile|web|music)\./, "");
+}
+
+function parseHttpUrl(u: string): URL | null {
+  try {
+    const url = new URL(u.trim());
+    return /^https?:$/.test(url.protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Plataforma deduzida do domínio; `site` para qualquer outro endereço; null se não for uma URL http(s). */
+export function platformFromUrl(u: string): Platform | null {
+  const url = parseHttpUrl(u);
+  if (!url) return null;
+  const host = socialHost(url.hostname);
+  for (const [re, p] of SOCIAL_HOSTS) if (re.test(host)) return p;
+  return "site";
+}
+
+const TRACKING_PARAM = /^(utm_.*|fbclid|gclid|dclid|msclkid|igshid|igsh|mc_cid|mc_eid|ref|ref_src|ref_url|si|feature|s|t|cxt|share_id|_ga)$/i;
+/** Redes em que o post é identificado só pelo caminho: qualquer query é rastreio ou compartilhamento. */
+const PATH_ONLY: ReadonlySet<Platform> = new Set(["x", "instagram", "tiktok", "threads", "bluesky", "telegram"]);
+
+/**
+ * Forma canônica de uma URL de post: `https`, sem `www`/`m`, sem rastreio, barra final e âncora.
+ * X `https://x.com/u/status/1`; YouTube `https://www.youtube.com/watch?v=ID`; Telegram `https://t.me/canal/12`;
+ * Bluesky `https://bsky.app/profile/handle/post/rkey`; Instagram `https://instagram.com/p/COD`.
+ * Entrada que não é URL http(s) volta aparada.
+ */
+export function normalizePostUrl(u: string): string {
+  const url = parseHttpUrl(u);
+  if (!url) return u.trim();
+  const platform = platformFromUrl(u)!;
+  const rawHost = socialHost(url.hostname);
+  let host = rawHost;
+  let path = url.pathname.replace(/\/+$/, "");
+  const params = new URLSearchParams();
+
+  if (platform === "x") host = "x.com";
+  else if (platform === "instagram") host = "instagram.com";
+  else if (platform === "threads") host = "threads.com";
+  else if (platform === "facebook" && rawHost === "fb.com") host = "facebook.com";
+
+  if (platform === "youtube") {
+    host = "www.youtube.com";
+    let id: string | null = null;
+    if (rawHost === "youtu.be") id = path.split("/")[1] ?? null;
+    else if (/^\/(shorts|live|embed|v)\/[^/]+/.test(path)) id = path.split("/")[2] ?? null;
+    else if (path === "/watch") id = url.searchParams.get("v");
+    if (id) {
+      path = "/watch";
+      params.set("v", id);
+    } else {
+      // canal, playlist etc.: mantém o caminho e tira o rastreio
+      for (const [k, v] of url.searchParams) if (!TRACKING_PARAM.test(k)) params.append(k, v);
+    }
+  } else if (platform === "telegram") {
+    host = "t.me";
+    path = path.replace(/^\/s\//, "/").replace(/^\/([^/]+)/, (_, c: string) => `/${c.toLowerCase()}`);
+  } else if (platform === "bluesky") {
+    path = path.replace(/^\/profile\/([^/]+)/, (_, h: string) => `/profile/${h.toLowerCase()}`);
+  } else if (platform === "facebook") {
+    for (const k of ["v", "story_fbid", "fbid", "id", "set"]) {
+      const v = url.searchParams.get(k);
+      if (v) params.set(k, v);
+    }
+  } else if (!PATH_ONLY.has(platform)) {
+    for (const [k, v] of url.searchParams) if (!TRACKING_PARAM.test(k)) params.append(k, v);
+  }
+  params.sort();
+  const q = params.toString();
+  return `https://${host}${path}${q ? `?${q}` : ""}`;
+}
+
+/** Plataforma, `external_id` e `url` de um post a partir da URL pública. `external_id` e `url` são a URL canônica. */
+export function canonicalizePostUrl(u: string): { platform: Platform; external_id: string; url: string } | null {
+  const platform = platformFromUrl(u);
+  if (!platform) return null;
+  const url = normalizePostUrl(u);
+  return { platform, external_id: url, url };
+}

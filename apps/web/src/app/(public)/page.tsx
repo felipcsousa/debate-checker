@@ -2,10 +2,12 @@ import Link from "next/link";
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { isRunning, type Candidate, type DebateStatus } from "@debate/shared";
 import { getHomeRowsCached, type HomeRow } from "@/lib/feed";
+import { getRecentFactChecks, type FactCheckSummary } from "@/lib/factchecks-public";
 import { METRICS } from "@/lib/score";
 import { VERDICT_HELP, VERDICT_ORDER } from "@/lib/format";
 import { AI_NOTICE } from "@/components/Shared";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { RecentFactChecks } from "@/components/factcheck/RecentFactChecks";
 import { Avatar, VerdictSeal } from "@/components/public/ui";
 import "@/styles/public/home.css";
 
@@ -276,6 +278,9 @@ export default async function Home() {
     failed = true;
   }
 
+  // Checagens recentes: qualquer falha (ou nada publicado) só esconde a seção; a home não depende delas.
+  const recent: FactCheckSummary[] = await getRecentFactChecks(6).catch(() => []);
+
   const today = dayKey(new Date());
   const visible = rows.filter((r) => !HIDDEN_SLUG.test(r.slug));
   const entries: Entry[] = visible.map(fromRow);
@@ -382,6 +387,8 @@ export default async function Home() {
             </>
           )}
         </section>
+
+        <RecentFactChecks items={recent} />
 
         <section id="como-funciona" className="hm-section hm-wrap" aria-labelledby="hm-how">
           <div className="hm-section-head">

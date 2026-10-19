@@ -1,0 +1,39 @@
+{
+  "_comment": "Exemplo para o 2º turno. TODOS os handles estão a confirmar (confirmed: false): a conta entra inativa e a redação confirma a conta oficial pelo backoffice, que a ativa. Os ids das pessoas são os mesmos de debates.candidates ('lula', 'flavio').",
+  "people": [
+    {
+      "id": "lula",
+      "name": "Lula",
+      "party": "PT 13",
+      "role": "Candidato a presidente",
+      "color": "#e5383b",
+      "photo_url": "/candidates/lula.jpg",
+      "accounts": [
+        { "platform": "x", "handle": "LulaOficial", "mode": "manual", "confirmed": false },
+        { "platform": "instagram", "handle": "lulaoficial", "mode": "manual", "confirmed": false },
+        { "platform": "facebook", "handle": "LulaOficial", "mode": "manual", "confirmed": false },
+        { "platform": "tiktok", "handle": "lula", "mode": "manual", "confirmed": false },
+        { "platform": "youtube", "handle": "@lula", "mode": "auto", "confirmed": false },
+        { "platform": "telegram", "handle": "lulaoficial", "mode": "auto", "confirmed": false },
+        { "platform": "bluesky", "handle": "lula.bsky.social", "mode": "auto", "confirmed": false }
+      ]
+    },
+    {
+      "id": "flavio",
+      "name": "Flávio Bolsonaro",
+      "party": "PL 22",
+      "role": "Candidato a presidente",
+      "color": "#3a6df0",
+      "photo_url": "/candidates/flavio.jpg",
+      "accounts": [
+        { "platform": "x", "handle": "FlavioBolsonaro", "mode": "manual", "confirmed": false },
+        { "platform": "instagram", "handle": "flaviobolsonaro", "mode": "manual", "confirmed": false },
+        { "platform": "facebook", "handle": "flaviobolsonaro", "mode": "manual", "confirmed": false },
+        { "platform": "tiktok", "handle": "flaviobolsonaro", "mode": "manual", "confirmed": false },
+        { "platform": "youtube", "handle": "@FlavioBolsonaro", "mode": "auto", "confirmed": false },
+        { "platform": "telegram", "handle": "flaviobolsonaro", "mode": "auto", "confirmed": false },
+        { "platform": "bluesky", "handle": "flaviobolsonaro.bsky.social", "mode": "auto", "confirmed": false }
+      ]
+    }
+  ]
+}
