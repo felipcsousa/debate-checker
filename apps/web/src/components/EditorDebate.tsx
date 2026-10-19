@@ -107,6 +107,16 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
     say("Falante da fala atualizado.");
   }
 
+  async function reanalyzeSegment(seg: Segment) {
+    const r = await api<{ segment: Segment }>(`/api/debates/${slug}/segments/${seg.id}`, {
+      method: "PATCH",
+      body: { reanalyze: true },
+    });
+    if (!r.ok) return say(r.data.error ?? "Erro ao enviar para checagem.", "err");
+    apply({ segments: [r.data.segment] });
+    say("Fala enviada para checagem. O worker reanalisa em até ~30 s.");
+  }
+
   async function patchClaim(c: Claim, body: Record<string, unknown>, okMsg: string) {
     const r = await api<{ claim: Claim }>(`/api/debates/${slug}/claims/${c.id}`, { method: "PATCH", body });
     if (!r.ok) return say(r.data.error ?? "Erro ao salvar checagem.", "err"), false;
@@ -249,6 +259,7 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
 
   const liveWho = debate.live_speaker ? speakerMaps.map.get(debate.live_speaker) ?? null : null;
   const recentSegments = useMemo(() => [...segments].reverse(), [segments]);
+  const segsWithClaims = useMemo(() => new Set(claims.map((c) => c.segment_id)), [claims]);
   const recentClaims = useMemo(() => [...claims].sort((a, b) => b.start_ms - a.start_ms || b.id - a.id), [claims]);
 
   const canStart = debate.status === "idle" || debate.status === "ended";
@@ -431,6 +442,9 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
               calibrating={calibrating}
               onCalibrate={calibrateWith}
               onOverride={overrideSegment}
+              canReanalyze={debate.status === "live"}
+              segsWithClaims={segsWithClaims}
+              onReanalyze={reanalyzeSegment}
             />
           ) : (
             <ClaimEditList claims={recentClaims} segments={segments} debate={debate} speakerMaps={speakerMaps} onPatch={patchClaim} />
@@ -594,6 +608,9 @@ function SegmentList({
   calibrating,
   onCalibrate,
   onOverride,
+  canReanalyze,
+  segsWithClaims,
+  onReanalyze,
 }: {
   segments: Segment[];
   debate: Debate;
@@ -605,6 +622,10 @@ function SegmentList({
   calibrating: boolean;
   onCalibrate: (startMs: number) => void;
   onOverride: (seg: Segment, person: string | null) => void;
+  /** debate ao vivo: o worker está rodando e a varredura pega a fala de volta */
+  canReanalyze: boolean;
+  segsWithClaims: Set<number>;
+  onReanalyze: (seg: Segment) => void;
 }) {
   const [limit, setLimit] = useState(40);
   if (segments.length === 0) return <p className="empty">Nenhum segmento ainda.</p>;
@@ -648,6 +669,16 @@ function SegmentList({
                     </span>
                   )}
                   <span className="tag">{seg.analysis_status}</span>
+                  {canReanalyze && seg.analysis_status !== "pending" && !segsWithClaims.has(seg.id) && (
+                    <button
+                      type="button"
+                      className="btn small"
+                      title="Extrair de novo as afirmações desta fala e mandar para checagem"
+                      onClick={() => onReanalyze(seg)}
+                    >
+                      Enviar para checagem
+                    </button>
+                  )}
                 </span>
                 <PersonSelect
                   label={`Falante do segmento ${seg.id}`}

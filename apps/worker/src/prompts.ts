@@ -141,7 +141,9 @@ export function extractionPrompt(who: string, numberedSentences: string, known: 
     {
       role: "user",
       content: `Extraia somente afirmações checáveis com dados públicos: números e estatísticas, fatos históricos, atos de governo, votações, leis, citações atribuídas a pessoas ou instituições.
-NÃO extraia: opiniões, promessas, previsões, juízos de valor, ataques genéricos, retórica, frases incompletas ou ambíguas, nem afirmações cuja checagem dependa de adivinhar o que o falante quis dizer.
+Extraia também ACUSAÇÕES CONCRETAS contra adversários ou terceiros quando citam fato checável: valores, pessoas, casos, investigações, prisões, condenações, datas (ex.: "fulano recebeu R$ X de beltrano", "o golpe foi de X bilhões").
+A fala vem de transcrição automática: nomes próprios podem estar grafados errado (ex.: "Vocaro"/"Vuocar" = Vorcaro). Corrija pelo contexto no "claim" quando o nome for inequívoco; isso não torna a afirmação ambígua.
+NÃO extraia: opiniões, promessas, previsões, juízos de valor, xingamentos e ataques genéricos sem fato concreto ("corrupto", "mentiroso"), retórica, frases incompletas, nem afirmações cujo conteúdo dependa de adivinhar o que o falante quis dizer.
 Máximo de ${maxClaims} afirmações; prefira as mais relevantes e mais claramente verificáveis. Se não houver nenhuma, devolva a lista vazia.
 
 Para cada afirmação:
