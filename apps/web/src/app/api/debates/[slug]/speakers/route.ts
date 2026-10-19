@@ -20,7 +20,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ slug: st
   const person = typeof body.person === "string" ? body.person.trim() : "";
   if (!label || label.length > 40) return fail(400, "label inválido.");
   if (!validPerson(person, debate.candidates)) {
-    return fail(400, "person deve ser o id de um candidato, 'mediador' ou 'outro'.");
+    return fail(400, "person deve ser o id de um candidato, 'mediador', 'jornalista', 'eleitor' ou 'outro'.");
   }
 
   const rows = await query<SpeakerMapEntry>(

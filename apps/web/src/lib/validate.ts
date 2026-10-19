@@ -1,4 +1,4 @@
-import { BREAK, MEDIATOR, OTHER, type Candidate } from "@debate/shared";
+import { BREAK, JOURNALIST, MEDIATOR, OTHER, VOTER, type Candidate } from "@debate/shared";
 import { validPhotoUrl } from "./photo";
 
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -42,7 +42,7 @@ export function parseCandidates(input: unknown): Candidate[] | string {
     const name = typeof c?.name === "string" ? c.name.trim() : "";
     let color = typeof c?.color === "string" ? c.color.trim() : "";
     if (!CAND_ID_RE.test(id)) return `Candidato ${i + 1}: id inválido (use letras minúsculas, números, - ou _).`;
-    if (id === MEDIATOR || id === OTHER || id === BREAK) return `Candidato ${i + 1}: id "${id}" é reservado.`;
+    if (id === MEDIATOR || id === OTHER || id === BREAK || id === JOURNALIST || id === VOTER) return `Candidato ${i + 1}: id "${id}" é reservado.`;
     if (seen.has(id)) return `Candidato ${i + 1}: id repetido.`;
     if (!name || name.length > 60) return `Candidato ${i + 1}: nome obrigatório (até 60 caracteres).`;
     if (!color) color = FALLBACK_COLORS[i % FALLBACK_COLORS.length];
@@ -77,5 +77,5 @@ export function optString(v: unknown, max = 2000): string | null | undefined | "
 }
 
 export function validPerson(person: string, candidates: Candidate[]): boolean {
-  return person === MEDIATOR || person === OTHER || person === BREAK || candidates.some((c) => c.id === person);
+  return person === MEDIATOR || person === JOURNALIST || person === VOTER || person === OTHER || person === BREAK || candidates.some((c) => c.id === person);
 }

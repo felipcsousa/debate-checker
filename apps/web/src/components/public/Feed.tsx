@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { MEDIATOR, OTHER, videoSeconds, type Candidate, type Claim, type Segment } from "@debate/shared";
+import { JOURNALIST, MEDIATOR, OTHER, VOTER, videoSeconds, type Candidate, type Claim, type Segment } from "@debate/shared";
 import { fmtTime } from "@/lib/format";
 import { isEvaluated } from "@/lib/score";
 import { splitByQuotes, type ClaimItem, type Turn } from "@/lib/live";
@@ -127,12 +127,14 @@ interface TurnProps {
 
 function turnLabel(who: string | null): string {
   if (who === MEDIATOR) return "Mediação";
+  if (who === JOURNALIST) return "Jornalista";
+  if (who === VOTER) return "Eleitor";
   if (who === OTHER) return "Outro participante";
   return "Identificando quem fala…";
 }
 
 const TurnBlock = memo(function TurnBlock({ turn, cand, live, offset, arrival, claimIds, onSeekMs, onJump }: TurnProps) {
-  const kind = cand ? "is-cand" : turn.who === MEDIATOR || turn.who === OTHER ? "is-host" : "is-unknown";
+  const kind = cand ? "is-cand" : turn.who === MEDIATOR || turn.who === JOURNALIST || turn.who === VOTER || turn.who === OTHER ? "is-host" : "is-unknown";
   const fresh = isFresh(arrival, `s${turn.segs[0].id}`);
   return (
     <li className={`pv-turn ${kind} ${cand ? "pv-cv" : ""} ${live ? "is-live" : ""} ${fresh ? "is-fresh" : ""}`} style={cand ? candVars(cand) : undefined}>

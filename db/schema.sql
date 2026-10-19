@@ -99,10 +99,69 @@ CREATE INDEX IF NOT EXISTS claims_debate_rev ON claims (debate_id, rev);
 -- Preenchido só pelo worker; edições do editor não mexem. Alimenta o "Checagens saindo em ~X" do site, sem consulta extra.
 ALTER TABLE claims ADD COLUMN IF NOT EXISTS check_ms integer;
 
+-- Análise v2 (método revisado): calculada por cima das falas já gravadas, sem mexer na v1.
+-- A v1 continua em segments.quality e claims; a v2 mora só nestas tabelas.
+-- Publicada no site só quando debates.v2_published = true (até lá, só o editor vê).
+ALTER TABLE debates ADD COLUMN IF NOT EXISTS v2_published boolean NOT NULL DEFAULT false;
+-- v2 ao vivo: o worker fecha e avalia os turnos e revisa as checagens durante a transmissão.
+ALTER TABLE debates ADD COLUMN IF NOT EXISTS v2_live boolean NOT NULL DEFAULT false;
+-- Formato do debate em texto livre (blocos, regras), escrito pelo editor; vai como dica para a rubrica.
+ALTER TABLE debates ADD COLUMN IF NOT EXISTS format_hint text;
+
+-- "Pergunta atual" marcada pelo editor: vale para os turnos que terminam a partir de at_ms (tempo da mídia),
+-- até a próxima marca. question null = volta ao automático (o modelo identifica a pergunta).
+CREATE TABLE IF NOT EXISTS question_marks (
+  id           serial PRIMARY KEY,
+  debate_id    integer NOT NULL REFERENCES debates(id) ON DELETE CASCADE,
+  at_ms        bigint NOT NULL,
+  question     text,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS question_marks_debate_at ON question_marks (debate_id, at_ms);
+
+-- Turno: tudo o que um candidato disse em resposta a uma pergunta, até a vez passar.
+CREATE TABLE IF NOT EXISTS turns (
+  id           serial PRIMARY KEY,
+  debate_id    integer NOT NULL REFERENCES debates(id) ON DELETE CASCADE,
+  person       text NOT NULL,                 -- id do candidato
+  segment_ids  integer[] NOT NULL,            -- falas do turno, em ordem
+  start_ms     bigint NOT NULL,
+  end_ms       bigint NOT NULL,
+  question     text,                          -- pergunta a que o turno responde (null = sem pergunta)
+  -- quality: TurnQuality (packages/shared) ou null enquanto não avaliado
+  quality      jsonb,
+  -- proposals: Proposal[] (packages/shared)
+  proposals    jsonb NOT NULL DEFAULT '[]',
+  status       text NOT NULL DEFAULT 'pending', -- pending | done | error | obsolete (nunca DELETE: o feed é por rev)
+  rev          bigint NOT NULL DEFAULT 0,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (debate_id, start_ms)
+);
+CREATE INDEX IF NOT EXISTS turns_debate_rev ON turns (debate_id, rev);
+
+-- Revisão v2 de uma checagem: veredito por fato atômico, coerência e regra de fonte.
+CREATE TABLE IF NOT EXISTS claim_reviews (
+  claim_id     integer PRIMARY KEY REFERENCES claims(id) ON DELETE CASCADE,
+  debate_id    integer NOT NULL REFERENCES debates(id) ON DELETE CASCADE,
+  verdict      text NOT NULL,                 -- mesmo domínio de claims.verdict
+  explanation  text NOT NULL,
+  sources      jsonb NOT NULL DEFAULT '[]',
+  confidence   real,
+  -- parts: [{ "fact": "...", "verdict": "verdadeiro|..." }] (afirmação dividida em fatos)
+  parts        jsonb NOT NULL DEFAULT '[]',
+  changed      boolean NOT NULL DEFAULT false, -- veredito diferente da v1
+  reason       text,                          -- por que mudou (1 frase), null se não mudou
+  rev          bigint NOT NULL DEFAULT 0,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS claim_reviews_debate ON claim_reviews (debate_id);
+
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['debates','speaker_map','segments','claims'] LOOP
+  FOREACH t IN ARRAY ARRAY['debates','speaker_map','segments','claims','turns','claim_reviews'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS %I_rev ON %I', t, t);
     EXECUTE format('CREATE TRIGGER %I_rev BEFORE INSERT OR UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION bump_rev()', t, t);
   END LOOP;

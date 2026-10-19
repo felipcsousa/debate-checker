@@ -299,8 +299,8 @@ test("checagem oculta, pendente ou com erro fica fora; erro é contado em failed
   assert.equal(score([s1], [origErr, claim(s1, "verdadeiro", { duplicate_of: origErr.id })]).metrics.veracity.n, 1);
 });
 
-test("falas de mediador, outro, intervalo e falante null ficam fora", () => {
-  const segs = [seg("mediador", 60), seg("outro", 60), seg("intervalo", 60), seg(null, 60), seg("lula", 30)];
+test("falas de mediador, jornalista, eleitor, outro, intervalo e falante null ficam fora", () => {
+  const segs = [seg("mediador", 60), seg("jornalista", 60), seg("eleitor", 60), seg("outro", 60), seg("intervalo", 60), seg(null, 60), seg("lula", 30)];
   const m = computeScoreboard(cands, segs, [claim(segs[0], "falso")], maps);
   assert.equal(m[0].evaluated, 1);
   assert.equal(m[0].speakMs, 30_000);

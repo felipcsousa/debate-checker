@@ -4,15 +4,18 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BREAK,
+  JOURNALIST,
   MEDIATOR,
   OTHER,
   VERDICT_LABEL,
+  VOTER,
   resolveSpeaker,
   resolveSpeakerSource,
   videoSeconds,
   type Candidate,
   type Claim,
   type Debate,
+  type QuestionMark,
   type Segment,
   type SpeakerMapEntry,
   type SpeakerMaps,
@@ -46,7 +49,7 @@ const LIVE_EDGE_LAG_S = 3;
 
 function Inner({ slug, initialDebate, api, logout, token }: { slug: string; initialDebate: Debate; api: EditorApi; logout: () => void; token: string }) {
   // O painel lê o feed sem cache (?fresh=1 + x-editor-token).
-  const { debate, speakerMaps, mapEntries, segments, claims, error, serverNow, apply, refresh } = useFeed(slug, initialDebate, {
+  const { debate, debateFull, speakerMaps, mapEntries, segments, claims, error, serverNow, apply, refresh } = useFeed(slug, initialDebate, {
     intervalMs: 2000,
     editorToken: token || undefined,
   });
@@ -158,6 +161,8 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
     }
     let person: string | null = null;
     if (key === "m") person = MEDIATOR;
+    else if (key === "j") person = JOURNALIST;
+    else if (key === "e") person = VOTER;
     else if (key === "o") person = OTHER;
     else if (key === "i") person = BREAK;
     else {
@@ -330,6 +335,9 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
             </p>
           </section>
 
+          {/* Pergunta atual (v2) */}
+          <QuestionBox slug={slug} api={api} now={now} serverNow={serverNow} onSay={say} />
+
           {/* Falante agora */}
           <section className="box">
             <h2 className="h3">Falando agora</h2>
@@ -352,6 +360,12 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
               ))}
               <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("m", true)}>
                 <kbd>⇧M</kbd> Mediador
+              </button>
+              <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("j", true)}>
+                <kbd>⇧J</kbd> Jornalista
+              </button>
+              <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("e", true)}>
+                <kbd>⇧E</kbd> Eleitor
               </button>
               <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("o", true)}>
                 <kbd>⇧O</kbd> Outro
@@ -418,7 +432,14 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
             </p>
           </section>
 
-          <SettingsForm debate={debate} onSave={(b) => patchDebate(b, "Configurações salvas.")} />
+          {debateFull ? (
+            <SettingsForm debate={debate} onSave={(b, msg) => patchDebate(b, msg ?? "Configurações salvas.")} />
+          ) : (
+            <section className="box">
+              <h2 className="h3">Configurações</h2>
+              <p className="muted">Carregando…</p>
+            </section>
+          )}
         </div>
 
         <div className="editor-col wide">
@@ -463,6 +484,112 @@ function formatAge(s: number): string {
 
 /* ---------------- peças ---------------- */
 
+const MAX_QUESTION = 1000;
+const MAX_FORMAT_HINT = 2000;
+
+/**
+ * "Pergunta atual" da v2: o editor digita a pergunta em vigor (vale para os turnos que terminam daí em diante,
+ * até a próxima marca) ou volta ao automático. Mostra a marca vigente e há quanto tempo foi feita.
+ * Não reavalia turnos já fechados.
+ */
+function QuestionBox({
+  slug,
+  api,
+  now,
+  serverNow,
+  onSay,
+}: {
+  slug: string;
+  api: EditorApi;
+  now: number;
+  serverNow: { server: number; local: number } | null;
+  onSay: (msg: string, kind?: "ok" | "err") => void;
+}) {
+  const [mark, setMark] = useState<QuestionMark | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  // Diferença entre o relógio do servidor e o local na última resposta, para "há quanto tempo" não depender do relógio do editor.
+  const skew = useRef(0);
+  const path = `/api/debates/${slug}/question`;
+
+  useEffect(() => {
+    let alive = true;
+    void api<{ mark: QuestionMark | null; server_now: string }>(path).then((r) => {
+      if (!alive || !r.ok) return;
+      skew.current = Date.parse(r.data.server_now) - Date.now();
+      setMark(r.data.mark);
+      setLoaded(true);
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug]);
+
+  async function send(question: string | null) {
+    setBusy(true);
+    const r = await api<{ mark: QuestionMark; server_now: string }>(path, { method: "POST", body: { question } });
+    setBusy(false);
+    if (!r.ok) return onSay(r.data.error ?? "Erro ao marcar a pergunta.", "err");
+    skew.current = Date.parse(r.data.server_now) - Date.now();
+    setMark(r.data.mark);
+    setLoaded(true);
+    if (question !== null) setText("");
+    onSay(question === null ? "Pergunta atual: de volta ao automático." : "Pergunta atual marcada.");
+  }
+
+  // só o server_now desta rota (no-store): o Date do feed pode vir de resposta em cache
+  const clock = skew.current;
+  const age = mark ? Math.max(0, (now + clock - Date.parse(mark.created_at)) / 1000) : null;
+  const canSend = text.trim() !== "" && !busy;
+
+  return (
+    <section className="box">
+      <h2 className="h3">Pergunta atual</h2>
+      <p className="q-current" aria-live="polite">
+        {!loaded ? (
+          <span className="muted">Carregando…</span>
+        ) : mark?.question ? (
+          <>
+            <q>{mark.question}</q> <span className="muted">· marcada há {formatAge(age ?? 0)}</span>
+          </>
+        ) : (
+          <span className="muted">Automático (o modelo identifica a pergunta){mark && age != null ? ` · desde há ${formatAge(age)}` : ""}</span>
+        )}
+      </p>
+      <label className="field">
+        <span>Nova pergunta em vigor</span>
+        <textarea
+          value={text}
+          maxLength={MAX_QUESTION}
+          rows={2}
+          placeholder="Ex.: O que o senhor pretende fazer para reduzir a fila do SUS?"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canSend) {
+              e.preventDefault();
+              void send(text.trim());
+            }
+          }}
+        />
+      </label>
+      <div className="btn-row wrap">
+        <button className="btn primary" disabled={!canSend} onClick={() => void send(text.trim())}>
+          Marcar
+        </button>
+        <button className="btn" disabled={busy || !mark || mark.question === null} onClick={() => void send(null)}>
+          Voltar ao automático
+        </button>
+      </div>
+      <p className="hint">
+        A marca vale para o turno que está em andamento e os seguintes, até a próxima marca: marque depois que o candidato começar a responder.
+        Turnos já avaliados não mudam. Ctrl/⌘ + Enter marca.
+      </p>
+    </section>
+  );
+}
+
 function PersonSelect({
   value,
   candidates,
@@ -488,6 +615,8 @@ function PersonSelect({
         </option>
       ))}
       <option value={MEDIATOR}>Mediador</option>
+      <option value={JOURNALIST}>Jornalista</option>
+      <option value={VOTER}>Eleitor</option>
       <option value={OTHER}>Outro</option>
       {(allowBreak || value === BREAK) && <option value={BREAK}>Intervalo (comercial/vinheta)</option>}
     </select>
@@ -531,13 +660,47 @@ function toLocalInput(iso: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function SettingsForm({ debate, onSave }: { debate: Debate; onSave: (b: Record<string, unknown>) => Promise<boolean> }) {
-  const [title, setTitle] = useState(debate.title);
-  const [yt, setYt] = useState(debate.youtube_id ?? "");
-  const [src, setSrc] = useState(debate.source_url ?? "");
-  const [start, setStart] = useState(String(debate.source_start_s));
-  const [startsAt, setStartsAt] = useState(toLocalInput(debate.starts_at));
+/**
+ * Valor de um campo do formulário que acompanha o debate do servidor: se outra aba (ou o worker) o mudou e o
+ * usuário não mexeu nele, atualiza; se ele está no meio de uma edição, a digitação fica.
+ */
+function useSynced(server: string): [string, (v: string) => void] {
+  const [value, setValue] = useState(server);
+  const last = useRef(server);
+  useEffect(() => {
+    if (server === last.current) return;
+    setValue((cur) => (cur === last.current ? server : cur));
+    last.current = server;
+  }, [server]);
+  return [value, setValue];
+}
+
+function SettingsForm({ debate, onSave }: { debate: Debate; onSave: (b: Record<string, unknown>, okMsg?: string) => Promise<boolean> }) {
+  const [title, setTitle] = useSynced(debate.title);
+  const [yt, setYt] = useSynced(debate.youtube_id ?? "");
+  const [src, setSrc] = useSynced(debate.source_url ?? "");
+  const [start, setStart] = useSynced(String(debate.source_start_s));
+  const [startsAt, setStartsAt] = useSynced(toLocalInput(debate.starts_at));
+  const [hint, setHint] = useSynced(debate.format_hint ?? "");
   const [busy, setBusy] = useState(false);
+  // Caixas da v2: salvam na hora, só o campo mexido (nunca reenviam o estado antigo de outro campo).
+  const [toggling, setToggling] = useState<string | null>(null);
+  const v2Live = debate.v2_live === true;
+  const v2Pub = debate.v2_published === true;
+
+  async function toggle(field: "v2_live" | "v2_published", value: boolean) {
+    if (field === "v2_published") {
+      const ask = value
+        ? "Publicar a v2? A versão revisada passa a aparecer no site para todos."
+        : "Despublicar a v2? A versão revisada some do site para todos (a prévia do editor continua).";
+      if (!confirm(ask)) return;
+    }
+    setToggling(field);
+    const msg = field === "v2_live" ? (value ? "v2 ao vivo ligada." : "v2 ao vivo desligada.") : value ? "v2 publicada." : "v2 despublicada.";
+    await onSave({ [field]: value }, msg);
+    setToggling(null);
+  }
+
   return (
     <section className="box">
       <h2 className="h3">Configurações</h2>
@@ -545,10 +708,17 @@ function SettingsForm({ debate, onSave }: { debate: Debate; onSave: (b: Record<s
         className="form"
         onSubmit={async (e) => {
           e.preventDefault();
+          // Só o que mudou em relação ao debate atual: salvar não atropela o que outra aba ou o servidor alterou.
+          const body: Record<string, unknown> = {};
+          if (title !== debate.title) body.title = title;
+          if (yt !== (debate.youtube_id ?? "")) body.youtube_id = yt;
+          if (src !== (debate.source_url ?? "")) body.source_url = src;
+          if ((Number(start) || 0) !== debate.source_start_s) body.source_start_s = Number(start) || 0;
+          if (startsAt !== toLocalInput(debate.starts_at)) body.starts_at = startsAt ? new Date(startsAt).toISOString() : null;
+          if (hint !== (debate.format_hint ?? "")) body.format_hint = hint;
+          if (Object.keys(body).length === 0) return;
           setBusy(true);
-          await onSave({ title, youtube_id: yt, source_url: src, source_start_s: Number(start) || 0,
-            starts_at: startsAt ? new Date(startsAt).toISOString() : null,
-          });
+          await onSave(body);
           setBusy(false);
         }}
       >
@@ -572,10 +742,39 @@ function SettingsForm({ debate, onSave }: { debate: Debate; onSave: (b: Record<s
           <span>Início previsto (contagem regressiva)</span>
           <input type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
         </label>
+        <label className="field">
+          <span>Formato do debate (dica para a análise v2)</span>
+          <textarea
+            value={hint}
+            maxLength={MAX_FORMAT_HINT}
+            rows={4}
+            placeholder="Ex.: Bloco 1: perguntas de jornalistas. Bloco 2: confronto direto entre candidatos, com direito de resposta. Considerações finais de 1 min."
+            onChange={(e) => setHint(e.target.value)}
+          />
+          <small>
+            Blocos, regras, quem pergunta. Vai no começo da análise de cada turno. {hint.length}/{MAX_FORMAT_HINT}
+          </small>
+        </label>
         <button className="btn" disabled={busy}>
           {busy ? "Salvando…" : "Salvar configurações"}
         </button>
       </form>
+      <div className="form check-group">
+        <label className="check">
+          <input type="checkbox" checked={v2Live} disabled={toggling !== null} onChange={(e) => void toggle("v2_live", e.target.checked)} />
+          <span>
+            v2 ao vivo
+            <small>O worker avalia os turnos e revisa as checagens durante a transmissão. Salva na hora.</small>
+          </span>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={v2Pub} disabled={toggling !== null} onChange={(e) => void toggle("v2_published", e.target.checked)} />
+          <span>
+            Publicar v2
+            <small>Mostra a versão revisada (v2) no site para todos. Desmarcada, só o editor vê, pela prévia (?v=2). Salva na hora, com confirmação.</small>
+          </span>
+        </label>
+      </div>
     </section>
   );
 }
@@ -635,7 +834,7 @@ function SegmentList({
     <>
       <p className="sel-hint">
         Fala selecionada{following ? " (acompanha a mais recente)" : ""}: <kbd>↑</kbd>/<kbd>↓</kbd> muda · <kbd>1</kbd>–<kbd>{Math.max(1, debate.candidates.length)}</kbd>{" "}
-        candidatos · <kbd>M</kbd> mediador · <kbd>O</kbd> outro · <kbd>I</kbd> intervalo (some do site) · <kbd>0</kbd>/<kbd>⌫</kbd> volta ao automático · <kbd>Esc</kbd> segue a mais recente ·{" "}
+        candidatos · <kbd>M</kbd> mediador · <kbd>J</kbd> jornalista · <kbd>E</kbd> eleitor · <kbd>O</kbd> outro · <kbd>I</kbd> intervalo (some do site) · <kbd>0</kbd>/<kbd>⌫</kbd> volta ao automático · <kbd>Esc</kbd> segue a mais recente ·{" "}
         <kbd>⇧</kbd>+tecla mapeia o rótulo inteiro que está falando.
       </p>
       <ol className={`cards ${calibrating ? "calibrating" : ""}`}>

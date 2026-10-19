@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BREAK, VERDICT_LABEL, isRunning, videoSeconds, type Debate } from "@debate/shared";
+import { BREAK, VERDICT_LABEL, isRunning, videoSeconds, type Claim, type Debate } from "@debate/shared";
 import { useFeed } from "@/lib/useFeed";
 import { useAudience } from "@/lib/useAudience";
 import { useGaHeartbeat } from "@/lib/useGaHeartbeat";
@@ -10,11 +10,15 @@ import { fmtTime, personName } from "@/lib/format";
 import { deriveLive } from "@/lib/live";
 import { checkPace } from "@/lib/pace";
 import { computeHeadline, computeScoreboard } from "@/lib/score";
+import { METRICS_V2, applyReviews, computeScoreboardV2 } from "@/lib/score-v2";
+import { editorToken, hasEditorToken, useV2 } from "@/lib/useV2";
 import { YouTubePlayer, type PlayerHandle } from "./YouTubePlayer";
 import { AI_NOTICE } from "./Shared";
 import { TopBar } from "./public/TopBar";
 import { Scorebar } from "./public/Scorebar";
 import { Metrics } from "./public/Metrics";
+import { VersionBar, type Version } from "./public/VersionBar";
+import { ChangesModal } from "./public/ChangesModal";
 import { Timeline, type TimelineMarker, type TimelineSpan } from "./public/Timeline";
 import { Feed, type RevealRequest } from "./public/Feed";
 import { Spotlight } from "./public/Spotlight";
@@ -27,7 +31,7 @@ import { TvTicker } from "./public/TvTicker";
 import { TvPix } from "./public/TvPix";
 import { Tour } from "./public/Tour";
 import { IconInfo } from "./public/ui";
-import { isWorking } from "./public/Cards";
+import { ReviewsContext, isWorking } from "./public/Cards";
 import { CrowdPane, CrowdTab, useCrowdPref } from "./public/Crowd";
 import { ShareNudge } from "./public/ShareNudge";
 
@@ -39,7 +43,12 @@ const PIN_KEY = "dc-pin";
 const SELF_CLAIM_KEY = "pv-c-self";
 
 export function DebateView({ slug, initialDebate }: { slug: string; initialDebate: Debate }) {
-  const { debate, speakerMaps, segments, claims, loaded, error, serverNow } = useFeed(slug, initialDebate);
+  // Prévia da v2 antes de publicada: o feed público não leva turnos nem revisões, então quem tem o token do editor
+  // (e já viu a v2 carregar) lê o feed do editor, que traz tudo. Depois de publicada, volta ao feed público.
+  const [previewToken, setPreviewToken] = useState("");
+  const { debate, speakerMaps, segments, claims, turns, claimReviews, loaded, error, serverNow, apply } = useFeed(slug, initialDebate, {
+    editorToken: previewToken || undefined,
+  });
   const player = useRef<PlayerHandle>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -47,6 +56,11 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   // Debate já encerrado ao abrir: começa pelo resumo/placar (o vídeo fica à vista nos dois painéis).
   const [pane, setPane] = useState<Pane>(() => (initialDebate.status === "ended" ? "score" : "feed"));
   const [howOpen, setHowOpen] = useState(false);
+  const [changesOpen, setChangesOpen] = useState(false);
+  // Versão da análise: v1 (ao vivo) é o padrão; ?v=2 no endereço abre a revisada (lido depois de montar,
+  // porque o HTML vem de CDN e é igual para todos).
+  const [version, setVersion] = useState<Version>("1");
+  const [previewAsked, setPreviewAsked] = useState(false);
   const [reveal, setReveal] = useState<RevealRequest | null>(null);
   const [pinned, setPinned] = useState(true);
 
@@ -115,11 +129,48 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   }, []);
   const openHow = useCallback(() => setHowOpen(true), []);
   const closeHow = useCallback(() => setHowOpen(false), []);
+  const openChanges = useCallback(() => setChangesOpen(true), []);
+  const closeChanges = useCallback(() => setChangesOpen(false), []);
 
   /* ----------------------------------- dados ----------------------------------- */
 
-  const live = useMemo(() => deriveLive(candidates, segments, claims, speakerMaps), [candidates, segments, claims, speakerMaps]);
-  const scores = useMemo(() => computeScoreboard(candidates, segments, claims, speakerMaps), [candidates, segments, claims, speakerMaps]);
+  // Análise v2: baixada uma vez, só quando alguém a pede (?v=2, escolha no seletor ou "O que mudou").
+  // Antes de publicada, só a prévia do editor (?v=2 com o token neste navegador) consegue baixá-la.
+  const v2 = useV2(slug, (version === "2" || changesOpen) && (!!debate.v2_published || previewAsked), {
+    published: debate.v2_published === true,
+    loaded,
+    turns,
+    claimReviews,
+    apply,
+  });
+  // A base da prévia só carrega para quem o servidor reconheceu como editor (a rota /v2 responde 404 aos demais).
+  useEffect(() => {
+    if (debate.v2_published) setPreviewToken("");
+    else if (previewAsked && v2.status === "ready") setPreviewToken(editorToken());
+  }, [debate.v2_published, previewAsked, v2.status]);
+  const v2Ready = v2.status === "ready" && v2.data != null;
+  const showVersions = !!debate.v2_published || (previewAsked && v2Ready);
+  const inV2 = showVersions && version === "2" && v2Ready;
+  const v2Loading = showVersions && version === "2" && (v2.status === "idle" || v2.status === "loading");
+  const v2Failed = showVersions && version === "2" && (v2.status === "error" || v2.status === "unavailable");
+  const reviews = v2.data?.claim_reviews;
+  // Só as revisões que de fato valem: a do editor vence (checagem editada fica como está) e veredito desconhecido é ignorado.
+  const reviewMap = useMemo(() => {
+    if (!inV2 || !reviews) return null;
+    const edited = new Set(claims.filter((c) => c.edited_by_editor).map((c) => c.id));
+    return new Map(reviews.filter((r) => !edited.has(r.claim_id) && typeof r.verdict === "string" && r.verdict in VERDICT_LABEL).map((r) => [r.claim_id, r]));
+  }, [inV2, reviews, claims]);
+  // Na v2 as checagens aparecem com o veredito revisado (o cache mantém a identidade dos objetos, para os cartões memoizados).
+  const reviewCache = useMemo(() => new WeakMap<Claim, Claim>(), [reviews]);
+  const shownClaims = useMemo(() => (inV2 && reviews ? applyReviews(claims, reviews, reviewCache) : claims), [inV2, reviews, claims, reviewCache]);
+
+  const live = useMemo(() => deriveLive(candidates, segments, shownClaims, speakerMaps), [candidates, segments, shownClaims, speakerMaps]);
+  const scoresV1 = useMemo(() => computeScoreboard(candidates, segments, claims, speakerMaps), [candidates, segments, claims, speakerMaps]);
+  const scoresV2 = useMemo(
+    () => (v2.data ? computeScoreboardV2(candidates, v2.data.turns, claims, v2.data.claim_reviews, speakerMaps, segments) : null),
+    [v2.data, candidates, claims, speakerMaps, segments],
+  );
+  const scores = inV2 && scoresV2 ? scoresV2 : scoresV1;
   const paceMs = useMemo(() => checkPace(claims), [claims]);
   const headline = useMemo(() => computeHeadline(scores, status, debate.starts_at), [scores, status, debate.starts_at]);
 
@@ -212,6 +263,46 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
     },
     [openClaim],
   );
+  // ?v=2 na abertura: pede a versão revisada (se ela existir para este visitante, o seletor aparece).
+  useEffect(() => {
+    try {
+      if (new URLSearchParams(window.location.search).get("v") === "2") {
+        // Antes de publicada, só o editor (com token neste navegador) pede a v2; visitante comum nem consulta.
+        if (hasEditorToken()) setPreviewAsked(true);
+        setVersion("2");
+      }
+    } catch {
+      /* sem query */
+    }
+  }, []);
+  const changeVersion = useCallback((v: Version) => {
+    setVersion(v);
+    try {
+      const u = new URL(window.location.href);
+      if (v === "2") u.searchParams.set("v", "2");
+      else u.searchParams.delete("v");
+      window.history.replaceState(null, "", `${u.pathname}${u.search}${u.hash}`);
+    } catch {
+      /* sem history: o link continua sendo o do debate */
+    }
+  }, []);
+  // "O que mudou" leva ao vídeo ou a uma checagem: fecha o modal para a página aparecer.
+  const seekFromChanges = useCallback(
+    (ms: number) => {
+      setChangesOpen(false);
+      seekMs(ms);
+    },
+    [seekMs],
+  );
+  const openClaimFromChanges = useCallback(
+    (id: number) => {
+      setChangesOpen(false);
+      changeVersion("2");
+      jumpTo(id);
+    },
+    [changeVersion, jumpTo],
+  );
+
   // Link direto para uma checagem (?c=<id>, destino de /d/<slug>/c/<id>): abre a transcrição
   // nela, destaca e leva o vídeo ao trecho (o player guarda o pedido até ficar pronto).
   // Lido uma vez, depois da primeira carga; se a checagem não estiver no feed, ignora.
@@ -298,113 +389,141 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   const cols = candidates.length;
 
   return (
-    <div ref={rootRef} className="pv pv-room" data-phase={phase} data-pane={pane} data-pin={pinned ? "on" : "off"} data-cols={cols} data-mode={tv ? "tv" : undefined}>
-      <TopBar
-        title={debate.title}
-        candidates={candidates}
-        status={status}
-        elapsedS={elapsedS}
-        showClock={phase === "live"}
-        viewers={audience}
-        tv={tv}
-        onToggleTv={toggleTv}
-      />
+    <ReviewsContext.Provider value={reviewMap}>
+      <div ref={rootRef} className="pv pv-room" data-phase={phase} data-pane={pane} data-pin={pinned ? "on" : "off"} data-cols={cols} data-mode={tv ? "tv" : undefined}>
+        <TopBar
+          title={debate.title}
+          candidates={candidates}
+          status={status}
+          elapsedS={elapsedS}
+          showClock={phase === "live"}
+          viewers={audience}
+          tv={tv}
+          onToggleTv={toggleTv}
+        />
 
-      {error && loaded && (
-        <p className="pv-conn" role="status">
-          {error}
-        </p>
-      )}
-
-      <Scorebar scores={scores} headline={headline} loaded={loaded} speakingId={speakingId} skewMs={skewMs} onHow={openHow} />
-
-      <div className="pv-main">
-        <div className="pv-stagecol">
-          <div ref={stageRef} className="pv-stage">
-            <div ref={playerBoxRef} className="pv-player">
-              {playerEl}
-              {phase === "pre" && <PlayerCountdown startsAt={debate.starts_at} skewMs={skewMs} />}
-            </div>
-            <NowBar
-              status={status}
-              liveText={liveText}
-              liveCand={liveCand}
-              liveName={liveName}
-              inBreak={live.inBreak || liveIsBreak}
-              lastCand={lastTurnCand}
-              lastName={lastTurn ? (lastTurnCand?.name ?? personName(lastTurn.who, candidates)) : null}
-              lastText={lastText}
-              getLag={getLag}
-              onGoLive={goLive}
-              pinned={pinned}
-              onTogglePin={togglePin}
-            />
-          </div>
-
-          <p className="pv-notice" role="note">
-            <IconInfo size={14} />
-            <span>{AI_NOTICE}</span>
+        {error && loaded && (
+          <p className="pv-conn" role="status">
+            {error}
           </p>
-        </div>
+        )}
 
-        <div className="pv-side">
-          <div className="pv-tabs" role="group" aria-label="Seções">
-            <button type="button" aria-pressed={pane === "feed"} aria-controls="feed" data-tour="feed" className="pv-tab" onClick={() => setPane("feed")}>
-              {phase === "live" && <span className="pv-live-dot" aria-hidden="true" />}
-              <span>{phase === "ended" ? "Transcrição" : "Ao vivo"}</span>
-              {unreadFeed > 0 && (
-                <span className="pv-badge" aria-label={`${unreadFeed} novos`}>
-                  {unreadFeed > 99 ? "99+" : unreadFeed}
-                </span>
-              )}
-            </button>
-            <button type="button" aria-pressed={pane === "score"} aria-controls="score" data-tour="score" className="pv-tab" onClick={() => setPane("score")}>
-              <span>{phase === "ended" ? "Resumo" : "Placar"}</span>
-            </button>
-            <CrowdTab on={crowd.on} active={pane === "crowd"} onOpen={openCrowd} focusRef={crowd.focusRef} />
-          </div>
+        <Scorebar
+          scores={scores}
+          headline={headline}
+          loaded={loaded && !v2Loading}
+          speakingId={speakingId}
+          skewMs={skewMs}
+          onHow={openHow}
+          eyebrow={inV2 ? "Placar revisado (v2)" : "Placar do debate"}
+        revised={inV2}
+        />
+        {showVersions && <VersionBar version={version} onChange={changeVersion} onChanges={openChanges} loading={v2Loading} failed={v2Failed} />}
 
-          <Feed
-            candidates={candidates}
-            turns={live.turns}
-            claimItems={live.claimItems}
-            offset={offsetS}
-            loaded={loaded}
-            liveWho={speakingId}
-            reveal={reveal}
-            onSeekMs={seekMs}
-            onJump={jumpTo}
-          >
-            <Spotlight item={latest} loaded={loaded} working={working} paceMs={paceMs} candidates={candidates} offset={offsetS} onSeekMs={seekMs} onOpen={jumpTo} />
-          </Feed>
-
-          <div id="score" className="pv-pane-score">
-            {phase === "ended" && (
-              <Summary
-                scores={scores}
-                headline={headline}
-                claimItems={live.claimItems}
-                durationS={elapsedS}
-                offset={offsetS}
-                onSeekMs={seekMs}
-                onOpen={jumpTo}
+        <div className="pv-main">
+          <div className="pv-stagecol">
+            <div ref={stageRef} className="pv-stage">
+              <div ref={playerBoxRef} className="pv-player">
+                {playerEl}
+                {phase === "pre" && <PlayerCountdown startsAt={debate.starts_at} skewMs={skewMs} />}
+              </div>
+              <NowBar
+                status={status}
+                liveText={liveText}
+                liveCand={liveCand}
+                liveName={liveName}
+                inBreak={live.inBreak || liveIsBreak}
+                lastCand={lastTurnCand}
+                lastName={lastTurn ? (lastTurnCand?.name ?? personName(lastTurn.who, candidates)) : null}
+                lastText={lastText}
+                getLag={getLag}
+                onGoLive={goLive}
+                pinned={pinned}
+                onTogglePin={togglePin}
               />
-            )}
-            <Timeline candidates={candidates} markers={markers} spans={spans} totalS={totalS} getTime={getTime} onSeek={seekS} onPick={jumpTo} />
-            <Metrics scores={scores} loaded={loaded} onHow={openHow} />
+            </div>
+
+            <p className="pv-notice" role="note">
+              <IconInfo size={14} />
+              <span>{AI_NOTICE}</span>
+            </p>
           </div>
 
-          {crowd.on && <CrowdPane slug={slug} candidates={candidates} status={status} active={pane === "crowd" && !tv} onHide={hideCrowd} />}
+          <div className="pv-side">
+            <div className="pv-tabs" role="group" aria-label="Seções">
+              <button type="button" aria-pressed={pane === "feed"} aria-controls="feed" data-tour="feed" className="pv-tab" onClick={() => setPane("feed")}>
+                {phase === "live" && <span className="pv-live-dot" aria-hidden="true" />}
+                <span>{phase === "ended" ? "Transcrição" : "Ao vivo"}</span>
+                {unreadFeed > 0 && (
+                  <span className="pv-badge" aria-label={`${unreadFeed} novos`}>
+                    {unreadFeed > 99 ? "99+" : unreadFeed}
+                  </span>
+                )}
+              </button>
+              <button type="button" aria-pressed={pane === "score"} aria-controls="score" data-tour="score" className="pv-tab" onClick={() => setPane("score")}>
+                <span>{phase === "ended" ? "Resumo" : "Placar"}</span>
+              </button>
+              <CrowdTab on={crowd.on} active={pane === "crowd"} onOpen={openCrowd} focusRef={crowd.focusRef} />
+            </div>
+
+            <Feed
+              candidates={candidates}
+              turns={live.turns}
+              claimItems={live.claimItems}
+              offset={offsetS}
+              loaded={loaded}
+              liveWho={speakingId}
+              reveal={reveal}
+              onSeekMs={seekMs}
+              onJump={jumpTo}
+            >
+              <Spotlight item={latest} loaded={loaded} working={working} paceMs={paceMs} candidates={candidates} offset={offsetS} onSeekMs={seekMs} onOpen={jumpTo} />
+            </Feed>
+
+            <div id="score" className="pv-pane-score">
+              {phase === "ended" && (
+                <Summary
+                  scores={scores}
+                  headline={headline}
+                  claimItems={live.claimItems}
+                  durationS={elapsedS}
+                  offset={offsetS}
+                  onSeekMs={seekMs}
+                  onOpen={jumpTo}
+                />
+              )}
+              <Timeline candidates={candidates} markers={markers} spans={spans} totalS={totalS} getTime={getTime} onSeek={seekS} onPick={jumpTo} />
+              <Metrics scores={scores} loaded={loaded && !v2Loading} onHow={openHow} defs={inV2 ? METRICS_V2 : undefined} />
+            </div>
+
+            {crowd.on && <CrowdPane slug={slug} candidates={candidates} status={status} active={pane === "crowd" && !tv} onHide={hideCrowd} />}
+          </div>
         </div>
+
+        {tv && <TvTicker item={latest} candidates={candidates} />}
+        {tv && <TvPix slug={slug} />}
+
+        <HowModal open={howOpen} onClose={closeHow} version={inV2 ? "2" : "1"} />
+        {showVersions && (
+          <ChangesModal
+            open={changesOpen}
+            onClose={closeChanges}
+            candidates={candidates}
+            v2={v2}
+            scoresV1={scoresV1}
+            scoresV2={scoresV2}
+            segments={segments}
+            claims={claims}
+            speakerMaps={speakerMaps}
+            offset={offsetS}
+            onSeekMs={seekFromChanges}
+            onOpenClaim={openClaimFromChanges}
+          />
+        )}
+        <Toast />
+        <Tour tv={tv} />
+        <ShareNudge slug={slug} title={debate.title} candidates={candidates} tv={tv} />
       </div>
-
-      {tv && <TvTicker item={latest} candidates={candidates} />}
-      {tv && <TvPix slug={slug} />}
-
-      <HowModal open={howOpen} onClose={closeHow} />
-      <Toast />
-      <Tour tv={tv} />
-      <ShareNudge slug={slug} title={debate.title} candidates={candidates} tv={tv} />
-    </div>
+    </ReviewsContext.Provider>
   );
 }

@@ -256,3 +256,228 @@
   font-size: 13px;
   color: var(--pv-ink-2);
 }
+
+/* ------------------------- seletor de versão (v1 / v2) ------------------------- */
+
+.pv-ver {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 8px var(--pv-pad);
+  border-bottom: 1px solid var(--pv-rule);
+  background: var(--pv-surface-2);
+}
+.pv-ver-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 14px;
+}
+.pv-ver-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--pv-ink-3);
+}
+.pv-ver-changes {
+  min-height: 28px;
+}
+.pv-ver-note {
+  font-size: 12.5px;
+  color: var(--pv-ink-3);
+  text-align: center;
+}
+
+/* ----------------------- "O que mudou" (modal largo) ----------------------- */
+
+.pv-modal-wide {
+  width: min(760px, calc(100vw - 32px));
+}
+.pv-how-list {
+  display: grid;
+  gap: 4px;
+  padding-left: 18px;
+  list-style: disc;
+}
+.pv-chg-sec {
+  display: grid;
+  gap: 10px;
+}
+.pv-chg-cands {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+.pv-chg-cand {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--pv-rule);
+  border-left: 4px solid var(--cand);
+  border-radius: 10px;
+  background: var(--pv-surface-2);
+}
+.pv-chg-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--cand-ink);
+}
+.pv-chg-name small {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--pv-ink-3);
+}
+.pv-chg-big {
+  font-family: var(--serif);
+  font-size: 24px;
+  color: var(--pv-ink);
+}
+.pv-chg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pv-chg b {
+  color: var(--pv-ink);
+}
+.pv-delta {
+  margin-left: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pv-ink-3);
+}
+.pv-delta.is-up {
+  color: var(--pv-pix);
+}
+.pv-delta.is-down {
+  color: var(--pv-warn-fg);
+}
+.pv-chg-scroll {
+  overflow-x: auto;
+}
+.pv-chg-table th,
+.pv-chg-table td {
+  padding-right: 10px;
+}
+.pv-chg-list {
+  display: grid;
+  gap: 10px;
+}
+.pv-chg-item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px 10px 14px;
+  border: 1px solid var(--pv-rule);
+  border-left: 4px solid var(--cand, var(--pv-rule-2));
+  border-radius: 10px;
+  background: var(--pv-surface-2);
+}
+.pv-chg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.pv-chg-verdicts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pv-ink-3);
+}
+.pv-chg-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12.5px;
+  color: var(--pv-ink-3);
+}
+.pv-chg-meta b {
+  color: var(--pv-ink);
+}
+.pv-chg-quote {
+  font-family: var(--serif);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--pv-ink);
+}
+.pv-chg-none,
+.pv-chg-reason {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--pv-ink-2);
+}
+.pv-chg-none {
+  font-style: italic;
+  color: var(--pv-ink-3);
+}
+.pv-chg-props-cand {
+  display: grid;
+  gap: 6px;
+}
+.pv-chg-props-cand h4 {
+  font-weight: 700;
+}
+.pv-chg-sub {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--pv-ink-3);
+}
+.pv-chg-props {
+  display: grid;
+  gap: 8px;
+}
+.pv-chg-props li {
+  display: grid;
+  gap: 3px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--pv-rule);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.pv-chg-elems {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.pv-chg-elems .is-on {
+  font-weight: 700;
+  color: var(--pv-ink-2);
+}
+.pv-chg-elems .is-off {
+  text-decoration: line-through;
+  text-decoration-color: var(--pv-rule-2);
+}
+.pv-chg-method {
+  display: grid;
+  gap: 10px;
+  padding-left: 20px;
+  list-style: decimal;
+}
+.pv-chg-method li {
+  padding-left: 4px;
+}
+.pv-chg-method b {
+  display: block;
+  color: var(--pv-ink);
+}
+
+@media (max-width: 639px) {
+  .pv-ver {
+    padding-inline: 16px;
+  }
+  .pv-chg-big {
+    font-size: 21px;
+  }
+}

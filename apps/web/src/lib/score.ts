@@ -2,12 +2,12 @@ import { resolveSpeaker, type Candidate, type DebateStatus, type SpeakerMaps, ty
 
 export type MetricKey = "veracity" | "direct" | "substance" | "clarity" | "respect";
 
-export interface MetricDef {
-  key: MetricKey;
+export interface MetricDef<K extends string = MetricKey> {
+  key: K;
   label: string;
   weight: number;
-  /** Unidade da base exibida sob o valor ("8 checagens", "12 falas"). */
-  unit: "checagem" | "fala";
+  /** Unidade da base exibida sob o valor ("8 checagens", "12 falas"; na v2, "turnos" e "propostas"). */
+  unit: "checagem" | "fala" | "turno" | "proposta";
   help: string;
 }
 
@@ -72,7 +72,7 @@ export interface CandidateScore {
   verdicts: Record<Verdict, number>;
 }
 
-const VERDICT_VALUE: Record<Verdict, number | null> = {
+export const VERDICT_VALUE: Record<Verdict, number | null> = {
   verdadeiro: 1,
   impreciso: 0.5,
   enganoso: 0.25,
@@ -80,7 +80,7 @@ const VERDICT_VALUE: Record<Verdict, number | null> = {
   sem_dados: null,
 };
 
-const emptyVerdicts = (): Record<Verdict, number> => ({
+export const emptyVerdicts = (): Record<Verdict, number> => ({
   verdadeiro: 0,
   falso: 0,
   impreciso: 0,
@@ -89,46 +89,104 @@ const emptyVerdicts = (): Record<Verdict, number> => ({
 });
 
 /** Número finito dentro do intervalo, ou null (dados do modelo podem vir malformados). */
-function num(v: unknown, min: number, max: number): number | null {
+export function num(v: unknown, min: number, max: number): number | null {
   if (typeof v !== "number" || !Number.isFinite(v)) return null;
   return Math.min(max, Math.max(min, v));
 }
 
 /** Veracidade: média encolhida para a nota neutra, como se houvesse K checagens fictícias de nota PRIOR. */
-const VERACITY_PRIOR = 50;
-const VERACITY_K = 3;
+export const VERACITY_PRIOR = 50;
+export const VERACITY_K = 3;
 /** Peso mínimo de uma checagem com confiança baixa (confiança nula = análises antigas, peso cheio). */
-const CONF_MIN_WEIGHT = 0.25;
+export const CONF_MIN_WEIGHT = 0.25;
 /** Peso efetivo da veracidade na nota: base · r, com r = Σcw / (Σcw + VERACITY_WEIGHT_K). */
-const VERACITY_WEIGHT_K = 3;
+export const VERACITY_WEIGHT_K = 3;
 /** Direct/substância/clareza/respeito: segundos fictícios de nota 50 (respeito: de ataque zero) que encolhem poucas falas. */
 const METRIC_PRIOR_W_S = 60;
 /** Peso de cada fala nas métricas de qualidade: duração em segundos, limitada a [3, 60]. */
 const MIN_WEIGHT_S = 3;
 const MAX_WEIGHT_S = 60;
 /** Mínimo de falas avaliadas de cada um dos dois primeiros para a manchete apontar líder/empate. */
-const MIN_SEGMENTS = 3;
+export const MIN_SEGMENTS = 3;
 
-interface Weighted {
+export interface Weighted {
   sum: number;
   w: number;
   n: number;
 }
-const wAdd = (a: Weighted, v: number, w: number) => {
+export const wAdd = (a: Weighted, v: number, w: number) => {
   a.sum += v * w;
   a.w += w;
   a.n++;
 };
 /** Média ponderada encolhida para 50; sem nenhuma fala (w = 0) continua null: o prior não cria nota do nada. */
-const wAvg = (a: Weighted): number | null => (a.w > 0 ? (a.sum + METRIC_PRIOR_W_S * 50) / (a.w + METRIC_PRIOR_W_S) : null);
+export const wAvg = (a: Weighted, priorW = METRIC_PRIOR_W_S): number | null => (a.w > 0 ? (a.sum + priorW * 50) / (a.w + priorW) : null);
 
 export function isEvaluated(seg: Segment): seg is Segment & { quality: Quality } {
   return seg.analysis_status === "done" && !!seg.quality;
 }
 
 /** Checagem pronta para contar (concluída, com veredito, não oculta). */
-function isFinishedClaim(c: Claim): boolean {
+export function isFinishedClaim(c: Claim): boolean {
   return c.status === "done" && !!c.verdict;
+}
+
+export interface ClaimTruth {
+  verdicts: Record<Verdict, number>;
+  /** Σ cw·valor·100, Σ cw e quantidade de vereditos que entram na veracidade (sem "sem dados"). */
+  truthSum: number;
+  truthW: number;
+  truthN: number;
+  checked: number;
+  failed: number;
+}
+
+/**
+ * Parte da veracidade de um candidato: percorre as checagens dele, descarta ocultas, conta erros
+ * e aplica a regra de duplicadas (repetir a afirmação de outro falante conta como original; repetir
+ * a própria só conta de novo se for falsa ou enganosa). Compartilhada com o placar v2.
+ */
+export function claimTruth(claims: Claim[], segById: Map<number, Segment>, speakerMaps: SpeakerMaps, candidateId: string): ClaimTruth {
+  const claimById = new Map(claims.map((c) => [c.id, c]));
+
+  /** A checagem entra na conta do falante `speaker`? */
+  const counts = (c: Claim, speaker: string): boolean => {
+    if (!isFinishedClaim(c)) return false;
+    if (c.duplicate_of == null) return true;
+    const orig = claimById.get(c.duplicate_of);
+    const origSeg = orig && segById.get(orig.segment_id);
+    // Original ausente, fora da conta (oculta, com erro) ou de outro falante: quem repetiu responde pela afirmação.
+    if (!orig || !origSeg || !isFinishedClaim(orig) || resolveSpeaker(origSeg, speakerMaps) !== speaker) return true;
+    return c.verdict === "falso" || c.verdict === "enganoso";
+  };
+
+  const verdicts = emptyVerdicts();
+  let truthSum = 0;
+  let truthW = 0;
+  let truthN = 0;
+  let checked = 0;
+  let failed = 0;
+  for (const c of claims) {
+    if (c.status === "hidden") continue;
+    const seg = segById.get(c.segment_id);
+    if (!seg || resolveSpeaker(seg, speakerMaps) !== candidateId) continue;
+    if (c.status === "error") {
+      failed++;
+      continue;
+    }
+    if (!counts(c, candidateId)) continue;
+    verdicts[c.verdict!]++;
+    checked++;
+    const v = VERDICT_VALUE[c.verdict!];
+    if (v != null) {
+      const conf = num(c.confidence, 0, 1);
+      const cw = conf == null ? 1 : Math.max(CONF_MIN_WEIGHT, conf);
+      truthSum += cw * v * 100;
+      truthW += cw;
+      truthN++;
+    }
+  }
+  return { verdicts, truthSum, truthW, truthN, checked, failed };
 }
 
 /**
@@ -152,18 +210,6 @@ export function computeScoreboard(
   speakerMaps: SpeakerMaps,
 ): CandidateScore[] {
   const segById = new Map(segments.map((s) => [s.id, s]));
-  const claimById = new Map(claims.map((c) => [c.id, c]));
-
-  /** A checagem entra na conta do falante `speaker`? */
-  const counts = (c: Claim, speaker: string): boolean => {
-    if (!isFinishedClaim(c)) return false;
-    if (c.duplicate_of == null) return true;
-    const orig = claimById.get(c.duplicate_of);
-    const origSeg = orig && segById.get(orig.segment_id);
-    // Original ausente, fora da conta (oculta, com erro) ou de outro falante: quem repetiu responde pela afirmação.
-    if (!orig || !origSeg || !isFinishedClaim(orig) || resolveSpeaker(origSeg, speakerMaps) !== speaker) return true;
-    return c.verdict === "falso" || c.verdict === "enganoso";
-  };
 
   return candidates.map((candidate) => {
     const direct: Weighted = { sum: 0, w: 0, n: 0 };
@@ -197,32 +243,7 @@ export function computeScoreboard(
       if (q.personal_attack) attackW += w;
     }
 
-    const verdicts = emptyVerdicts();
-    let truthSum = 0;
-    let truthW = 0;
-    let truthN = 0;
-    let checked = 0;
-    let failed = 0;
-    for (const c of claims) {
-      if (c.status === "hidden") continue;
-      const seg = segById.get(c.segment_id);
-      if (!seg || resolveSpeaker(seg, speakerMaps) !== candidate.id) continue;
-      if (c.status === "error") {
-        failed++;
-        continue;
-      }
-      if (!counts(c, candidate.id)) continue;
-      verdicts[c.verdict!]++;
-      checked++;
-      const v = VERDICT_VALUE[c.verdict!];
-      if (v != null) {
-        const conf = num(c.confidence, 0, 1);
-        const cw = conf == null ? 1 : Math.max(CONF_MIN_WEIGHT, conf);
-        truthSum += cw * v * 100;
-        truthW += cw;
-        truthN++;
-      }
-    }
+    const { verdicts, truthSum, truthW, truthN, checked, failed } = claimTruth(claims, segById, speakerMaps, candidate.id);
     // Sem nenhuma checagem, quem falou exibe a nota neutra, mas ela não entra na nota final (peso 0).
     const veracity = truthN > 0 || evaluated > 0 ? (truthSum + VERACITY_K * VERACITY_PRIOR) / (truthW + VERACITY_K) : null;
     const base = (key: MetricKey) => METRICS.find((m) => m.key === key)!.weight;

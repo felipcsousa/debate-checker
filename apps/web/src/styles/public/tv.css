@@ -225,8 +225,9 @@
 .pv[data-mode="tv"] .pv-headline {
   font-size: clamp(17px, calc(var(--tv-u) * 1.75), 54px);
 }
-.pv[data-mode="tv"] .pv-score-eyebrow,
+.pv[data-mode="tv"] .pv-score-eyebrow:not([data-v2]),
 .pv[data-mode="tv"] .pv-scale-axis,
+.pv[data-mode="tv"] .pv-ver,
 .pv[data-mode="tv"] .pv-how {
   display: none;
 }

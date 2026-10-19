@@ -142,6 +142,8 @@ export const Scorebar = memo(function Scorebar({
   speakingId,
   skewMs,
   onHow,
+  eyebrow = "Placar do debate",
+  revised = false,
 }: {
   scores: CandidateScore[];
   headline: Headline;
@@ -151,6 +153,10 @@ export const Scorebar = memo(function Scorebar({
   /** diferença servidor − cliente (ms), para o horário previsto do debate */
   skewMs: number;
   onHow: () => void;
+  /** Título pequeno sobre a manchete (a v2 avisa que é a leitura revisada). */
+  eyebrow?: string;
+  /** placar da v2: o título continua visível no modo TV */
+  revised?: boolean;
 }) {
   const first = scores[0];
   const last = scores.length > 1 ? scores[scores.length - 1] : null;
@@ -161,7 +167,7 @@ export const Scorebar = memo(function Scorebar({
       <div className="pv-score-grid">
         {first && <CandBlock score={first} side="a" loaded={loaded} speaking={speakingId === first.candidate.id} />}
         <div className="pv-score-mid">
-          <p className="pv-score-eyebrow">Placar do debate</p>
+          <p className="pv-score-eyebrow" data-v2={revised ? "" : undefined}>{eyebrow}</p>
           <p className="pv-headline" role="status" aria-live="polite">
             {loaded ? <HeadlineText headline={headline} skewMs={skewMs} /> : <span className="pv-dim">Carregando placar…</span>}
           </p>

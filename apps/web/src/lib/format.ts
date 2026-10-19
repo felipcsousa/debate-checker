@@ -1,4 +1,4 @@
-import { BREAK, MEDIATOR, OTHER, VERDICTS, type Candidate, type DebateStatus, type Verdict } from "@debate/shared";
+import { BREAK, JOURNALIST, MEDIATOR, OTHER, VOTER, VERDICTS, type Candidate, type DebateStatus, type Verdict } from "@debate/shared";
 
 /** mm:ss ou h:mm:ss. */
 export function fmtTime(totalSeconds: number): string {
@@ -13,6 +13,8 @@ export function fmtTime(totalSeconds: number): string {
 export function personName(person: string | null, candidates: Candidate[]): string | null {
   if (!person) return null;
   if (person === MEDIATOR) return "Mediador";
+  if (person === JOURNALIST) return "Jornalista";
+  if (person === VOTER) return "Eleitor";
   if (person === OTHER) return "Outro";
   if (person === BREAK) return "Intervalo";
   return candidates.find((c) => c.id === person)?.name ?? person;

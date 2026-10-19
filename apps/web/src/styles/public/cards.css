@@ -336,3 +336,62 @@ details[open] > summary .pv-chev {
   text-transform: uppercase;
   margin-right: 4px;
 }
+
+/* revisão da análise v2: selo "revisado" e motivo/fatos no cartão */
+.pv-revised {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--pv-ink-2);
+  white-space: nowrap;
+}
+.pv-review {
+  margin-top: 8px;
+}
+.pv-review summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--pv-ink-2);
+  cursor: pointer;
+  list-style: none;
+}
+.pv-review summary::-webkit-details-marker {
+  display: none;
+}
+.pv-review summary:hover {
+  color: var(--pv-ink);
+}
+.pv-review-reason {
+  margin-top: 4px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--pv-ink-2);
+}
+.pv-review-parts {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pv-review-parts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--pv-ink-2);
+}
+.pv-review-parts .pv-seal {
+  align-self: center;
+}

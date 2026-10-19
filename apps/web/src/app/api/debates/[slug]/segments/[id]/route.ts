@@ -45,7 +45,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ slug: 
 
   const v = body.speaker_override;
   if (v !== null && (typeof v !== "string" || !validPerson(v, debate.candidates))) {
-    return fail(400, "speaker_override deve ser id de candidato, 'mediador', 'outro' ou null.");
+    return fail(400, "speaker_override deve ser id de candidato, 'mediador', 'jornalista', 'eleitor', 'outro' ou null.");
   }
 
   const rows = await query(

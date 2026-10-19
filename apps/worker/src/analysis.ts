@@ -2,7 +2,7 @@
 
 import pLimit from "p-limit";
 import { z } from "zod";
-import { BREAK, MEDIATOR, OTHER, VERDICTS, resolveSpeaker, type Candidate, type SpeakerMaps, type Quality, type Source, type Verdict } from "@debate/shared";
+import { ASKER_ROLES, BREAK, JOURNALIST, MEDIATOR, OTHER, VERDICTS, VOTER, resolveSpeaker, type Candidate, type SpeakerMaps, type Quality, type Source, type Verdict } from "@debate/shared";
 import * as db from "./db.ts";
 import { chatJson, type ProviderPrefs, type UrlCitation } from "./llm.ts";
 import { errMsg, log, sleep } from "./log.ts";
@@ -86,6 +86,8 @@ export const factSchema = z.object({
 
 export function personName(person: string | null, label: string | null, candidates: Candidate[]): string {
   if (person === MEDIATOR) return "Mediador";
+  if (person === JOURNALIST) return "Jornalista";
+  if (person === VOTER) return "Eleitor";
   if (person === OTHER) return "Outro participante";
   if (person === BREAK) return "Intervalo comercial";
   if (person) {
@@ -144,7 +146,7 @@ function squash(s: string): string {
 // ---------- atribuição de falante por segmento ----------
 
 export interface SpeakerDecision {
-  /** id do candidato | "mediador" | "outro" | "intervalo"; null = incerto ou confiança baixa */
+  /** id do candidato | "mediador" | "jornalista" | "eleitor" | "outro" | "intervalo"; null = incerto ou confiança baixa */
   person: string | null;
   confidence: number;
   reason: string;
@@ -160,7 +162,7 @@ export function normName(s: string): string {
 const NEGATION = /\b(nao|nem|nunca|jamais)\b/;
 
 /** Casa o texto (já normalizado) com um candidato: exato (id, nome completo ou palavra do nome), depois palavra inteira; negação explícita antes do nome ou ambiguidade → null. */
-function matchCandidate(raw: string, candidates: Candidate[]): string | null {
+export function matchCandidate(raw: string, candidates: Candidate[]): string | null {
   if (!raw) return null;
   const exact = candidates.find((c) => normName(c.id) === raw || normName(c.name) === raw) ?? candidates.find((c) => normName(c.name).split(" ").includes(raw));
   if (exact) return exact.id;
@@ -187,14 +189,19 @@ export function decideSpeaker(
   minConfidence = SPEAKER_MIN_CONFIDENCE,
 ): SpeakerDecision {
   const raw = normName(data.person);
-  const person = raw === MEDIATOR || raw === OTHER || raw === BREAK ? raw : matchCandidate(raw, candidates);
+  const person = isRoleChoice(raw) ? raw : matchCandidate(raw, candidates);
   const reason = data.reason.slice(0, 300);
   if (!person || data.confidence < minConfidence) return { person: null, confidence: data.confidence, reason, via };
   return { person, confidence: data.confidence, reason, via };
 }
 
+/** Escolhas que não são candidato: papéis de quem pergunta, "outro" e "intervalo". */
+const isRoleChoice = (x: string): boolean => (ASKER_ROLES as readonly string[]).includes(x) || x === OTHER || x === BREAK;
+
 function shortName(person: string, candidates: Candidate[]): string {
   if (person === MEDIATOR) return "Mediador";
+  if (person === JOURNALIST) return "Jornalista";
+  if (person === VOTER) return "Eleitor";
   if (person === OTHER) return "Outro";
   if (person === BREAK) return "Intervalo";
   return candidates.find((c) => c.id === person)?.name ?? person;
@@ -232,7 +239,7 @@ async function attributeWithJev(inp: AttributeInput, promptInput: Parameters<typ
 /** Resposta do Jev → decisão. Lança se faltar choice/confidence ou se a escolha estiver fora das opções (aciona o fallback de chat). */
 export function parseJevAnswer(a: DecisionAnswer | undefined, candidates: Candidate[]): SpeakerDecision {
   if (!a || a.choice === undefined || a.confidence === undefined) throw new Error("Decisions: resposta sem choice/confidence para 'speaker'");
-  if (a.choice !== MEDIATOR && a.choice !== OTHER && a.choice !== BREAK && !candidates.some((c) => c.id === a.choice)) throw new Error(`Decisions: choice "${a.choice}" fora das opções`);
+  if (!isRoleChoice(a.choice) && !candidates.some((c) => c.id === a.choice)) throw new Error(`Decisions: choice "${a.choice}" fora das opções`);
   return decideSpeaker({ person: a.choice, confidence: a.confidence, reason: `Jev p=${a.confidence.toFixed(2)}` }, candidates, "jev");
 }
 
@@ -579,9 +586,9 @@ export class Analyzer {
     const who = personName(person, seg.speaker_label, debate.candidates);
     // intervalos nunca servem de contexto nem de "pergunta" para a resposta do candidato
     const ctx = (await this.contextLines(this.debateId, seg.start_ms, 16, debate.candidates, maps)).filter((c) => c.person !== BREAK).slice(-8);
-    // pergunta: última fala do mediador; senão a última fala de outro falante
+    // pergunta: última fala de quem pergunta (mediador, jornalista, eleitor); senão a última fala de outro falante
     const q =
-      [...ctx].reverse().find((c) => c.person === MEDIATOR) ??
+      [...ctx].reverse().find((c) => c.person !== null && (ASKER_ROLES as readonly string[]).includes(c.person)) ??
       [...ctx].reverse().find((c) => c.person !== person);
     const lastQuestion = q?.seg.text ?? null;
     const lines = ctx.slice(-4).map((c) => c.line);
@@ -762,7 +769,7 @@ export function segmentOutcome(qualityOk: boolean, extractOk: boolean, attempt: 
 
 /** Falas que nunca vão para extração de afirmações nem para a nota de qualidade (analysis_status 'skipped'). */
 export function isSkippedSpeaker(person: string | null): boolean {
-  return person === MEDIATOR || person === OTHER || person === BREAK;
+  return person === MEDIATOR || person === JOURNALIST || person === VOTER || person === OTHER || person === BREAK;
 }
 
 /** O falante resolvido de um segmento 'skipped' longo agora é um candidato? (editor corrigiu o mapa) */

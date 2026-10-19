@@ -1,7 +1,7 @@
 "use client";
 
-import { memo } from "react";
-import { videoSeconds, type Candidate, type Claim, type Quality } from "@debate/shared";
+import { createContext, memo, useContext } from "react";
+import { VERDICT_LABEL, videoSeconds, type Candidate, type Claim, type ClaimReview, type Quality } from "@debate/shared";
 import { fmtTime } from "@/lib/format";
 import { claimPayload } from "@/lib/share";
 import { ImageShareButton, ShareMenu, WhatsAppButton } from "./ShareMenu";
@@ -59,6 +59,8 @@ function Sources({ claim }: { claim: Claim }) {
  */
 export function ShareClaimButton({ claim, cand, className = "pv-claim-share" }: { claim: Claim; cand: Candidate; className?: string }) {
   const getPayload = () => claimPayload(claim, cand);
+  // A prévia do link compartilhado é a da v1: com veredito revisado (v2), não compartilha.
+  if (useContext(ReviewsContext)?.get(claim.id)?.changed) return null;
   return (
     <span className="pv-share-group">
       <ShareMenu getPayload={getPayload} image className={className} ariaLabel="Compartilhar esta checagem">
@@ -68,6 +70,39 @@ export function ShareClaimButton({ claim, cand, className = "pv-claim-share" }: 
       <WhatsAppButton getPayload={getPayload} />
       <ImageShareButton getPayload={getPayload} />
     </span>
+  );
+}
+
+/**
+ * Revisões da v2 por checagem, quando o visitante está vendo a v2 (null na v1). O veredito, a explicação e as
+ * fontes do cartão já chegam trocados em `claim`; aqui vêm o selo "revisado", o motivo e os fatos.
+ */
+export const ReviewsContext = createContext<Map<number, ClaimReview> | null>(null);
+
+/** Revisão da v2: motivo da mudança e a afirmação dividida em fatos, num bloco que abre e fecha. */
+function ReviewDetails({ review }: { review: ClaimReview }) {
+  // Vem do jsonb do modelo: pode não ser lista, ou ter itens malformados.
+  const parts = (Array.isArray(review.parts) ? review.parts : []).filter((p) => p && typeof p.fact === "string" && typeof p.verdict === "string" && p.verdict in VERDICT_LABEL);
+  const reason = typeof review.reason === "string" ? review.reason : "";
+  if (!reason && parts.length === 0) return null;
+  return (
+    <details className="pv-review">
+      <summary>
+        <IconChevron size={13} className="pv-chev" />
+        {review.changed ? "Por que mudou" : "Como revisamos"}
+      </summary>
+      {reason && <p className="pv-review-reason">{reason}</p>}
+      {parts.length > 0 && (
+        <ul className="pv-review-parts" aria-label="Fatos da afirmação">
+          {parts.map((p, i) => (
+            <li key={i}>
+              <VerdictSeal verdict={p.verdict} size="sm" />
+              <span>{p.fact}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
   );
 }
 
@@ -98,6 +133,8 @@ export const ClaimCard = memo(function ClaimCard({
   const working = isWorking(c);
   const dup = c.duplicate_of != null && c.status === "done" && !!c.verdict;
   const verdictCls = c.status === "done" && c.verdict ? `pv-v-${c.verdict}` : working ? "is-working" : "is-error";
+  const review = useContext(ReviewsContext)?.get(c.id) ?? null;
+  const revised = !!review?.changed;
 
   return (
     <article
@@ -110,6 +147,11 @@ export const ClaimCard = memo(function ClaimCard({
         {c.status === "done" && c.verdict && (
           <span className={freshVerdict ? "pv-seal-pop" : undefined}>
             <VerdictSeal verdict={c.verdict} size="sm" />
+          </span>
+        )}
+        {revised && (
+          <span className="pv-revised" title="O veredito mudou na revisão da análise v2">
+            revisado
           </span>
         )}
         {working && (
@@ -159,6 +201,7 @@ export const ClaimCard = memo(function ClaimCard({
         c.verdict && (
           <>
             {c.explanation && <p className="pv-expl">{c.explanation}</p>}
+            {review && <ReviewDetails review={review} />}
             <footer className="pv-claim-foot">
               {c.sources.length > 0 ? <Sources claim={c} /> : <span className="pv-grow" />}
               {c.edited_by_editor && <span className="pv-edited">Revisado pela redação</span>}

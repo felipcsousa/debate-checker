@@ -81,6 +81,17 @@ export async function PATCH(req: Request, { params }: Ctx) {
     if (body.status === "live" && !nextSource) return fail(400, "Defina o source_url antes de iniciar.");
     add("status", body.status);
   }
+  if (body.format_hint !== undefined) {
+    // Formato do debate em texto livre (dica para a rubrica da v2); vazio limpa.
+    const hint = optString(body.format_hint, 2000);
+    if (hint === "invalid") return fail(400, "format_hint deve ser texto de até 2000 caracteres.");
+    add("format_hint", hint ?? null);
+  }
+  for (const col of ["v2_live", "v2_published"] as const) {
+    if (body[col] === undefined) continue;
+    if (typeof body[col] !== "boolean") return fail(400, `${col} deve ser verdadeiro ou falso.`);
+    add(col, body[col]);
+  }
   if (sets.length === 0) return fail(400, "Nada para atualizar.");
 
   vals.push(current.id);

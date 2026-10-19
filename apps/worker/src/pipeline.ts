@@ -3,6 +3,7 @@
 import { AudioCapture, Pacer } from "./audio.ts";
 import { Analyzer, CLAIM_DEADLINE_MS, SWEEP_EVERY_MS } from "./analysis.ts";
 import { liveResumeMs } from "./clock.ts";
+import { LIVE_V2_EVERY_MS, LiveV2 } from "./v2/live.ts";
 import { nextSessionNo } from "./speakerLabels.ts";
 import * as db from "./db.ts";
 import { errMsg, log, sleep } from "./log.ts";
@@ -20,6 +21,8 @@ export interface RunOptions {
 }
 
 const MAX_LIVE_CHARS = 2500;
+/** Prazo TOTAL do v2 ao vivo ao encerrar (volta final + avaliações em voo). */
+const V2_FINAL_DRAIN_MS = 180_000;
 
 export class DebateRun {
   readonly outcome: Promise<RunOutcome>;
@@ -35,10 +38,13 @@ export class DebateRun {
   private transcriber: Transcriber | undefined;
   private segmenter = new Segmenter();
   private analyzer: Analyzer;
+  private v2: LiveV2;
   private partial: PartialEvent | null = null;
   private lastSpeaker: string | null = null;
   private insertChain: Promise<void> = Promise.resolve();
   private timers: NodeJS.Timeout[] = [];
+  /** laço do v2 ao vivo: fica de pé durante o drain das checagens e só para depois dele */
+  private v2Timer: NodeJS.Timeout | undefined;
   private lastLive = { text: "", speaker: null as string | null, audioMs: -1e9, at: 0 };
   private segCount = 0;
   /** quando a linha do debate foi lida (heartbeat_age_ms é relativo a esse instante) */
@@ -46,6 +52,7 @@ export class DebateRun {
 
   constructor(private debate: db.DebateRow, private opts: RunOptions) {
     this.analyzer = new Analyzer(debate.id);
+    this.v2 = new LiveV2(debate.id);
     this.outcome = new Promise<RunOutcome>((r) => (this.resolveOutcome = r));
   }
 
@@ -60,10 +67,16 @@ export class DebateRun {
     void this.finish("stopped");
   }
 
+  private stopV2Timer(): void {
+    if (this.v2Timer) clearInterval(this.v2Timer);
+    this.v2Timer = undefined;
+  }
+
   /** Desmonta o que já foi criado (idempotente). */
   private teardown(): void {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
+    this.stopV2Timer();
     this.viewers?.stop();
     this.capture?.stop();
     this.transcriber?.close();
@@ -89,7 +102,9 @@ export class DebateRun {
       setInterval(() => void this.writeLive(false).catch((e) => this.tag(`live_text (descartado): ${errMsg(e)}`)), 1000),
       setInterval(() => void this.analyzer.sweep(), SWEEP_EVERY_MS),
     );
+    this.v2Timer = setInterval(() => void this.v2.tick(), LIVE_V2_EVERY_MS); // v2 ao vivo: só age com debates.v2_live ligado
     void this.analyzer.sweep(); // recupera órfãos de uma execução anterior já no início
+    void this.v2.tick();
     try {
       if (!d.source_url) throw new Error("debate sem source_url");
       if (!/^https?:\/\//i.test(d.source_url) && process.env.WORKER_ALLOW_LOCAL_SOURCE !== "1") {
@@ -226,6 +241,7 @@ export class DebateRun {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
     this.viewers?.stop();
+    let v2Done: Promise<boolean> = Promise.resolve(true);
     try {
       this.capture?.stop();
       if (kind !== "error") await this.transcriber?.terminate(8000);
@@ -238,17 +254,27 @@ export class DebateRun {
       const drained = await this.analyzer.drain(kind === "error" ? 5_000 : CLAIM_DEADLINE_MS + 10_000);
       if (!drained) this.tag("algumas análises ainda pendentes ao encerrar");
       this.analyzer.close();
+      // v2 ao vivo: o laço seguiu rodando durante o drain (as checagens que acabaram de sair foram revisadas). Agora para o laço e
+      // faz a volta final, sem esperar: o markEnded vem antes e só depois se espera o v2, dentro do prazo total.
+      // `final` (fecha o turno aberto e marca órfãos) só se o debate de fato terminou; parada por deploy/SIGTERM é volta normal.
+      this.stopV2Timer();
+      const debateEnded = kind === "ended" || (kind !== "error" && this.stopMarksEnded);
+      v2Done = (kind === "error" ? this.v2.drain(5_000) : this.v2.finalize(V2_FINAL_DRAIN_MS, debateEnded)).catch(() => false);
       this.partial = null;
       if (this.pacer) await db.updateLive(this.debate.id, "", null, this.pacer.audioMs).catch(() => undefined);
       if (this.stopMarksEnded && kind !== "error") {
         const changed = await db.markEnded(this.debate.id, this.endFrom);
         this.tag(changed ? "status → ended" : `status não era '${this.endFrom}'; ended não gravado (o editor mudou o status)`);
       }
+      if (!(await v2Done)) this.tag("algumas avaliações v2 ainda pendentes ao encerrar");
+      this.v2.close();
       this.tag(`finalizado: ${this.segCount} segmento(s) gravado(s) nesta execução`);
     } catch (e) {
       this.tag(`erro ao encerrar: ${errMsg(e)}`);
     } finally {
+      this.stopV2Timer();
       this.analyzer.close();
+      this.v2.close();
       this.resolveOutcome(kind);
     }
   }

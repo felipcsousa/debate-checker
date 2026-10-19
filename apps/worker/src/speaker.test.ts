@@ -59,6 +59,8 @@ test("decideSpeaker: candidato por id ou nome, mediador/outro; incerto e confian
   assert.equal(d(" BOLSONARO ", 0.6).person, "bolsonaro");
   assert.equal(d("mediador", 0.9).person, "mediador");
   assert.equal(d("outro", 0.9).person, "outro");
+  assert.equal(d("jornalista", 0.9).person, "jornalista");
+  assert.equal(d(" Eleitor ", 0.9).person, "eleitor");
   assert.equal(d("lula", 0.59).person, null);
   assert.equal(d("incerto", 0.99).person, null);
   assert.equal(d("ciro", 0.99).person, null);
@@ -105,7 +107,7 @@ test("decisionResponseSchema valida a resposta do Jev; speakerDecision monta sta
   assert.ok(state.every((x) => typeof x === "string"));
   assert.match(state[state.length - 1]!, /^Fala a classificar \(rótulo \[C\]\): Quando eu governei/);
   assert.match(state.join("\n"), /Lula \(2 falas\)/);
-  assert.deepEqual(Object.keys(questions.speaker!.criteria), ["lula", "bolsonaro", "mediador", "outro", "intervalo"]);
+  assert.deepEqual(Object.keys(questions.speaker!.criteria), ["lula", "bolsonaro", "mediador", "jornalista", "eleitor", "outro", "intervalo"]);
 });
 
 test("capState limita o tamanho total sem esvaziar os itens curtos", () => {
@@ -189,7 +191,7 @@ test("intervalo: está nos critérios do Jev e no prompt de chat", () => {
   const user = speakerPrompt(cands, { label: "C", labelHistory: "", context: [], target: "Não perca" })[1]!.content;
   assert.match(user, /"intervalo":/);
   assert.match(user, /patrocínio/);
-  assert.match(user, /mediador \| outro \| intervalo \| incerto/);
+  assert.match(user, /mediador \| jornalista \| eleitor \| outro \| intervalo \| incerto/);
 });
 
 test("intervalo: mapGuess ignora (não cria nem derruba palpite do mapa de rótulos)", () => {
@@ -206,6 +208,8 @@ test("intervalo: pulado da análise como mediador/outro; nunca reanalisado; nome
   assert.equal(isSkippedSpeaker("intervalo"), true);
   assert.equal(isSkippedSpeaker("mediador"), true);
   assert.equal(isSkippedSpeaker("outro"), true);
+  assert.equal(isSkippedSpeaker("jornalista"), true);
+  assert.equal(isSkippedSpeaker("eleitor"), true);
   assert.equal(isSkippedSpeaker("lula"), false);
   assert.equal(isSkippedSpeaker(null), false);
   assert.equal(shouldReanalyzeSkipped("intervalo", cands), false);
@@ -231,4 +235,21 @@ test("sameSpeakerClaims: só afirmações do mesmo falante, últimas N", () => {
   assert.deepEqual(sameSpeakerClaims(claims, "lula", maps, 2).map((c) => c.id), [4, 5]);
   assert.deepEqual(sameSpeakerClaims(claims, "bolsonaro", maps, 80).map((c) => c.id), [2]);
   assert.deepEqual(sameSpeakerClaims(claims, null, maps, 80), []);
+});
+
+test("jornalista e eleitor: nomes legíveis, histórico do rótulo e escolha do Jev aceita os dois", () => {
+  assert.equal(personName("jornalista", "B", cands), "Jornalista");
+  assert.equal(personName("eleitor", "B", cands), "Eleitor");
+  assert.equal(formatLabelHistory([{ person: "jornalista", n: 1 }, { person: "eleitor", n: 3 }], cands), "Jornalista (1 fala), Eleitor (3 falas)");
+  assert.equal(parseJevAnswer({ type: "choice", choice: "jornalista", confidence: 0.9 }, cands).person, "jornalista");
+  assert.equal(parseJevAnswer({ type: "choice", choice: "eleitor", confidence: 0.9 }, cands).person, "eleitor");
+  assert.throws(() => parseJevAnswer({ type: "choice", choice: "plateia", confidence: 0.9 }, cands), /fora das opções/);
+  const user = speakerPrompt(cands, { label: "C", labelHistory: "", context: [], target: "Boa noite, candidato." })[1]!.content;
+  assert.match(user, /- "jornalista":/);
+  assert.match(user, /- "eleitor":/);
+  // só quando a pessoa é apresentada assim; candidato perguntando ao adversário é o candidato (chat e Jev)
+  assert.match(user, /Só use "jornalista" ou "eleitor" quando a pessoa é apresentada ou se apresenta assim/);
+  assert.match(user, /candidato que pergunta ao adversário continua sendo o candidato/);
+  const { questions } = speakerDecision(cands, { label: "C", labelHistory: "", context: [], target: "Boa noite." });
+  assert.match(questions.speaker!.instructions, /Só use "jornalista" ou "eleitor" quando a pessoa é apresentada ou se apresenta assim/);
 });

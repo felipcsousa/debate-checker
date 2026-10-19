@@ -7,7 +7,7 @@
     "start": "tsx src/index.ts",
     "once": "tsx src/index.ts --once",
     "dry-run": "tsx src/index.ts --dry-run",
-    "test": "tsx --test src/*.test.ts",
+    "test": "tsx --test src/*.test.ts src/v2/*.test.ts",
     "typecheck": "tsc --noEmit",
     "mock": "tsx scripts/mock-services.ts"
   },

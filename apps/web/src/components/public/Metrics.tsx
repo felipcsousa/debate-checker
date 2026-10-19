@@ -5,9 +5,20 @@ import { fmtTime } from "@/lib/format";
 import { METRICS, type CandidateScore, type MetricDef, type MetricValue } from "@/lib/score";
 import { IconInfo, candVars, fmtPct } from "./ui";
 
-const baseLabel = (m: MetricDef, v: MetricValue, s: CandidateScore) => {
+/** Placar de qualquer versão: as métricas são indexadas pelas chaves da lista (`defs`) em uso. */
+type ScoreLike = Omit<CandidateScore, "metrics"> & { metrics: Record<string, MetricValue> };
+type DefLike = MetricDef<string>;
+
+const UNIT_WORDS: Record<MetricDef["unit"], [string, string]> = {
+  checagem: ["checagem", "checagens"],
+  fala: ["fala", "falas"],
+  turno: ["turno", "turnos"],
+  proposta: ["proposta", "propostas"],
+};
+
+const baseLabel = (m: DefLike, v: MetricValue, s: ScoreLike) => {
   const n = v.n;
-  const word = m.unit === "checagem" ? (n === 1 ? "checagem" : "checagens") : n === 1 ? "fala" : "falas";
+  const word = UNIT_WORDS[m.unit][n === 1 ? 0 : 1];
   let label = `${n} ${word}`;
   if (m.key === "veracity") {
     if (s.verdicts.sem_dados > 0) label += ` · ${s.verdicts.sem_dados} sem dados`;
@@ -25,7 +36,7 @@ function Half({ value, side }: { value: number | null; side: "l" | "r" }) {
   );
 }
 
-function DuelRow({ metric, a, b }: { metric: MetricDef; a: CandidateScore; b: CandidateScore }) {
+function DuelRow({ metric, a, b }: { metric: DefLike; a: ScoreLike; b: ScoreLike }) {
   const va = a.metrics[metric.key];
   const vb = b.metrics[metric.key];
   const lead = va.value != null && vb.value != null && Math.round(va.value) !== Math.round(vb.value) ? (va.value > vb.value ? "a" : "b") : null;
@@ -55,7 +66,7 @@ function DuelRow({ metric, a, b }: { metric: MetricDef; a: CandidateScore; b: Ca
   );
 }
 
-function MultiRow({ metric, scores }: { metric: MetricDef; scores: CandidateScore[] }) {
+function MultiRow({ metric, scores }: { metric: DefLike; scores: ScoreLike[] }) {
   return (
     <div className="pv-mrow-multi">
       <div className="pv-mlabel is-row">
@@ -79,9 +90,9 @@ function MultiRow({ metric, scores }: { metric: MetricDef; scores: CandidateScor
   );
 }
 
-function SpeakRow({ scores }: { scores: CandidateScore[] }) {
+function SpeakRow({ scores }: { scores: ScoreLike[] }) {
   const total = scores.reduce((a, s) => a + s.speakMs, 0);
-  const pct = (s: CandidateScore) => (total > 0 ? (s.speakMs / total) * 100 : 100 / scores.length);
+  const pct = (s: ScoreLike) => (total > 0 ? (s.speakMs / total) * 100 : 100 / scores.length);
   return (
     <div className="pv-mrow pv-speak" role="group" aria-label="Tempo de fala">
       <div className="pv-mval is-l">
@@ -109,10 +120,13 @@ export const Metrics = memo(function Metrics({
   scores,
   loaded,
   onHow,
+  defs = METRICS,
 }: {
-  scores: CandidateScore[];
+  scores: ScoreLike[];
   loaded: boolean;
   onHow: () => void;
+  /** Métricas exibidas (v1 por padrão; a v2 passa METRICS_V2, com "Propostas"). */
+  defs?: DefLike[];
 }) {
   const duel = scores.length === 2;
   return (
@@ -129,7 +143,7 @@ export const Metrics = memo(function Metrics({
       ) : (
         <>
           <div className="pv-mlist">
-            {METRICS.map((m) =>
+            {defs.map((m) =>
               duel ? <DuelRow key={m.key} metric={m} a={scores[0]} b={scores[1]} /> : <MultiRow key={m.key} metric={m} scores={scores} />,
             )}
           </div>

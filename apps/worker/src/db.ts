@@ -412,3 +412,31 @@ export async function resetSegmentPending(id: number): Promise<boolean> {
   const r = await q("UPDATE segments SET analysis_status = 'pending', quality = NULL WHERE id = $1 AND analysis_status = 'skipped'", [id], {}, "segmento→pending");
   return (r.rowCount ?? 0) > 0;
 }
+
+// ---------- análise v2 ao vivo (docs/analise-v2.md, 4.3 e 4.4) ----------
+
+export interface V2Config {
+  /** o worker calcula a v2 durante a transmissão */
+  v2_live: boolean;
+  /** formato do debate escrito pelo editor (dica para a rubrica) */
+  format_hint: string | null;
+}
+
+/** Lido a cada volta do v2 ao vivo: o editor liga e desliga sem reiniciar o worker. Sem retentativa (a volta seguinte repete). */
+export async function getV2Config(debateId: number): Promise<V2Config | null> {
+  const r = await q<V2Config>("SELECT v2_live, format_hint FROM debates WHERE id = $1", [debateId], { retry: false });
+  return r.rows[0] ?? null;
+}
+
+export interface QuestionMarkRow {
+  id: number;
+  at_ms: number;
+  /** null = o editor voltou ao automático */
+  question: string | null;
+}
+
+/** Marcas "pergunta atual" do editor, em ordem de at_ms. */
+export async function listQuestionMarks(debateId: number): Promise<QuestionMarkRow[]> {
+  const r = await q<QuestionMarkRow>("SELECT id, at_ms, question FROM question_marks WHERE debate_id = $1 ORDER BY at_ms, id", [debateId]);
+  return r.rows;
+}

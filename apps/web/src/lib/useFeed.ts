@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { buildSpeakerMaps, type Claim, type Debate, type FeedResponse, type Segment, type SpeakerMapEntry } from "@debate/shared";
+import { buildSpeakerMaps, type Claim, type ClaimReview, type Debate, type FeedResponse, type Segment, type SpeakerMapEntry, type Turn } from "@debate/shared";
 import type { LiveResponse } from "./feed";
 
 interface Store {
@@ -9,6 +9,11 @@ interface Store {
   map: Record<string, SpeakerMapEntry>;
   segments: Record<number, Segment>;
   claims: Record<number, Claim>;
+  /** v2: turnos por id e revisões por claim_id (vazios enquanto o feed não os traz). */
+  turns: Record<number, Turn>;
+  reviews: Record<number, ClaimReview & { rev: number }>;
+  /** `debate` veio do feed do editor (com source_url, format_hint…), não da linha pública do HTML. */
+  full: boolean;
 }
 
 /**
@@ -38,9 +43,11 @@ function sameJson(a: unknown, b: unknown): boolean {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
-function merge(prev: Store, f: Partial<FeedResponse>): Store {
+function merge(prev: Store, f: Partial<FeedResponse>, editorFeed = false): Store {
   let debate = prev.debate;
-  if (f.debate && f.debate.rev > prev.debate.rev) {
+  // A linha pública inicial tem o mesmo rev da completa: a primeira resposta do editor a substitui mesmo assim.
+  const becomesFull = editorFeed && !prev.full && !!f.debate;
+  if (f.debate && (f.debate.rev > prev.debate.rev || becomesFull)) {
     // Mantém a identidade de `candidates` (usada como prop/dep de memo) se não mudou.
     debate = sameJson(f.debate.candidates, prev.debate.candidates)
       ? { ...f.debate, candidates: prev.debate.candidates }
@@ -49,8 +56,16 @@ function merge(prev: Store, f: Partial<FeedResponse>): Store {
   const map = mergeRows(prev.map, f.speaker_map, (e) => e.label);
   const segments = mergeRows(prev.segments, f.segments, (s) => s.id);
   const claims = mergeRows(prev.claims, f.claims, (c) => c.id);
-  if (debate === prev.debate && map === prev.map && segments === prev.segments && claims === prev.claims) return prev;
-  return { debate, map, segments, claims };
+  const turns = mergeRows(prev.turns, f.turns, (t) => t.id);
+  // Revisão sem rev (resposta antiga) conta como rev 0: só entra se ainda não houver revisão daquela checagem.
+  const reviews = mergeRows(
+    prev.reviews,
+    f.claim_reviews?.map((r): ClaimReview & { rev: number } => ({ ...r, rev: r.rev ?? 0 })),
+    (r) => r.claim_id,
+  );
+  const full = prev.full || becomesFull;
+  if (debate === prev.debate && map === prev.map && segments === prev.segments && claims === prev.claims && turns === prev.turns && reviews === prev.reviews && full === prev.full) return prev;
+  return { debate, map, segments, claims, turns, reviews, full };
 }
 
 export interface UseFeedOptions {
@@ -97,7 +112,7 @@ const ABORTED = Symbol("aborted");
  */
 export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOptions = {}) {
   const { intervalMs = 3000, pauseWhenHidden = true, editorToken } = opts;
-  const [store, setStore] = useState<Store>(() => ({ debate: initialDebate, map: {}, segments: {}, claims: {} }));
+  const [store, setStore] = useState<Store>(() => ({ debate: initialDebate, map: {}, segments: {}, claims: {}, turns: {}, reviews: {}, full: false }));
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [serverNow, setServerNow] = useState<{ server: number; local: number } | null>(null);
@@ -109,8 +124,15 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
     let timer: ReturnType<typeof setTimeout> | undefined;
     let ctrl: AbortController | undefined;
     let failures = 0;
+    // Efeito novo (slug, token ou intervalo mudou): pede a base de novo. A troca para o feed do editor (prévia
+    // da v2) precisa disso para vir com turnos e revisões antigos; o merge por rev torna a repetição inofensiva.
+    revRef.current = 0;
     // Visitante público: ainda não temos a base completa (montagem ou ficou para trás).
     let needSnapshot = !editorToken;
+    // O último snapshot já trazia a v2 (debate publicado)? Se a v2 for publicada depois, o /live só cobre a janela
+    // recente: refaz o snapshot (o da CDN já leva turnos e revisões) em vez de consultar /v2 a cada visitante.
+    let snapshotHasV2 = false;
+    let v2Retries = 0;
     const base = `/api/debates/${encodeURIComponent(slug)}`;
     // Feed público fora de /api: a Cloudflare da Guará não cacheia nada sob /api.
     const pub = `/f/${encodeURIComponent(slug)}`;
@@ -159,7 +181,7 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
 
     function accept(feed: FeedResponse) {
       if (feed.rev > revRef.current) revRef.current = feed.rev;
-      setStore((p) => merge(p, feed));
+      setStore((p) => merge(p, feed, !!editorToken));
     }
 
     async function tick() {
@@ -177,18 +199,28 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
           if (needSnapshot) {
             // Base completa. O rev local passa a ser o do snapshot (pode ser <= ao real, o que
             // é seguro: o /live seguinte preenche o resto).
-            accept(await get<FeedResponse>(mine, `${pub}/snapshot.js`, "public"));
+            const snap = await get<FeedResponse>(mine, `${pub}/snapshot.js`, "public");
+            accept(snap);
+            snapshotHasV2 = snap.debate?.v2_published === true;
             needSnapshot = false;
             setLoaded(true);
           }
           const live = await get<LiveResponse>(mine, `${pub}/live.js`, "public");
-          if (revRef.current < live.window_from) {
+          const behind = revRef.current < live.window_from;
+          // v2 publicada no meio da sessão: o snapshot tem a base (turnos e revisões antigos). Se o da CDN ainda for
+          // o de antes da publicação, tenta de novo nos próximos polls, mas não para sempre.
+          const v2Published = live.debate?.v2_published === true && !snapshotHasV2 && v2Retries < 12;
+          if (behind || v2Published) {
             // O /live não cobre o que perdemos: não avança o rev com ele, refaz o snapshot.
             needSnapshot = true;
-            accept(await get<FeedResponse>(mine, `${pub}/snapshot.js`, "reload"));
+            const snap = await get<FeedResponse>(mine, `${pub}/snapshot.js`, "reload");
+            accept(snap);
+            if (snap.debate?.v2_published === true) snapshotHasV2 = true;
+            else if (v2Published) v2Retries++;
             needSnapshot = false;
             // Se ainda assim estiver abaixo (snapshot velho na CDN), o próximo poll tenta de novo.
             if (revRef.current < live.window_from) needSnapshot = true;
+            else accept(live);
           } else {
             accept(live);
           }
@@ -246,6 +278,12 @@ export function useFeed(slug: string, initialDebate: Debate, opts: UseFeedOption
     () => Object.values(store.claims).sort((a, b) => a.start_ms - b.start_ms || a.id - b.id),
     [store.claims],
   );
+  // v2: turno `obsolete` sai da lista (a linha fica no mapa só para a rev dele vencer um turno antigo que chegue depois).
+  const turns = useMemo(
+    () => Object.values(store.turns).filter((t) => t.status !== "obsolete").sort((a, b) => a.start_ms - b.start_ms || a.id - b.id),
+    [store.turns],
+  );
+  const claimReviews = useMemo(() => Object.values(store.reviews).sort((a, b) => a.claim_id - b.claim_id), [store.reviews]);
 
-  return { debate: store.debate, speakerMaps, mapEntries, segments, claims, loaded, error, serverNow, apply, refresh };
+  return { debate: store.debate, debateFull: store.full, speakerMaps, mapEntries, segments, claims, turns, claimReviews, loaded, error, serverNow, apply, refresh };
 }

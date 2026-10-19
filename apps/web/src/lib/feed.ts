@@ -1,4 +1,4 @@
-import type { Candidate, Claim, Debate, DebateStatus, FeedResponse, Segment, SpeakerMapEntry } from "@debate/shared";
+import type { Candidate, Claim, ClaimReview, Debate, DebateStatus, FeedResponse, Segment, SpeakerMapEntry, Turn, V2Response } from "@debate/shared";
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { cache } from "react";
@@ -6,10 +6,10 @@ import { query, withClient } from "./db";
 import { SLUG_RE } from "./validate";
 
 export const DEBATE_COLS = `id, slug, title, youtube_id, source_url, source_start_s, offset_s, starts_at, live_viewers, candidates,
-  status, live_text, live_speaker, live_audio_ms, worker_heartbeat, rev`;
+  status, live_text, live_speaker, live_audio_ms, worker_heartbeat, v2_published, v2_live, format_hint, rev`;
 /** Feed público: sem os campos internos do worker (fonte do áudio e batimento). Mesma ordem/forma de DEBATE_COLS. */
 const PUBLIC_DEBATE_COLS = `id, slug, title, youtube_id, NULL::text AS source_url, source_start_s, offset_s, starts_at, live_viewers,
-  candidates, status, live_text, live_speaker, live_audio_ms, NULL::timestamptz AS worker_heartbeat, rev`;
+  candidates, status, live_text, live_speaker, live_audio_ms, NULL::timestamptz AS worker_heartbeat, v2_published, v2_live, NULL::text AS format_hint, rev`;
 export const SEGMENT_COLS = `id, speaker_label, speaker_override, speaker_ai, start_ms, end_ms, text, sentences,
   quality, analysis_status, rev`;
 /** Painel do editor: inclui o motivo da atribuição da IA (não vai para o feed público). */
@@ -31,6 +31,33 @@ const PUBLIC_CLAIM_COLS = `id, segment_id, start_ms,
   CASE WHEN status = 'hidden' THEN NULL ELSE check_ms END AS check_ms,
   edited_by_editor, rev`;
 
+/**
+ * Turnos da v2. Turno `obsolete` vai sem nota nem propostas (só avisa o cliente de que saiu da lista),
+ * para o snapshot não carregar peso morto.
+ */
+export const TURN_COLS = `id, person, segment_ids, start_ms, end_ms, question,
+  CASE WHEN status = 'obsolete' THEN NULL ELSE quality END AS quality,
+  CASE WHEN status = 'obsolete' THEN '[]'::jsonb ELSE proposals END AS proposals,
+  status, rev`;
+export const REVIEW_COLS = `claim_id, verdict, explanation, sources, confidence, parts, changed, reason, rev`;
+/**
+ * Revisões no caminho público: a revisão de checagem oculta ou editada pela redação não vaza o conteúdo.
+ * Vira "lápide" (claim_id e rev, o resto vazio), como nas claims ocultas. O rev é o maior entre o da revisão e o da
+ * checagem: ocultar, reexibir ou editar a checagem muda o rev DELA, não o da revisão, e o filtro por rev precisa notar.
+ * Falta só o WHERE (debate_id e rev) e o ORDER BY de quem usa.
+ */
+const REVIEW_HIDDEN = `(c.status = 'hidden' OR c.edited_by_editor)`;
+export const PUBLIC_REVIEW_SELECT = `SELECT r.claim_id,
+  CASE WHEN ${REVIEW_HIDDEN} THEN '' ELSE r.verdict END AS verdict,
+  CASE WHEN ${REVIEW_HIDDEN} THEN '' ELSE r.explanation END AS explanation,
+  CASE WHEN ${REVIEW_HIDDEN} THEN '[]'::jsonb ELSE r.sources END AS sources,
+  CASE WHEN ${REVIEW_HIDDEN} THEN NULL ELSE r.confidence END AS confidence,
+  CASE WHEN ${REVIEW_HIDDEN} THEN '[]'::jsonb ELSE r.parts END AS parts,
+  CASE WHEN ${REVIEW_HIDDEN} THEN false ELSE r.changed END AS changed,
+  CASE WHEN ${REVIEW_HIDDEN} THEN NULL ELSE r.reason END AS reason,
+  GREATEST(r.rev, c.rev) AS rev
+  FROM claim_reviews r JOIN claims c ON c.id = r.claim_id`;
+
 type DebateRow = Omit<Debate, "worker_heartbeat" | "starts_at"> & {
   worker_heartbeat: Date | string | null;
   starts_at: Date | string | null;
@@ -42,6 +69,8 @@ export function toDebate(row: DebateRow): Debate {
     ...row,
     worker_heartbeat: hb ? new Date(hb).toISOString() : null,
     starts_at: row.starts_at ? new Date(row.starts_at).toISOString() : null,
+    v2_published: row.v2_published === true,
+    v2_live: row.v2_live === true,
   };
 }
 
@@ -130,6 +159,7 @@ const g = globalThis as unknown as {
   __debateCache?: TtlCache<Debate | null>;
   __liveCache?: TtlCache<PackedBody | null>;
   __snapshotCache?: TtlCache<PackedBody | null>;
+  __v2Cache?: TtlCache<PackedBody | null>;
   __publicDebateCache?: TtlCache<Debate | null>;
   __homeRowsCache?: TtlCache<HomeRow[]>;
   __knownSlugs?: { slugs: Set<string>; loadedAt: number };
@@ -140,6 +170,10 @@ const debateCache = (g.__debateCache ??= new TtlCache<Debate | null>());
 // (a expulsão é por ordem de inserção dentro de cada cache).
 const liveCache = (g.__liveCache ??= new TtlCache<PackedBody | null>(LIVE_TTL_MS, 200));
 const snapshotCache = (g.__snapshotCache ??= new TtlCache<PackedBody | null>(SNAPSHOT_TTL_MS, 200));
+
+/** Base da v2 pública (/api/.../v2): 7 s em memória e coalescência, para visitantes não baterem no banco um a um. */
+const V2_TTL_MS = 7000;
+const v2Cache = (g.__v2Cache ??= new TtlCache<PackedBody | null>(V2_TTL_MS, 200));
 
 const publicDebateCache = (g.__publicDebateCache ??= new TtlCache<Debate | null>());
 const HOME_TTL_MS = 15_000;
@@ -230,13 +264,16 @@ export async function getFeedFresh(slug: string, since: number, editor = false):
     // o cliente já leu um rev maior. Reler uma janela de revs anteriores evita
     // perder essas linhas; o cliente faz merge por id, então repetir é inofensivo.
     const from = since > 0 ? Math.max(0, since - 50) : 0;
-    const { map, segments, claims } = await loadRows(
+    // v2 (turnos e revisões): o público só vê depois de publicada; o editor vê sempre (prévia e acompanhamento).
+    const withV2 = editor ? "editor" : debateRow.v2_published === true ? "public" : false;
+    const { map, segments, claims, turns, claim_reviews } = await loadRows(
       c,
       debateRow.id,
       from,
       from,
       editor ? EDITOR_SEGMENT_COLS : SEGMENT_COLS,
       editor ? CLAIM_COLS : PUBLIC_CLAIM_COLS,
+      withV2,
     );
 
     const debate = debateRow.rev > since ? debateRow : null;
@@ -245,8 +282,11 @@ export async function getFeedFresh(slug: string, since: number, editor = false):
     for (const r of map) rev = Math.max(rev, r.rev);
     for (const r of segments) rev = Math.max(rev, r.rev);
     for (const r of claims) rev = Math.max(rev, r.rev);
+    for (const r of turns) rev = Math.max(rev, r.rev);
+    for (const r of claim_reviews) rev = Math.max(rev, r.rev ?? 0);
 
-    return { rev, debate, speaker_map: map, segments, claims };
+    // Sem v2 para este leitor, os campos nem existem na resposta (snapshot do público não engorda).
+    return { rev, debate, speaker_map: map, segments, claims, ...(withV2 ? { turns, claim_reviews } : {}) };
   });
 }
 
@@ -255,7 +295,11 @@ async function loadDebate(c: PoolClient, slug: string, cols: string): Promise<De
   return dr.rows[0] ? toDebate(dr.rows[0]) : null;
 }
 
-/** speaker_map com rev > mapFrom; segments e claims com rev > rowsFrom. Sequencial, numa conexão. */
+/**
+ * speaker_map com rev > mapFrom; segments e claims (e, com `withV2`, turns e claim_reviews) com rev > rowsFrom.
+ * `withV2` "public" esconde o conteúdo das revisões de checagens ocultas ou editadas.
+ * Sequencial, numa conexão.
+ */
 async function loadRows(
   c: PoolClient,
   debateId: number,
@@ -263,6 +307,7 @@ async function loadRows(
   rowsFrom: number,
   segCols = SEGMENT_COLS,
   claimCols = PUBLIC_CLAIM_COLS,
+  withV2: false | "editor" | "public" = false,
 ) {
   const map = (
     await c.query<SpeakerMapEntry>(
@@ -282,7 +327,20 @@ async function loadRows(
       rowsFrom,
     ])
   ).rows;
-  return { map, segments, claims };
+  const turns = withV2
+    ? (await c.query<Turn>(`SELECT ${TURN_COLS} FROM turns WHERE debate_id = $1 AND rev > $2 ORDER BY rev`, [debateId, rowsFrom])).rows
+    : [];
+  const claim_reviews = !withV2
+    ? []
+    : withV2 === "editor"
+      ? (await c.query<ClaimReview>(`SELECT ${REVIEW_COLS} FROM claim_reviews WHERE debate_id = $1 AND rev > $2 ORDER BY rev`, [debateId, rowsFrom])).rows
+      : (
+          await c.query<ClaimReview>(
+            `${PUBLIC_REVIEW_SELECT} WHERE r.debate_id = $1 AND GREATEST(r.rev, c.rev) > $2 ORDER BY GREATEST(r.rev, c.rev)`,
+            [debateId, rowsFrom],
+          )
+        ).rows;
+  return { map, segments, claims, turns, claim_reviews };
 }
 
 // ------------------------------------------------------------------------
@@ -322,6 +380,9 @@ export async function getLiveFresh(slug: string): Promise<LiveResponse | null> {
   return withClient(async (c) => {
     const debate = await loadDebate(c, slug, PUBLIC_DEBATE_COLS);
     if (!debate) return null;
+    // Turnos e revisões da v2 entram na janela só quando publicados: antes disso o público nem os recebe,
+    // e o ritmo de gravação deles (v2 ao vivo) não deve mexer no window_from.
+    const withV2 = debate.v2_published === true;
     const agg = (
       await c.query<{ old_max: number | null; recent_min: number | null; max_rev: number | null }>(
         `SELECT max(rev) FILTER (WHERE updated_at <= now() - make_interval(secs => $2)) AS old_max,
@@ -329,18 +390,26 @@ export async function getLiveFresh(slug: string): Promise<LiveResponse | null> {
                 max(rev) AS max_rev
            FROM (SELECT rev, updated_at FROM segments WHERE debate_id = $1
                  UNION ALL
-                 SELECT rev, updated_at FROM claims WHERE debate_id = $1) t`,
+                 SELECT rev, updated_at FROM claims WHERE debate_id = $1${
+                   withV2
+                     ? `
+                 UNION ALL
+                 SELECT rev, updated_at FROM turns WHERE debate_id = $1
+                 UNION ALL
+                 SELECT rev, updated_at FROM claim_reviews WHERE debate_id = $1`
+                     : ""
+                 }) t`,
         [debate.id, LIVE_WINDOW_S],
       )
     ).rows[0];
     const oldMax = agg?.old_max ?? 0;
     const windowFrom = agg?.recent_min != null ? Math.min(oldMax, agg.recent_min - 1) : oldMax;
 
-    const { map, segments, claims } = await loadRows(c, debate.id, 0, windowFrom);
+    const { map, segments, claims, turns, claim_reviews } = await loadRows(c, debate.id, 0, windowFrom, SEGMENT_COLS, PUBLIC_CLAIM_COLS, withV2 ? "public" : false);
 
     let rev = Math.max(debate.rev, agg?.max_rev ?? 0);
     for (const r of map) rev = Math.max(rev, r.rev);
-    return { rev, window_from: windowFrom, debate, speaker_map: map, segments, claims };
+    return { rev, window_from: windowFrom, debate, speaker_map: map, segments, claims, ...(withV2 ? { turns, claim_reviews } : {}) };
   });
 }
 
@@ -360,5 +429,33 @@ export function getSnapshotCached(slug: string): Promise<PackedBody | null> {
   return slugExists(slug).then((ok) => (!ok ? null : snapshotCache.get(slug, async () => {
     const feed = await getFeedFresh(slug, 0);
     return feed ? pack(feed) : null;
+  })));
+}
+
+/**
+ * Base da v2 (turnos concluídos e revisões). Público: só com v2_published e sem o conteúdo das revisões de checagens
+ * ocultas ou editadas. Editor: sempre, completa. null = debate inexistente ou v2 ainda não publicada (sem editor).
+ */
+export async function getV2Fresh(slug: string, editor = false): Promise<V2Response | null> {
+  return withClient(async (c) => {
+    const dr = await c.query<{ id: number; v2_published: boolean }>(`SELECT id, v2_published FROM debates WHERE slug = $1`, [slug]);
+    const debate = dr.rows[0];
+    if (!debate || (!debate.v2_published && !editor)) return null;
+    const turns = (
+      await c.query<Turn>(`SELECT ${TURN_COLS} FROM turns WHERE debate_id = $1 AND status = 'done' ORDER BY start_ms`, [debate.id])
+    ).rows;
+    const claim_reviews = editor
+      ? (await c.query<ClaimReview>(`SELECT ${REVIEW_COLS} FROM claim_reviews WHERE debate_id = $1 ORDER BY claim_id`, [debate.id])).rows
+      : (await c.query<ClaimReview>(`${PUBLIC_REVIEW_SELECT} WHERE r.debate_id = $1 ORDER BY r.claim_id`, [debate.id])).rows;
+    return { published: debate.v2_published, turns, claim_reviews };
+  });
+}
+
+/** /v2 público com cache em memória (TTL curto), coalescência e corpo serializado. null = 404. */
+export function getV2Cached(slug: string): Promise<PackedBody | null> {
+  if (!SLUG_RE.test(slug)) return Promise.resolve(null);
+  return slugExists(slug).then((ok) => (!ok ? null : v2Cache.get(slug, async () => {
+    const v2 = await getV2Fresh(slug);
+    return v2 ? pack(v2) : null;
   })));
 }
