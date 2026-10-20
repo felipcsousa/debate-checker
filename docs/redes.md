@@ -100,6 +100,10 @@ Fila por `status`, varrida a cada 10 s:
   prioridade para os de checagem `published`. O backoff fica em memória (15 min, 1 h, depois 6 h) e há no máximo 5 tentativas por
   processo. O fallback para o archive.today é automático quando o
   web.archive.org falha, no arquivamento e no rearquivamento; `SOCIAL_ARCHIVE_TODAY=0` desliga.
+  **Fila por serviço:** os pedidos ao web.archive.org e ao archive.today passam por uma fila global em memória por serviço (um
+  pedido por vez, intervalo mínimo de 20 s e 30 s; `SOCIAL_ARCHIVE_INTERVAL_MS` troca os dois). Um 429 ou 503 pausa o serviço
+  inteiro (`Retry-After`, ou backoff de 1 a 30 min) e o post volta à fila sem gastar tentativa; a fila guarda 200 pedidos
+  (descarta o mais antigo) e o que não couber ou sobrar no `--once` fica para o rearquivamento.
 - **Extração** (`extracting`):
   - O prompt é próprio de post (`prompts.ts` da pasta), com as mesmas regras de imparcialidade e verificabilidade do
     `extractionPrompt` da v1.

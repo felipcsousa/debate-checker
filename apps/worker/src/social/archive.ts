@@ -21,6 +21,198 @@ export function archiveLocation(contentLocation: string | null | undefined, fina
   return candidates.find((u) => SNAPSHOT.test(u)) ?? null;
 }
 
+// ---------- fila por serviço (intervalo mínimo, 429/503 pausam o serviço) ----------
+
+/** 429 ou 503: o serviço pede calma. `retryAfterMs` vem do `Retry-After`, se houver. */
+export class RateLimitError extends Error {
+  constructor(
+    readonly status: number,
+    readonly retryAfterMs: number | null,
+  ) {
+    super(`HTTP ${status}`);
+    this.name = "RateLimitError";
+  }
+}
+
+/** O pedido saiu da fila (fila cheia ou shutdown) sem ter sido feito; o rearquivamento cobre depois. */
+export class ArchiveSkippedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ArchiveSkippedError";
+  }
+}
+
+/** `Retry-After` em segundos ou como data HTTP -> milissegundos de espera; null se ausente ou inválido. */
+export function parseRetryAfter(value: string | null | undefined, nowMs: number): number | null {
+  const v = value?.trim();
+  if (!v) return null;
+  if (/^\d+$/.test(v)) return Number(v) * 1000;
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? null : Math.max(0, t - nowMs);
+}
+
+function httpError(res: Response): Error {
+  if (res.status === 429 || res.status === 503) return new RateLimitError(res.status, parseRetryAfter(res.headers.get("retry-after"), Date.now()));
+  return new Error(`HTTP ${res.status}`);
+}
+
+export const QUEUE_MAX = 200;
+export const PAUSE_MIN_MS = 60_000;
+export const PAUSE_MAX_MS = 30 * 60_000;
+export const DEFAULT_INTERVAL_MS = { "web.archive.org": 20_000, "archive.today": 30_000 } as const;
+export type ArchiveService = keyof typeof DEFAULT_INTERVAL_MS;
+
+/** Intervalo mínimo entre pedidos: `SOCIAL_ARCHIVE_INTERVAL_MS` (vale para os dois serviços) ou o padrão de cada um. */
+export function archiveIntervalMs(service: ArchiveService, env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.SOCIAL_ARCHIVE_INTERVAL_MS?.trim();
+  const n = raw && /^\d+$/.test(raw) ? Number(raw) : NaN;
+  return Number.isFinite(n) ? n : DEFAULT_INTERVAL_MS[service];
+}
+
+export interface ServiceQueueOpts {
+  name: string;
+  intervalMs: number;
+  maxQueue?: number;
+  now?: () => number;
+  /** espera `ms`; deve resolver cedo se o sinal abortar */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+interface Item {
+  fn: () => Promise<unknown>;
+  priority: number;
+  seq: number;
+  resolve: (v: unknown) => void;
+  reject: (e: unknown) => void;
+  signal?: AbortSignal;
+  cleanup: () => void;
+}
+
+/** Fila em memória de um serviço: concorrência 1, intervalo mínimo, e 429/503 pausam o serviço inteiro sem gastar tentativa. */
+export class ServiceQueue {
+  private items: Item[] = [];
+  private seq = 0;
+  private running = false;
+  private nextAt = 0;
+  private pausedUntil = 0;
+  private strikes = 0;
+  private wake = new AbortController();
+  private readonly now: () => number;
+  private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+  private readonly maxQueue: number;
+  private readonly intervalMs: number;
+  private readonly name: string;
+
+  constructor(o: ServiceQueueOpts) {
+    this.name = o.name;
+    this.intervalMs = o.intervalMs;
+    this.maxQueue = o.maxQueue ?? QUEUE_MAX;
+    this.now = o.now ?? Date.now;
+    this.sleep = o.sleep ?? abortableSleep;
+  }
+
+  get size(): number {
+    return this.items.length;
+  }
+
+  /** Entra na fila; maior `priority` passa na frente. A promessa resolve com o resultado de `fn` (429/503 reentram sozinhos). */
+  run<T>(fn: () => Promise<T>, o: { priority?: number; signal?: AbortSignal } = {}): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      if (o.signal?.aborted) return reject(new ArchiveSkippedError(`${this.name}: cancelado antes de entrar na fila`));
+      const item: Item = { fn, priority: o.priority ?? 0, seq: this.seq++, resolve: resolve as (v: unknown) => void, reject, signal: o.signal, cleanup: () => {} };
+      this.enqueue(item);
+      while (this.items.length > this.maxQueue) this.dropOldest();
+      void this.pump();
+    });
+  }
+
+  /** Põe na fila e vigia o sinal: abortar tira o pedido da fila. */
+  private enqueue(item: Item): void {
+    this.items.push(item);
+    const signal = item.signal;
+    if (!signal) return;
+    const onAbort = () => {
+      if (this.remove(item)) item.reject(new ArchiveSkippedError(`${this.name}: cancelado na fila`));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    item.cleanup = () => signal.removeEventListener("abort", onAbort);
+  }
+
+  private remove(item: Item): boolean {
+    const i = this.items.indexOf(item);
+    if (i < 0) return false;
+    this.items.splice(i, 1);
+    item.cleanup();
+    if (!this.items.length) this.wake.abort();
+    return true;
+  }
+
+  /** Descarta o mais antigo (entre os de menor prioridade, para não perder os de checagem publicada). */
+  private dropOldest(): void {
+    const low = Math.min(...this.items.map((i) => i.priority));
+    const victim = this.items.filter((i) => i.priority === low).reduce((a, b) => (a.seq <= b.seq ? a : b));
+    this.remove(victim);
+    log("redes", `fila do ${this.name} cheia (${this.maxQueue}): pedido mais antigo descartado; o rearquivamento cobre depois`);
+    victim.reject(new ArchiveSkippedError(`${this.name}: fila cheia`));
+  }
+
+  private take(): Item {
+    let best = this.items[0]!;
+    for (const i of this.items) if (i.priority > best.priority || (i.priority === best.priority && i.seq < best.seq)) best = i;
+    this.items.splice(this.items.indexOf(best), 1);
+    best.cleanup();
+    return best;
+  }
+
+  private pauseFor(retryAfterMs: number | null): number {
+    this.strikes++;
+    const ms = retryAfterMs ?? Math.min(PAUSE_MAX_MS, PAUSE_MIN_MS * 2 ** (this.strikes - 1));
+    this.pausedUntil = this.now() + ms;
+    return ms;
+  }
+
+  private async pump(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      while (this.items.length) {
+        const wait = Math.max(this.nextAt, this.pausedUntil) - this.now();
+        if (wait > 0) {
+          if (this.wake.signal.aborted) this.wake = new AbortController();
+          await this.sleep(wait, this.wake.signal);
+          continue;
+        }
+        const item = this.take();
+        try {
+          item.resolve(await item.fn());
+          this.strikes = 0;
+        } catch (e) {
+          if (e instanceof RateLimitError) {
+            const ms = this.pauseFor(e.retryAfterMs);
+            log("redes", `${this.name} respondeu ${e.status}: fila pausada por ${Math.round(ms / 1000)} s (${this.items.length + 1} na fila)`);
+            if (item.signal?.aborted) item.reject(new ArchiveSkippedError(`${this.name}: cancelado`));
+            else {
+              // volta à frente (mesma `seq`), sem contar tentativa; o signal volta a ser observado
+              this.enqueue(item);
+            }
+          } else item.reject(e);
+        }
+        this.nextAt = this.now() + this.intervalMs;
+      }
+    } finally {
+      this.running = false;
+    }
+  }
+}
+
+const queues = new Map<ArchiveService, ServiceQueue>();
+/** Fila global do serviço (uma só por processo, compartilhada pelo arquivamento em segundo plano e pelo rearquivamento). */
+export function serviceQueue(service: ArchiveService): ServiceQueue {
+  let q = queues.get(service);
+  if (!q) queues.set(service, (q = new ServiceQueue({ name: service, intervalMs: archiveIntervalMs(service) })));
+  return q;
+}
+
 /** Pede a cópia e devolve o endereço do snapshot, ou null se a resposta não o confirma. */
 export async function saveToArchive(url: string, signal?: AbortSignal, fetchFn: typeof fetch = fetch, timeoutMs = 90_000): Promise<string | null> {
   const res = await fetchFn(`${ORIGIN}/save/${url}`, {
@@ -29,7 +221,7 @@ export async function saveToArchive(url: string, signal?: AbortSignal, fetchFn: 
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
   });
   void res.body?.cancel();
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw httpError(res);
   return archiveLocation(res.headers.get("content-location"), res.url);
 }
 
@@ -86,7 +278,7 @@ export async function saveToArchiveToday(url: string, signal?: AbortSignal, fetc
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
   });
   void res.body?.cancel();
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw httpError(res);
   return archiveTodayLocation({ location: res.headers.get("location"), refresh: res.headers.get("refresh") }, res.url);
 }
 
@@ -98,9 +290,12 @@ export interface ArchiveDeps {
   retryDelayMs: number;
 }
 
+const queued = <T>(service: ArchiveService, fn: () => Promise<T>, signal?: AbortSignal, priority = 0) =>
+  serviceQueue(service).run(fn, { signal, priority });
+
 const realDeps = (): ArchiveDeps => ({
-  save: (u, s) => saveToArchive(u, s),
-  saveToday: archiveTodayEnabled() ? (u, s) => saveToArchiveToday(u, s) : null,
+  save: (u, s) => queued("web.archive.org", () => saveToArchive(u, s), s),
+  saveToday: archiveTodayEnabled() ? (u, s) => queued("archive.today", () => saveToArchiveToday(u, s), s) : null,
   setArchiveUrl: store.setArchiveUrl,
   retryDelayMs: 60_000,
 });
@@ -120,6 +315,7 @@ export async function archiveWithRetry(post: { id: number; url: string }, signal
       }
       log("redes", `arquivo (web.archive.org) respondeu sem endereço de cópia para ${post.url} (tentativa ${attempt}/2)`);
     } catch (e) {
+      if (e instanceof ArchiveSkippedError) return false;
       log("redes", `arquivo (web.archive.org) não confirmou para ${post.url} (tentativa ${attempt}/2): ${errMsg(e)}`);
     }
     if (deps.saveToday && !signal?.aborted) {
@@ -131,6 +327,7 @@ export async function archiveWithRetry(post: { id: number; url: string }, signal
         }
         log("redes", `arquivo (archive.today) respondeu sem endereço de cópia para ${post.url} (tentativa ${attempt}/2)`);
       } catch (e) {
+        if (e instanceof ArchiveSkippedError) return false;
         log("redes", `arquivo (archive.today) não confirmou para ${post.url} (tentativa ${attempt}/2): ${errMsg(e)}`);
       }
     }
@@ -193,8 +390,8 @@ const rearchiveState = new Map<number, RearchiveState>();
 
 export interface RearchiveDeps {
   list: (windowDays: number, limit: number) => Promise<RearchiveCandidate[]>;
-  save: (url: string, signal?: AbortSignal) => Promise<string | null>;
-  saveToday: ((url: string, signal?: AbortSignal) => Promise<string | null>) | null;
+  save: (url: string, signal?: AbortSignal, priority?: number) => Promise<string | null>;
+  saveToday: ((url: string, signal?: AbortSignal, priority?: number) => Promise<string | null>) | null;
   setArchiveUrl: (id: number, url: string) => Promise<void>;
   now: () => number;
   state: Map<number, RearchiveState>;
@@ -203,8 +400,8 @@ export interface RearchiveDeps {
 export function defaultRearchiveDeps(): RearchiveDeps {
   return {
     list: store.listUnarchivedPosts,
-    save: (u, s) => saveToArchive(u, s, fetch, REARCHIVE_TIMEOUT_MS),
-    saveToday: archiveTodayEnabled() ? (u, s) => saveToArchiveToday(u, s, fetch, REARCHIVE_TIMEOUT_MS) : null,
+    save: (u, s, p) => queued("web.archive.org", () => saveToArchive(u, s, fetch, REARCHIVE_TIMEOUT_MS), s, p),
+    saveToday: archiveTodayEnabled() ? (u, s, p) => queued("archive.today", () => saveToArchiveToday(u, s, fetch, REARCHIVE_TIMEOUT_MS), s, p) : null,
     setArchiveUrl: store.setArchiveUrl,
     now: Date.now,
     state: rearchiveState,
@@ -219,13 +416,19 @@ export async function runRearchiveOnce(signal?: AbortSignal, deps: RearchiveDeps
   for (const post of chosen) {
     if (signal?.aborted) break;
     let found: string | null = null;
+    let skipped = false;
+    const priority = post.published ? 1 : 0;
     for (const [name, fn] of [["web.archive.org", deps.save], ["archive.today", deps.saveToday]] as const) {
       if (!fn || found || signal?.aborted) continue;
       try {
-        found = await fn(post.url, signal);
+        found = await fn(post.url, signal, priority);
         if (!found) log("redes", `rearquivar ${name}: sem endereço de cópia para ${post.url}`);
       } catch (e) {
         if (signal?.aborted) break;
+        if (e instanceof ArchiveSkippedError) {
+          skipped = true;
+          break;
+        }
         log("redes", `rearquivar ${name}: falhou para ${post.url}: ${errMsg(e)}`);
       }
     }
@@ -233,7 +436,7 @@ export async function runRearchiveOnce(signal?: AbortSignal, deps: RearchiveDeps
       await deps.setArchiveUrl(post.id, found);
       deps.state.delete(post.id);
       saved++;
-    } else if (!signal?.aborted) {
+    } else if (!signal?.aborted && !skipped) {
       const st = recordRearchiveFailure(deps.state, post.id, deps.now());
       log("redes", `rearquivar post ${post.id}: tentativa ${st.failures}/${REARCHIVE_MAX_ATTEMPTS}${st.failures >= REARCHIVE_MAX_ATTEMPTS ? ", desisto neste processo" : ""}`);
     }
