@@ -172,6 +172,9 @@ export function maxAudioBytes(minutes: number): number {
 }
 
 /** Estados do `live_status` em que o vídeo ainda não é uma gravação completa: espera e tenta depois. */
+/** Erro do yt-dlp para live agendada ou estreia ("This live event will begin in 63 minutes", "Premieres in 2 hours"). */
+export const UPCOMING_RE = /live event will begin|premieres? in|will begin in a few moments/i;
+
 export const LIVE_WAIT_STATUSES: ReadonlySet<string> = new Set(["is_live", "is_upcoming", "post_live"]);
 
 export type SkipReason = "too_long" | "unknown_duration";
@@ -355,6 +358,8 @@ export async function ytdlpAudio(
     info = await (o.info ?? ytdlpInfo)(url, { signal: o.signal, lookup: o.lookup });
   } catch (e) {
     if (o.signal?.aborted) throw e;
+    // live agendada ou estreia: o yt-dlp falha nos metadados até começar; espera como uma live em andamento
+    if (UPCOMING_RE.test(String((e as Error)?.message ?? e))) return { kind: "live", liveStatus: "is_upcoming" };
     // YouTube: sem metadados não há como decidir o áudio; as legendas ainda podem servir. Outras redes: o `--match-filter` decide.
     if (yt) return (await captionsOf()) ?? Promise.reject(e);
   }

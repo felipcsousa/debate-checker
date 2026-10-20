@@ -80,6 +80,8 @@ test("ytdlpAudio: live e vídeo longo param antes de baixar; falha de metadados 
   assert.deepEqual(await ytdlpAudio(url, dir, "audio", { info: fake({ isLive: true, liveStatus: "is_live" }), lookup }), { kind: "live", liveStatus: "is_live" });
   assert.deepEqual(await ytdlpAudio(url, dir, "audio", { info: fake({ durationS: 4 * 3600 }), lookup }), { kind: "skip", reason: "too_long" });
   assert.deepEqual(await ytdlpAudio(url, dir, "audio", { info: fake({ durationS: 7200 }), maxMin: 60, lookup }), { kind: "skip", reason: "too_long" });
+  const upcoming = (async () => { throw new Error("yt-dlp falhou: [youtube] IwPyBQtVsaA: This live event will begin in 63 minutes."); }) as unknown as typeof import("./ytdlp.ts").ytdlpInfo;
+  assert.deepEqual(await ytdlpAudio(url, dir, "audio", { info: upcoming, lookup }), { kind: "live", liveStatus: "is_upcoming" });
   assert.deepEqual(await ytdlpAudio(url, dir, "audio", { info: fake({}), lookup }), { kind: "skip", reason: "unknown_duration" });
   await assert.rejects(ytdlpAudio(url, dir, "audio", { info: (async () => { throw new Error("metadados"); }) as never, lookup }), /metadados/);
 });
