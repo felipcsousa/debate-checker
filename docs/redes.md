@@ -69,8 +69,14 @@ Fila por `status`, varrida a cada 10 s:
 - **Mídia** (`fetching` e `transcribing`): se houver vídeo ou áudio, baixa só o áudio com `yt-dlp -x` (até 20 min) e transcreve pela
   API REST assíncrona da AssemblyAI (upload, `POST /v2/transcript` com `language_code: "pt"` e espera). Grava `transcript`.
   Sem `ASSEMBLYAI_API_KEY`, pula a transcrição e usa só o texto.
+  YouTube: o yt-dlp usa `YTDLP_COOKIES_FILE`/`YTDLP_COOKIES_FROM_BROWSER`/`YTDLP_EXTRA_ARGS` (`ytDlpBaseArgs`) e, em erro "not a bot"/"Sign in", tenta de novo com os clientes `web_embedded`, `tv_embedded` e `mweb`, nos metadados e no áudio.
 - **Arquivo:** pede uma cópia em `https://web.archive.org/save/<url>` sem bloquear o post e grava `archive_url` só depois de uma
   resposta OK, com o `Content-Location` ou a URL final. Se falhar, `archive_url` fica nulo e há mais uma tentativa depois.
+  **Rearquivamento:** a cada 15 min (e uma volta no `--once`, dentro dos 20 s de espera do arquivamento), posts com `archive_url`
+  nulo, não apagados, fora de `ignored` e coletados nos últimos 14 dias são tentados de novo, um por vez, com 60 s por tentativa e
+  prioridade para os de checagem `published`. O backoff fica em memória (15 min, 1 h, depois 6 h) e há no máximo 5 tentativas por
+  processo. Fallback opcional, desligado por padrão: com `SOCIAL_ARCHIVE_TODAY=1`, tenta `https://archive.ph/submit/` e só grava se a
+  resposta trouxer uma URL de snapshot (páginas `/wip/` não valem).
 - **Extração** (`extracting`):
   - O prompt é próprio de post (`prompts.ts` da pasta), com as mesmas regras de imparcialidade e verificabilidade do
     `extractionPrompt` da v1.

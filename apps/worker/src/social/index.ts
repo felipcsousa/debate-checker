@@ -15,7 +15,7 @@ process.env.PG_POOL_MAX = String(Math.min(2, Number(process.env.PG_POOL_MAX) || 
 import "../http.ts";
 import { closePool } from "../db.ts";
 import { errMsg, log, sleep } from "../log.ts";
-import { drainArchives } from "./archive.ts";
+import { drainArchives, runRearchiveOnce } from "./archive.ts";
 import { CHECK_CONCURRENCY, runCheckQueueOnce } from "./check.ts";
 import { buildCollectors } from "./collectors/index.ts";
 import { pollMs, runPollOnce } from "./collect.ts";
@@ -29,6 +29,7 @@ process.on("uncaughtException", (e) => log("redes", `uncaughtException: ${errMsg
 
 const QUEUE_EVERY_MS = 10_000;
 const DELETED_EVERY_MS = 30 * 60_000;
+const REARCHIVE_EVERY_MS = 15 * 60_000;
 const POST_CONCURRENCY = Number(process.env.SOCIAL_POST_CONCURRENCY) || 2;
 
 let stopping = false;
@@ -102,7 +103,11 @@ async function main(): Promise<void> {
 
   if (process.argv.includes("--once")) {
     await once(collectors);
-    await drainArchives(20_000);
+    // uma volta do rearquivamento, dentro do mesmo limite de espera dos arquivamentos em andamento
+    await Promise.all([
+      runRearchiveOnce(AbortSignal.any([shutdown.signal, AbortSignal.timeout(20_000)])).then((n) => log("redes", `ciclo: ${n} cópia(s) arquivada(s) no rearquivamento`)),
+      drainArchives(20_000),
+    ]);
     await closePool();
     return;
   }
@@ -124,6 +129,7 @@ async function main(): Promise<void> {
     loop("fila de posts", QUEUE_EVERY_MS, () => runQueueOnce(POST_CONCURRENCY, defaultDeps, shutdown.signal)),
     loop("checagens", QUEUE_EVERY_MS, () => runCheckQueueOnce(CHECK_CONCURRENCY, undefined, shutdown.signal)),
     loop("checagens presas", 5 * 60_000, () => resetStaleChecks(), 5 * 60_000),
+    loop("rearquivamento", REARCHIVE_EVERY_MS, () => runRearchiveOnce(shutdown.signal), 60_000),
     loop("apagamento", DELETED_EVERY_MS, () => verifyPublishedPosts(), 60_000),
   ]);
   await drainArchives(0);

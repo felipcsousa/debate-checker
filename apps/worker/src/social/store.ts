@@ -445,6 +445,20 @@ export async function setArchiveUrl(id: number, url: string): Promise<void> {
   await q("UPDATE social_posts SET archive_url = $2 WHERE id = $1 AND archive_url IS NULL", [id, url]);
 }
 
+/** Posts sem cópia arquivada, coletados nos últimos `windowDays` dias (não apagados nem ignorados). `published` = tem ocorrência em checagem publicada. */
+export async function listUnarchivedPosts(windowDays: number, limit: number): Promise<{ id: number; url: string; published: boolean; created_at: Date }[]> {
+  const r = await q<{ id: number; url: string; published: boolean; created_at: Date }>(
+    `SELECT p.id, p.url, p.created_at,
+            EXISTS (SELECT 1 FROM claim_occurrences o JOIN fact_checks f ON f.id = o.fact_check_id WHERE o.post_id = p.id AND f.status = 'published') AS published
+       FROM social_posts p
+      WHERE p.archive_url IS NULL AND p.deleted_at IS NULL AND p.status <> 'ignored'
+        AND p.created_at > now() - make_interval(days => $1::int)
+      ORDER BY published DESC, p.created_at DESC, p.id LIMIT $2`,
+    [windowDays, limit],
+  );
+  return r.rows;
+}
+
 /** O post ainda está no passo e com o conteúdo com que a extração começou? (uma edição no meio invalida o resultado) */
 export async function postIsCurrent(id: number, status: PostStatus, hash: string | null): Promise<boolean> {
   const r = await q("SELECT 1 FROM social_posts WHERE id = $1 AND status = $2 AND content_hash IS NOT DISTINCT FROM $3", [id, status, hash]);

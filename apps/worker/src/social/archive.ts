@@ -21,11 +21,11 @@ export function archiveLocation(contentLocation: string | null | undefined, fina
 }
 
 /** Pede a cópia e devolve o endereço do snapshot, ou null se a resposta não o confirma. */
-export async function saveToArchive(url: string, signal?: AbortSignal, fetchFn: typeof fetch = fetch): Promise<string | null> {
+export async function saveToArchive(url: string, signal?: AbortSignal, fetchFn: typeof fetch = fetch, timeoutMs = 90_000): Promise<string | null> {
   const res = await fetchFn(`${ORIGIN}/save/${url}`, {
     redirect: "follow",
     headers: { "User-Agent": "debates.cc-social-worker/1.0" },
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(90_000)]) : AbortSignal.timeout(90_000),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
   });
   void res.body?.cancel();
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -70,6 +70,152 @@ export async function archiveWithRetry(post: { id: number; url: string }, signal
     if (attempt === 1) await abortableSleep(deps.retryDelayMs, signal);
   }
   return false;
+}
+
+// ---------- archive.today (opcional) ----------
+
+const TODAY_ORIGIN = "https://archive.ph";
+const TODAY_SNAPSHOT = /^https:\/\/archive\.(?:ph|today|is|md|fo|li|vn)\/[A-Za-z0-9]{4,10}(?:\/.*)?$/;
+
+/** Endereço do snapshot do archive.today: `Location`, `Refresh` ou a URL final. `/wip/…` (em andamento), `/submit/` e a home não valem. */
+export function archiveTodayLocation(
+  headers: { location?: string | null; refresh?: string | null },
+  finalUrl: string | null | undefined,
+): string | null {
+  const raw: (string | null | undefined)[] = [headers.location, headers.refresh?.match(/url=\s*(\S+)/i)?.[1], finalUrl];
+  for (const r of raw) {
+    if (!r) continue;
+    let href: string;
+    try {
+      href = new URL(r, TODAY_ORIGIN).href;
+    } catch {
+      continue;
+    }
+    const path = new URL(href).pathname;
+    if (/^\/(?:wip|submit|search|newest|faq)(?:\/|$)/i.test(path)) continue;
+    if (TODAY_SNAPSHOT.test(href)) return href;
+  }
+  return null;
+}
+
+/** `SOCIAL_ARCHIVE_TODAY=1` liga o fallback. Desligado por padrão. */
+export function archiveTodayEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.SOCIAL_ARCHIVE_TODAY === "1";
+}
+
+export async function saveToArchiveToday(url: string, signal?: AbortSignal, fetchFn: typeof fetch = fetch, timeoutMs = 60_000): Promise<string | null> {
+  const res = await fetchFn(`${TODAY_ORIGIN}/submit/`, {
+    method: "POST",
+    redirect: "follow",
+    headers: { "User-Agent": "debates.cc-social-worker/1.0", "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ url }).toString(),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
+  });
+  void res.body?.cancel();
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return archiveTodayLocation({ location: res.headers.get("location"), refresh: res.headers.get("refresh") }, res.url);
+}
+
+// ---------- rearquivamento periódico ----------
+
+export const REARCHIVE_WINDOW_DAYS = 14;
+export const REARCHIVE_MAX_ATTEMPTS = 5;
+export const REARCHIVE_TIMEOUT_MS = 60_000;
+const BACKOFF_MS = [15 * 60_000, 60 * 60_000, 6 * 60 * 60_000];
+
+/** Espera depois de `failures` tentativas falhas: 15 min, 1 h e 6 h daí em diante. */
+export function rearchiveBackoffMs(failures: number): number {
+  return BACKOFF_MS[Math.min(Math.max(failures, 1), BACKOFF_MS.length) - 1]!;
+}
+
+export interface RearchiveCandidate {
+  id: number;
+  url: string;
+  published?: boolean;
+  created_at?: Date | string;
+}
+export interface RearchiveState {
+  failures: number;
+  nextAt: number;
+}
+
+/** Quem tenta agora: já venceu o backoff e não passou de 5 tentativas; ocorrência em checagem publicada primeiro, depois o mais novo. */
+export function selectRearchive<T extends RearchiveCandidate>(
+  candidates: T[],
+  state: ReadonlyMap<number, RearchiveState>,
+  now: number,
+  limit: number,
+  skip: (id: number) => boolean = () => false,
+): T[] {
+  const ts = (c: T) => (c.created_at ? new Date(c.created_at).getTime() : 0);
+  return candidates
+    .filter((c) => {
+      if (skip(c.id)) return false;
+      const st = state.get(c.id);
+      return !st || (st.failures < REARCHIVE_MAX_ATTEMPTS && st.nextAt <= now);
+    })
+    .sort((a, b) => Number(!!b.published) - Number(!!a.published) || ts(b) - ts(a) || a.id - b.id)
+    .slice(0, Math.max(0, limit));
+}
+
+/** Registra uma falha e calcula a próxima tentativa. */
+export function recordRearchiveFailure(state: Map<number, RearchiveState>, id: number, now: number): RearchiveState {
+  const failures = (state.get(id)?.failures ?? 0) + 1;
+  const next = { failures, nextAt: now + rearchiveBackoffMs(failures) };
+  state.set(id, next);
+  return next;
+}
+
+const rearchiveState = new Map<number, RearchiveState>();
+
+export interface RearchiveDeps {
+  list: (windowDays: number, limit: number) => Promise<RearchiveCandidate[]>;
+  save: (url: string, signal?: AbortSignal) => Promise<string | null>;
+  saveToday: ((url: string, signal?: AbortSignal) => Promise<string | null>) | null;
+  setArchiveUrl: (id: number, url: string) => Promise<void>;
+  now: () => number;
+  state: Map<number, RearchiveState>;
+}
+
+export function defaultRearchiveDeps(): RearchiveDeps {
+  return {
+    list: store.listUnarchivedPosts,
+    save: (u, s) => saveToArchive(u, s, fetch, REARCHIVE_TIMEOUT_MS),
+    saveToday: archiveTodayEnabled() ? (u, s) => saveToArchiveToday(u, s, fetch, REARCHIVE_TIMEOUT_MS) : null,
+    setArchiveUrl: store.setArchiveUrl,
+    now: Date.now,
+    state: rearchiveState,
+  };
+}
+
+/** Uma volta: um post por vez, uma tentativa (web.archive.org e, se ligado, archive.today). Devolve quantos gravou. */
+export async function runRearchiveOnce(signal?: AbortSignal, deps: RearchiveDeps = defaultRearchiveDeps(), batch = 10): Promise<number> {
+  const all = await deps.list(REARCHIVE_WINDOW_DAYS, 200);
+  const chosen = selectRearchive(all, deps.state, deps.now(), batch, (id) => pending.has(id));
+  let saved = 0;
+  for (const post of chosen) {
+    if (signal?.aborted) break;
+    let found: string | null = null;
+    for (const [name, fn] of [["web.archive.org", deps.save], ["archive.today", deps.saveToday]] as const) {
+      if (!fn || found || signal?.aborted) continue;
+      try {
+        found = await fn(post.url, signal);
+        if (!found) log("redes", `rearquivar ${name}: sem endereço de cópia para ${post.url}`);
+      } catch (e) {
+        if (signal?.aborted) break;
+        log("redes", `rearquivar ${name}: falhou para ${post.url}: ${errMsg(e)}`);
+      }
+    }
+    if (found) {
+      await deps.setArchiveUrl(post.id, found);
+      deps.state.delete(post.id);
+      saved++;
+    } else if (!signal?.aborted) {
+      const st = recordRearchiveFailure(deps.state, post.id, deps.now());
+      log("redes", `rearquivar post ${post.id}: tentativa ${st.failures}/${REARCHIVE_MAX_ATTEMPTS}${st.failures >= REARCHIVE_MAX_ATTEMPTS ? ", desisto neste processo" : ""}`);
+    }
+  }
+  return saved;
 }
 
 const pending = new Map<number, Promise<unknown>>();

@@ -106,9 +106,36 @@ export function run(args: string[], o: RunOptions, bin = "yt-dlp"): Promise<stri
   });
 }
 
+/** Erros do YouTube que um cliente alternativo do extrator costuma contornar (mesma regra de `resolveSource`, em audio.ts). */
+export const YT_RETRYABLE = /not a bot|Sign in|page needs to be reloaded|Requested format is not available/i;
+
+/** Tentativas por URL: a normal e, no YouTube, uma por cliente alternativo (a menos que YTDLP_EXTRA_ARGS já fixe um). */
+export function ytClientAttempts(url: string): string[][] {
+  const attempts: string[][] = [[]];
+  if (/youtube\.com|youtu\.be/i.test(url) && !process.env.YTDLP_EXTRA_ARGS?.includes("player_client")) {
+    for (const c of ["web_embedded", "tv_embedded", "mweb"]) attempts.push(["--extractor-args", `youtube:player_client=${c}`]);
+  }
+  return attempts;
+}
+
+/** Roda `fn` com cada conjunto de argumentos extras até um funcionar; só segue para o próximo em erro de bot/login. */
+export async function withClientFallback<T>(url: string, fn: (extra: string[]) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  let lastErr: unknown;
+  for (const extra of ytClientAttempts(url)) {
+    if (signal?.aborted) throw new Error("cancelado");
+    try {
+      return await fn(extra);
+    } catch (e) {
+      lastErr = e;
+      if (!YT_RETRYABLE.test(e instanceof Error ? e.message : String(e))) break;
+    }
+  }
+  throw lastErr;
+}
+
 export async function ytdlpInfo(url: string, o: { timeoutMs?: number; signal?: AbortSignal; lookup?: LookupFn } = {}): Promise<YtInfo> {
   await assertPublicUrl(url, o.lookup);
-  const out = await run(["--dump-json", "--skip-download", ...ytDlpBaseArgs(), "--", url], { timeoutMs: o.timeoutMs ?? 60_000, signal: o.signal });
+  const out = await withClientFallback(url, (extra) => run(["--dump-json", "--skip-download", ...ytDlpBaseArgs(), ...extra, "--", url], { timeoutMs: o.timeoutMs ?? 60_000, signal: o.signal }), o.signal);
   const line = out.split("\n").find((l) => l.trim().startsWith("{"));
   if (!line) throw new Error("yt-dlp não devolveu metadados");
   return parseYtDlpInfo(JSON.parse(line));
@@ -131,7 +158,7 @@ export const MAX_AUDIO_BYTES = "200M";
 export const isPartialFile = (name: string): boolean => /\.(part|ytdl|temp|tmp)(\.|$)/i.test(name) || /\.part-Frag\d+/i.test(name);
 
 /** Argumentos do download de áudio: formato com tamanho conhecido abaixo do teto, duração conhecida e abaixo de 20 min, sem ao vivo. */
-export function audioArgs(dir: string, name: string): string[] {
+export function audioArgs(dir: string, name: string, extra: string[] = []): string[] {
   return [
     "-f", `bestaudio[filesize<${MAX_AUDIO_BYTES}]/bestaudio/worst`, "-x",
     "--max-filesize", MAX_AUDIO_BYTES,
@@ -139,6 +166,7 @@ export function audioArgs(dir: string, name: string): string[] {
     "--match-filter", `duration<=${MAX_AUDIO_SECONDS} & !is_live`,
     "-o", path.join(dir, `${name}.%(ext)s`), "--print", "after_move:filepath", "--no-simulate",
     ...ytDlpBaseArgs(),
+    ...extra,
   ];
 }
 
@@ -149,7 +177,7 @@ export function audioArgs(dir: string, name: string): string[] {
 export async function ytdlpAudio(url: string, dir: string, name: string, o: { signal?: AbortSignal; lookup?: LookupFn } = {}): Promise<string | null> {
   await assertPublicUrl(url, o.lookup);
   await mkdir(dir, { recursive: true });
-  const out = await run([...audioArgs(dir, name), "--", url], { timeoutMs: 10 * 60_000, signal: o.signal });
+  const out = await withClientFallback(url, (extra) => run([...audioArgs(dir, name, extra), "--", url], { timeoutMs: 10 * 60_000, signal: o.signal }), o.signal);
   const file = out.split("\n").map((l) => l.trim()).filter((l) => l && !isPartialFile(l)).pop();
   return file ?? null;
 }

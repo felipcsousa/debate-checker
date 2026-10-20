@@ -1,5 +1,5 @@
 {
-  "_comment": "Exemplo para o 2º turno. TODOS os handles estão a confirmar (confirmed: false): a conta entra inativa e a redação confirma a conta oficial pelo backoffice, que a ativa. Os ids das pessoas são os mesmos de debates.candidates ('lula', 'flavio').",
+  "_comment": "Contas confirmadas em 19/10/2026 pelos links dos sites oficiais das campanhas (campo evidence). Telegram e Bluesky removidos: sem canal/conta oficial verificável. external_id é informativo (o seed o ignora; o coletor resolve). Handles de Lula corrigidos: tiktok lulaoficial, facebook Lula, youtube @LulaOficial.",
   "people": [
     {
       "id": "lula",
@@ -9,13 +9,47 @@
       "color": "#e5383b",
       "photo_url": "/candidates/lula.jpg",
       "accounts": [
-        { "platform": "x", "handle": "LulaOficial", "mode": "manual", "confirmed": false },
-        { "platform": "instagram", "handle": "lulaoficial", "mode": "manual", "confirmed": false },
-        { "platform": "facebook", "handle": "LulaOficial", "mode": "manual", "confirmed": false },
-        { "platform": "tiktok", "handle": "lula", "mode": "manual", "confirmed": false },
-        { "platform": "youtube", "handle": "@lula", "mode": "auto", "confirmed": false },
-        { "platform": "telegram", "handle": "lulaoficial", "mode": "auto", "confirmed": false },
-        { "platform": "bluesky", "handle": "lula.bsky.social", "mode": "auto", "confirmed": false }
+        {
+          "platform": "x",
+          "handle": "LulaOficial",
+          "mode": "manual",
+          "url": "https://x.com/LulaOficial",
+          "confirmed": true,
+          "evidence": "https://lula.com.br"
+        },
+        {
+          "platform": "instagram",
+          "handle": "lulaoficial",
+          "mode": "manual",
+          "url": "https://www.instagram.com/lulaoficial/",
+          "confirmed": true,
+          "evidence": "https://lula.com.br"
+        },
+        {
+          "platform": "facebook",
+          "handle": "Lula",
+          "mode": "manual",
+          "url": "https://www.facebook.com/Lula/",
+          "confirmed": true,
+          "evidence": "https://lula.com.br"
+        },
+        {
+          "platform": "tiktok",
+          "handle": "lulaoficial",
+          "mode": "manual",
+          "url": "https://www.tiktok.com/@lulaoficial",
+          "confirmed": true,
+          "evidence": "https://lula.com.br"
+        },
+        {
+          "platform": "youtube",
+          "handle": "@LulaOficial",
+          "mode": "auto",
+          "url": "https://www.youtube.com/@LulaOficial",
+          "confirmed": true,
+          "evidence": "https://lula.com.br (link youtube.com/lulaoficial); canal UCvO2BExvkAbGMsTGnEnI_Ng, feed responde",
+          "external_id": "UCvO2BExvkAbGMsTGnEnI_Ng"
+        }
       ]
     },
     {
@@ -26,13 +60,47 @@
       "color": "#3a6df0",
       "photo_url": "/candidates/flavio.jpg",
       "accounts": [
-        { "platform": "x", "handle": "FlavioBolsonaro", "mode": "manual", "confirmed": false },
-        { "platform": "instagram", "handle": "flaviobolsonaro", "mode": "manual", "confirmed": false },
-        { "platform": "facebook", "handle": "flaviobolsonaro", "mode": "manual", "confirmed": false },
-        { "platform": "tiktok", "handle": "flaviobolsonaro", "mode": "manual", "confirmed": false },
-        { "platform": "youtube", "handle": "@FlavioBolsonaro", "mode": "auto", "confirmed": false },
-        { "platform": "telegram", "handle": "flaviobolsonaro", "mode": "auto", "confirmed": false },
-        { "platform": "bluesky", "handle": "flaviobolsonaro.bsky.social", "mode": "auto", "confirmed": false }
+        {
+          "platform": "x",
+          "handle": "FlavioBolsonaro",
+          "mode": "manual",
+          "url": "https://x.com/FlavioBolsonaro",
+          "confirmed": true,
+          "evidence": "https://flaviobolsonaro.com.br"
+        },
+        {
+          "platform": "instagram",
+          "handle": "flaviobolsonaro",
+          "mode": "manual",
+          "url": "https://www.instagram.com/flaviobolsonaro/",
+          "confirmed": true,
+          "evidence": "https://flaviobolsonaro.com.br"
+        },
+        {
+          "platform": "facebook",
+          "handle": "flaviobolsonaro",
+          "mode": "manual",
+          "url": "https://www.facebook.com/flaviobolsonaro",
+          "confirmed": true,
+          "evidence": "https://flaviobolsonaro.com.br"
+        },
+        {
+          "platform": "tiktok",
+          "handle": "flaviobolsonaro",
+          "mode": "manual",
+          "url": "https://www.tiktok.com/@flaviobolsonaro",
+          "confirmed": true,
+          "evidence": "https://flaviobolsonaro.com.br"
+        },
+        {
+          "platform": "youtube",
+          "handle": "@flaviobolsonaro",
+          "mode": "auto",
+          "url": "https://www.youtube.com/@flaviobolsonaro",
+          "confirmed": true,
+          "evidence": "https://flaviobolsonaro.com.br; canal UCl2HptoHv6PjZMQAwTdA--Q (nome 'TV Celular Flavio Bolsonaro'), feed responde",
+          "external_id": "UCl2HptoHv6PjZMQAwTdA--Q"
+        }
       ]
     }
   ]

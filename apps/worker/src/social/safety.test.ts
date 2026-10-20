@@ -6,7 +6,7 @@ import { maxHarm } from "./priority.ts";
 import { Mutex } from "./mutex.ts";
 import { GoneTracker, isGone, isYoutubeGone, urlIsGone } from "./deleted.ts";
 import { archiveInBackground, archiveLocation, archiveWithRetry } from "./archive.ts";
-import { audioArgs, isPartialFile } from "./ytdlp.ts";
+import { audioArgs, isPartialFile, ytClientAttempts, withClientFallback } from "./ytdlp.ts";
 
 const lookupTo = (...addresses: string[]): LookupFn => async () => addresses.map((address) => ({ address }));
 
@@ -178,6 +178,46 @@ test("audioArgs: teto de tamanho, duração conhecida obrigatória e sem ao vivo
   assert.match(filter, /duration<=1200/);
   assert.doesNotMatch(filter, /<=\?/); // duração desconhecida não passa
   assert.match(filter, /!is_live/);
+});
+
+test("audioArgs: cliente alternativo entra antes de a URL (o `--` fica a cargo de quem chama)", () => {
+  const a = audioArgs("/tmp/d", "audio", ["--extractor-args", "youtube:player_client=mweb"]);
+  assert.equal(a[a.indexOf("--extractor-args") + 1], "youtube:player_client=mweb");
+  assert.ok(a.includes("--max-filesize") && !a.includes("--"));
+});
+
+test("ytClientAttempts: YouTube tenta web_embedded, tv_embedded e mweb; outras redes uma vez só", () => {
+  const prev = process.env.YTDLP_EXTRA_ARGS;
+  delete process.env.YTDLP_EXTRA_ARGS;
+  try {
+    const yt = ytClientAttempts("https://www.youtube.com/watch?v=x").map((x) => x[1] ?? "");
+    assert.deepEqual(yt, ["", "youtube:player_client=web_embedded", "youtube:player_client=tv_embedded", "youtube:player_client=mweb"]);
+    assert.equal(ytClientAttempts("https://x.com/a/status/1").length, 1);
+    process.env.YTDLP_EXTRA_ARGS = "--extractor-args youtube:player_client=ios";
+    assert.equal(ytClientAttempts("https://youtu.be/x").length, 1);
+  } finally {
+    if (prev === undefined) delete process.env.YTDLP_EXTRA_ARGS; else process.env.YTDLP_EXTRA_ARGS = prev;
+  }
+});
+
+test("withClientFallback: repete só em erro de bot/login e para em erro de outro tipo", async () => {
+  const prev = process.env.YTDLP_EXTRA_ARGS;
+  delete process.env.YTDLP_EXTRA_ARGS;
+  try {
+    const seen: string[][] = [];
+    const ok = await withClientFallback("https://www.youtube.com/watch?v=x", async (extra) => {
+      seen.push(extra);
+      if (seen.length < 3) throw new Error("yt-dlp falhou: Sign in to confirm you're not a bot");
+      return "ok";
+    });
+    assert.equal(ok, "ok");
+    assert.equal(seen.length, 3);
+    let n = 0;
+    await assert.rejects(withClientFallback("https://www.youtube.com/watch?v=x", async () => { n++; throw new Error("yt-dlp falhou: Video unavailable"); }), /unavailable/);
+    assert.equal(n, 1);
+  } finally {
+    if (prev === undefined) delete process.env.YTDLP_EXTRA_ARGS; else process.env.YTDLP_EXTRA_ARGS = prev;
+  }
 });
 
 test("isPartialFile: .part e afins nunca valem como áudio", () => {
