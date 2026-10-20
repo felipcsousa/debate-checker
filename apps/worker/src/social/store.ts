@@ -97,14 +97,15 @@ export async function upsertPost(account: AccountRow, raw: RawPost, opts: { back
 const POST_COLS =
   "p.id, p.account_id, p.person_id, p.platform, p.external_id, p.url, p.posted_at, p.text, p.transcript, p.media, p.metrics, p.archive_url, p.content_hash, p.edited_at, p.deleted_at, p.source, p.status, p.error, p.attempts, a.followers";
 
-/** Posts com trabalho a fazer (os enviados pela redação primeiro). Um post que falhou espera `30 s × tentativas`. */
-export async function listWorkablePosts(limit: number): Promise<PostRow[]> {
+/** Posts com trabalho a fazer (os enviados pela redação primeiro). Um post que falhou espera `30 s × tentativas`. `excludeIds`: posts esperando o fim de uma transmissão. */
+export async function listWorkablePosts(limit: number, excludeIds: number[] = []): Promise<PostRow[]> {
   const r = await q<PostRow>(
     `SELECT ${POST_COLS} FROM social_posts p LEFT JOIN social_accounts a ON a.id = p.account_id
       WHERE p.status IN ('new','fetching','transcribing','extracting')
         AND (p.attempts = 0 OR p.updated_at < now() - make_interval(secs => p.attempts * 30))
+        AND NOT (p.id = ANY($2::int[]))
       ORDER BY (p.source = 'editor') DESC, p.created_at, p.id LIMIT $1`,
-    [limit],
+    [limit, excludeIds],
   );
   return r.rows;
 }

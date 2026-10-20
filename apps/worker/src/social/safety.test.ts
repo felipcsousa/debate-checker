@@ -170,14 +170,15 @@ test("archiveWithRetry: grava só com confirmação; no máximo duas tentativas"
 });
 
 // ---------- yt-dlp ----------
-test("audioArgs: teto de tamanho, duração conhecida obrigatória e sem ao vivo", () => {
-  const a = audioArgs("/tmp/d", "audio");
-  assert.equal(a[a.indexOf("--max-filesize") + 1], "200M");
-  assert.match(a[a.indexOf("-f") + 1]!, /^bestaudio\[filesize<200M\]\/bestaudio\/worst$/);
+test("audioArgs: áudio de baixa taxa, teto proporcional, duração conhecida dentro do limite e sem ao vivo", () => {
+  const a = audioArgs("/tmp/d", "audio", [], { maxMin: 180 });
+  assert.equal(a[a.indexOf("--max-filesize") + 1], String(180 * 1024 * 1024));
+  assert.equal(a[a.indexOf("-f") + 1], "bestaudio[abr<=96]/bestaudio/worst");
   const filter = a[a.indexOf("--match-filter") + 1]!;
-  assert.match(filter, /duration<=1200/);
+  assert.match(filter, /duration<=10800/);
   assert.doesNotMatch(filter, /<=\?/); // duração desconhecida não passa
   assert.match(filter, /!is_live/);
+  assert.equal(audioArgs("/tmp/d", "audio", [], { maxMin: 180, maxBytes: 12345 })[audioArgs("/tmp/d", "audio", [], { maxBytes: 12345 }).indexOf("--max-filesize") + 1], "12345");
 });
 
 test("audioArgs: cliente alternativo entra antes de a URL (o `--` fica a cargo de quem chama)", () => {

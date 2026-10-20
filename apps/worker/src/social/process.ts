@@ -1,7 +1,7 @@
 // Processamento de um post, um passo por vez, guiado por `social_posts.status` (docs/redes.md, 1.3):
 // new → (fetching → transcribing →) extracting → done. Falha: tenta de novo até MAX_ATTEMPTS e vai para `error` com a mensagem.
 import { existsSync } from "node:fs";
-import { readdir, rm } from "node:fs/promises";
+import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Harm, PostMedia, PostMetrics, PostStatus } from "@debate/shared";
@@ -13,7 +13,7 @@ import { transcribeFile } from "./assemblyai.ts";
 import { contentHash } from "./text.ts";
 import { archiveInBackground } from "./archive.ts";
 import { Mutex } from "./mutex.ts";
-import { isPartialFile, mediaSourceUrl, ytdlpAudio, ytdlpInfo, type YtInfo } from "./ytdlp.ts";
+import { isPartialFile, mediaSourceUrl, ytdlpAudio, ytdlpInfo, type AudioResult, type YtInfo } from "./ytdlp.ts";
 import type { ExtractedClaim, PostRow } from "./types.ts";
 
 export const MAX_ATTEMPTS = 3;
@@ -46,6 +46,35 @@ export function statusAfterPrepare(post: Pick<PostRow, "transcript" | "media">, 
 
 /** Depois de baixar: sem arquivo (vídeo longo demais, ao vivo) o post segue só com o texto. */
 export const statusAfterDownload = (file: string | null): "transcribing" | "extracting" => (file ? "transcribing" : "extracting");
+
+// ---------- transmissão ao vivo: espera sem contar tentativa ----------
+
+/** Intervalo entre as consultas a uma transmissão que ainda não acabou. */
+export const LIVE_RETRY_MS = 10 * 60_000;
+/** Depois disto esperando (por processo), desiste da transcrição e segue só com o texto. */
+export const LIVE_MAX_WAIT_MS = 12 * 60 * 60_000;
+
+export interface LiveWait {
+  since: number;
+  nextAt: number;
+}
+
+export type LiveWaitStep = { give_up: true } | { give_up: false; wait: LiveWait };
+
+/** Próximo passo para um post com transmissão em andamento: nova espera (sem tentativa) ou, passado o prazo, só o texto. */
+export function nextLiveWait(prev: LiveWait | undefined, now: number): LiveWaitStep {
+  const since = prev?.since ?? now;
+  if (now - since >= LIVE_MAX_WAIT_MS) return { give_up: true };
+  return { give_up: false, wait: { since, nextAt: now + LIVE_RETRY_MS } };
+}
+
+/** Posts à espera do fim de uma transmissão (em memória: depois de um reinício, a primeira consulta é na hora). */
+const liveWaits = new Map<number, LiveWait>();
+
+/** Ids que ainda estão esperando o fim da transmissão: ficam fora da fila até `nextAt`. */
+export function liveWaitingIds(now = Date.now(), waits: ReadonlyMap<number, LiveWait> = liveWaits): number[] {
+  return [...waits].filter(([, w]) => w.nextAt > now).map(([id]) => id);
+}
 
 export interface FailureOutcome {
   attempts: number;
@@ -85,8 +114,8 @@ export function mergeEnrichment(post: Pick<PostRow, "text" | "posted_at" | "metr
 
 export interface ProcessDeps {
   ytdlpInfo: (url: string, o?: { signal?: AbortSignal }) => Promise<YtInfo>;
-  ytdlpAudio: (url: string, dir: string, name: string, o?: { signal?: AbortSignal }) => Promise<string | null>;
-  transcribeFile: (file: string, apiKey: string, o?: { signal?: AbortSignal }) => Promise<string>;
+  ytdlpAudio: (url: string, dir: string, name: string, o?: { signal?: AbortSignal }) => Promise<AudioResult>;
+  transcribeFile: (file: string, apiKey: string, o?: { signal?: AbortSignal; durationS?: number | null }) => Promise<string>;
   extract: (input: Parameters<typeof extractPostClaims>[0], signal?: AbortSignal) => Promise<ExtractedClaim[]>;
   decide: (claim: string, pool: readonly PoolItem[]) => Promise<MatchDecision>;
   requestArchive: (post: { id: number; url: string }, signal?: AbortSignal) => void;
@@ -152,6 +181,25 @@ async function findAudio(dir: string): Promise<string | null> {
   }
 }
 
+const META_FILE = "meta.json";
+/** Estimativa da duração pelo tamanho quando o `meta.json` se perdeu: áudio de ~96 kbps (12 KB/s). */
+const FALLBACK_BYTES_PER_S = 12_000;
+
+/** Duração do áudio baixado: do `meta.json` gravado no download, ou estimada pelo tamanho do arquivo. */
+async function audioDurationS(dir: string, file: string): Promise<number | null> {
+  try {
+    const d = (JSON.parse(await readFile(path.join(dir, META_FILE), "utf8")) as { durationS?: unknown }).durationS;
+    if (typeof d === "number" && d > 0) return d;
+  } catch {
+    /* sem metadados */
+  }
+  try {
+    return Math.round((await stat(file)).size / FALLBACK_BYTES_PER_S);
+  } catch {
+    return null;
+  }
+}
+
 /** Esgotadas as tentativas de mídia, um post com texto segue só com ele; sem texto, o erro vale. */
 async function degradeToText(post: PostRow, e: unknown, d: ProcessDeps): Promise<boolean> {
   if (post.attempts + 1 < MAX_ATTEMPTS || !post.text.trim()) return false;
@@ -164,10 +212,31 @@ async function degradeToText(post: PostRow, e: unknown, d: ProcessDeps): Promise
 async function download(post: PostRow, { d, signal }: Ctx): Promise<void> {
   const dir = postAudioDir(d, post.id);
   try {
-    const file = await d.ytdlpAudio(mediaSourceUrl(post), dir, "audio", { signal });
+    const r = await d.ytdlpAudio(mediaSourceUrl(post), dir, "audio", { signal });
+    if (r.kind === "live") {
+      // transmissão em andamento: não baixa agora e não conta tentativa; o post fica em `fetching` e volta numa volta seguinte
+      const step = nextLiveWait(liveWaits.get(post.id), Date.now());
+      if (!step.give_up) {
+        liveWaits.set(post.id, step.wait);
+        log("redes", `post ${post.id}: transmissão ainda não terminou (${r.liveStatus}); tento de novo em ${Math.round(LIVE_RETRY_MS / 60_000)} min`);
+        return;
+      }
+      log("redes", `post ${post.id}: transmissão não terminou em ${LIVE_MAX_WAIT_MS / 3_600_000} h; segue só com o texto`);
+    }
+    liveWaits.delete(post.id);
+    if (r.kind === "captions") {
+      // legendas automáticas do YouTube no lugar do áudio: o texto corrido é a transcrição (a origem só vai para o log: `PostMedia` não tem campo para ela)
+      log("redes", `post ${post.id}: transcrição das legendas automáticas do YouTube (youtube_auto_captions), ${r.transcript.split(/\s+/).length} palavras`);
+      await store.patchPost(post.id, post.status, { transcript: r.transcript, content_hash: contentHash(post.text, r.transcript), status: "extracting", attempts: 0, error: null });
+      await cleanAudio(dir);
+      return;
+    }
+    const file = r.kind === "file" ? r.file : null;
     if (file && !existsSync(file)) throw new Error("o yt-dlp informou um arquivo de áudio que não existe");
-    if (!file) {
-      log("redes", `post ${post.id}: vídeo longo demais, sem duração conhecida, grande demais ou ao vivo; segue só com o texto`);
+    if (file) await writeFile(path.join(dir, META_FILE), JSON.stringify({ durationS: r.kind === "file" ? r.durationS : null })).catch(() => undefined);
+    else {
+      const why = r.kind === "skip" ? { too_long: "passa do limite de duração", unknown_duration: "sem duração conhecida", too_big: "arquivo grande demais" }[r.reason] : "transmissão ao vivo";
+      log("redes", `post ${post.id}: vídeo ${why}; segue só com o texto`);
       await cleanAudio(dir);
     }
     // sem zerar `attempts`: se a transcrição não achar o arquivo, a volta fetching → transcribing continua contando
@@ -196,7 +265,7 @@ async function transcribe(post: PostRow, { d, signal }: Ctx): Promise<void> {
     return;
   }
   try {
-    const transcript = await d.transcribeFile(file, key, { signal });
+    const transcript = await d.transcribeFile(file, key, { signal, durationS: await audioDurationS(dir, file) });
     await store.patchPost(post.id, post.status, { transcript, content_hash: contentHash(post.text, transcript), status: "extracting", attempts: 0, error: null });
     await cleanAudio(dir);
   } catch (e) {
@@ -303,7 +372,7 @@ export async function runQueueOnce(concurrency: number, d: ProcessDeps = default
   const running = new Map<number, Promise<void>>();
   let backlog: PostRow[] = [];
   let total = 0;
-  const eligible = (p: PostRow) => !inflight.has(p.id) && !running.has(p.id) && (stepsOf.get(p.id) ?? 0) < MAX_STEPS_PER_CALL;
+  const eligible = (p: PostRow) => !inflight.has(p.id) && !liveWaitingIds().includes(p.id) && !running.has(p.id) && (stepsOf.get(p.id) ?? 0) < MAX_STEPS_PER_CALL;
   const start = (p: PostRow) => {
     stepsOf.set(p.id, (stepsOf.get(p.id) ?? 0) + 1);
     total++;
@@ -317,7 +386,7 @@ export async function runQueueOnce(concurrency: number, d: ProcessDeps = default
   while (!signal?.aborted) {
     while (running.size < concurrency && !signal?.aborted) {
       backlog = backlog.filter(eligible);
-      if (!backlog.length) backlog = (await store.listWorkablePosts(concurrency * 5)).filter(eligible);
+      if (!backlog.length) backlog = (await store.listWorkablePosts(concurrency * 5, liveWaitingIds())).filter(eligible);
       const next = backlog.shift();
       if (!next) break;
       start(next);

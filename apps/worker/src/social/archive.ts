@@ -1,5 +1,6 @@
 // Cópia arquivada (Wayback Machine, Save Page Now). `archive_url` só é gravado depois de uma resposta OK com o endereço do
-// snapshot; falha deixa NULL e a tentativa se repete no máximo uma vez.
+// snapshot; falha deixa NULL e a tentativa se repete no máximo uma vez. Se o web.archive.org falha, o archive.today é tentado
+// em seguida (automático; `SOCIAL_ARCHIVE_TODAY=0` desliga).
 import { errMsg, log } from "../log.ts";
 import * as store from "./store.ts";
 
@@ -45,34 +46,7 @@ function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-export interface ArchiveDeps {
-  save: (url: string, signal?: AbortSignal) => Promise<string | null>;
-  setArchiveUrl: (id: number, url: string) => Promise<void>;
-  retryDelayMs: number;
-}
-
-const realDeps: ArchiveDeps = { save: (u, s) => saveToArchive(u, s), setArchiveUrl: store.setArchiveUrl, retryDelayMs: 60_000 };
-
-/** Uma tentativa e, se falhar, mais uma depois de `retryDelayMs`. true = gravou. */
-export async function archiveWithRetry(post: { id: number; url: string }, signal?: AbortSignal, deps: ArchiveDeps = realDeps): Promise<boolean> {
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    if (signal?.aborted) return false;
-    try {
-      const url = await deps.save(post.url, signal);
-      if (url) {
-        await deps.setArchiveUrl(post.id, url);
-        return true;
-      }
-      log("redes", `arquivo (web.archive.org) respondeu sem endereço de cópia para ${post.url} (tentativa ${attempt}/2)`);
-    } catch (e) {
-      log("redes", `arquivo (web.archive.org) não confirmou para ${post.url} (tentativa ${attempt}/2): ${errMsg(e)}`);
-    }
-    if (attempt === 1) await abortableSleep(deps.retryDelayMs, signal);
-  }
-  return false;
-}
-
-// ---------- archive.today (opcional) ----------
+// ---------- archive.today (fallback automático) ----------
 
 const TODAY_ORIGIN = "https://archive.ph";
 const TODAY_SNAPSHOT = /^https:\/\/archive\.(?:ph|today|is|md|fo|li|vn)\/[A-Za-z0-9]{4,10}(?:\/.*)?$/;
@@ -92,15 +66,15 @@ export function archiveTodayLocation(
       continue;
     }
     const path = new URL(href).pathname;
-    if (/^\/(?:wip|submit|search|newest|faq)(?:\/|$)/i.test(path)) continue;
+    if (/^\/(?:wip|submit|search|newest|faq|about|contact|login|logout|blog|api|terms|privacy|cdn-cgi|static|images)(?:\/|$)/i.test(path)) continue;
     if (TODAY_SNAPSHOT.test(href)) return href;
   }
   return null;
 }
 
-/** `SOCIAL_ARCHIVE_TODAY=1` liga o fallback. Desligado por padrão. */
+/** Fallback para o archive.today quando o web.archive.org falha: ligado por padrão; `SOCIAL_ARCHIVE_TODAY=0` desliga. */
 export function archiveTodayEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.SOCIAL_ARCHIVE_TODAY === "1";
+  return env.SOCIAL_ARCHIVE_TODAY?.trim() !== "0";
 }
 
 export async function saveToArchiveToday(url: string, signal?: AbortSignal, fetchFn: typeof fetch = fetch, timeoutMs = 60_000): Promise<string | null> {
@@ -114,6 +88,55 @@ export async function saveToArchiveToday(url: string, signal?: AbortSignal, fetc
   void res.body?.cancel();
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return archiveTodayLocation({ location: res.headers.get("location"), refresh: res.headers.get("refresh") }, res.url);
+}
+
+export interface ArchiveDeps {
+  save: (url: string, signal?: AbortSignal) => Promise<string | null>;
+  /** fallback (archive.today) quando `save` falha; null = desligado */
+  saveToday?: ((url: string, signal?: AbortSignal) => Promise<string | null>) | null;
+  setArchiveUrl: (id: number, url: string) => Promise<void>;
+  retryDelayMs: number;
+}
+
+const realDeps = (): ArchiveDeps => ({
+  save: (u, s) => saveToArchive(u, s),
+  saveToday: archiveTodayEnabled() ? (u, s) => saveToArchiveToday(u, s) : null,
+  setArchiveUrl: store.setArchiveUrl,
+  retryDelayMs: 60_000,
+});
+
+/**
+ * Uma tentativa e, se falhar, mais uma depois de `retryDelayMs`. Em cada tentativa, se o web.archive.org não confirma, tenta o
+ * archive.today. Só grava com um snapshot real. true = gravou.
+ */
+export async function archiveWithRetry(post: { id: number; url: string }, signal?: AbortSignal, deps: ArchiveDeps = realDeps()): Promise<boolean> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    if (signal?.aborted) return false;
+    try {
+      const url = await deps.save(post.url, signal);
+      if (url) {
+        await deps.setArchiveUrl(post.id, url);
+        return true;
+      }
+      log("redes", `arquivo (web.archive.org) respondeu sem endereço de cópia para ${post.url} (tentativa ${attempt}/2)`);
+    } catch (e) {
+      log("redes", `arquivo (web.archive.org) não confirmou para ${post.url} (tentativa ${attempt}/2): ${errMsg(e)}`);
+    }
+    if (deps.saveToday && !signal?.aborted) {
+      try {
+        const url = await deps.saveToday(post.url, signal);
+        if (url) {
+          await deps.setArchiveUrl(post.id, url);
+          return true;
+        }
+        log("redes", `arquivo (archive.today) respondeu sem endereço de cópia para ${post.url} (tentativa ${attempt}/2)`);
+      } catch (e) {
+        log("redes", `arquivo (archive.today) não confirmou para ${post.url} (tentativa ${attempt}/2): ${errMsg(e)}`);
+      }
+    }
+    if (attempt === 1) await abortableSleep(deps.retryDelayMs, signal);
+  }
+  return false;
 }
 
 // ---------- rearquivamento periódico ----------
@@ -188,7 +211,7 @@ export function defaultRearchiveDeps(): RearchiveDeps {
   };
 }
 
-/** Uma volta: um post por vez, uma tentativa (web.archive.org e, se ligado, archive.today). Devolve quantos gravou. */
+/** Uma volta: um post por vez, uma tentativa (web.archive.org e, se não confirmar e não estiver desligado, archive.today). Devolve quantos gravou. */
 export async function runRearchiveOnce(signal?: AbortSignal, deps: RearchiveDeps = defaultRearchiveDeps(), batch = 10): Promise<number> {
   const all = await deps.list(REARCHIVE_WINDOW_DAYS, 200);
   const chosen = selectRearchive(all, deps.state, deps.now(), batch, (id) => pending.has(id));

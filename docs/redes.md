@@ -66,23 +66,51 @@ Interface:
 
 ### 1.3 Processamento de um post (`process.ts`)
 Fila por `status`, varrida a cada 10 s:
-- **Mídia** (`fetching` e `transcribing`): se houver vídeo ou áudio, baixa só o áudio com `yt-dlp -x` (até 20 min) e transcreve pela
-  API REST assíncrona da AssemblyAI (upload, `POST /v2/transcript` com `language_code: "pt"` e espera). Grava `transcript`.
-  Sem `ASSEMBLYAI_API_KEY`, pula a transcrição e usa só o texto.
+- **Mídia** (`fetching` e `transcribing`): se houver vídeo ou áudio, lê os metadados (`yt-dlp --dump-json`), decide e baixa só o áudio
+  (`-x`, formato `bestaudio[abr<=96]/bestaudio/worst`) para transcrever pela API REST assíncrona da AssemblyAI (upload,
+  `POST /v2/transcript` com `language_code: "pt"` e espera). Grava `transcript`. Sem `ASSEMBLYAI_API_KEY`, pula a transcrição e usa só o texto.
+  - **Duração:** o limite é `SOCIAL_MAX_VIDEO_MIN` (minutos, padrão 180), com a duração dos metadados também no YouTube. Acima do limite
+    ou sem duração conhecida, o post segue só com título e descrição. Se os metadados do YouTube falham, o passo falha e conta tentativa.
+  - **Tamanho:** `--max-filesize` proporcional, ~1 MB por minuto (mínimo de 10 MB, teto absoluto de 400 MB; 180 min = 180 MB). Arquivo
+    maior que isso é pulado (o post segue só com o texto). O timeout do download é 10 min ou 5 min + 15% da duração.
+  - **Ao vivo:** `live_status` `is_live`, `is_upcoming` ou `post_live` não baixa. O post fica em `fetching` **sem contar tentativa**, sai
+    da fila por 10 min e a consulta se repete numa volta seguinte (a espera fica em memória; depois de um reinício a primeira consulta
+    é na hora). Passadas 12 h esperando, segue só com o texto.
+  - **Transcrição:** o caminho assíncrono aguenta 3 h (upload em stream, prazo de upload de 5 min ou o tempo de enviar a 200 KB/s). O
+    prazo de espera é `0,5 × duração + 10 min` (3 h = 100 min; sem duração, 15 min), com consultas a cada 3 s (10 s acima de 30 min) e
+    tolerância a 3 falhas de consulta seguidas. A duração vem do `meta.json` gravado ao lado do áudio, ou é estimada pelo tamanho.
   YouTube: o yt-dlp usa `YTDLP_COOKIES_FILE`/`YTDLP_COOKIES_FROM_BROWSER`/`YTDLP_EXTRA_ARGS` (`ytDlpBaseArgs`) e, em erro "not a bot"/"Sign in", tenta de novo com os clientes `web_embedded`, `tv_embedded` e `mweb`, nos metadados e no áudio.
+  Com `web_embedded`/`mweb` o YouTube pode não listar áudio separado; sobra o formato muxed de vídeo, que estoura o teto de tamanho.
+  - **Legendas automáticas do YouTube (fallback):** se o áudio não está disponível, estoura o teto ou falha por bot/login depois dos
+    clientes alternativos (ou se os metadados falham), o worker tenta as legendas antes de degradar para só texto:
+    `yt-dlp --skip-download --write-auto-subs --sub-langs pt-orig,pt --sub-format vtt -o <pasta do post>/captions.%(ext)s -- <url>`,
+    com `assertPublicUrl`, `withClientFallback`, sinal de cancelamento e pasta temporária por post. Só `pt-orig` e `pt` (`pt.*` puxa
+    `pt-PT`, uma tradução, e dá HTTP 429); `pt-orig` tem preferência. O VTT vira texto corrido (sem tempos, tags, cabeçalho nem as
+    linhas que a legenda automática repete) e é gravado em `social_posts.transcript`; a origem (`youtube_auto_captions`) vai só para o
+    log, porque `PostMedia` não tem campo para ela. Vídeo ao vivo, acima do limite de duração ou sem duração conhecida não usa
+    legendas, e legenda com mais de `SOCIAL_MAX_VIDEO_MIN × 200` palavras é descartada.
+  - `SOCIAL_PREFER_CAPTIONS=1`: legendas primeiro, sem baixar o áudio (mais barato que a AssemblyAI); sem legenda, cai no áudio. O
+    padrão é o áudio primeiro. As legendas são usadas só nos posts que já entram em `fetching` (hoje, os que têm `ASSEMBLYAI_API_KEY`).
 - **Arquivo:** pede uma cópia em `https://web.archive.org/save/<url>` sem bloquear o post e grava `archive_url` só depois de uma
-  resposta OK, com o `Content-Location` ou a URL final. Se falhar, `archive_url` fica nulo e há mais uma tentativa depois.
+  resposta OK, com o `Content-Location` ou a URL final. Se o web.archive.org não confirma, tenta em seguida
+  o archive.today (`https://archive.ph/submit/`) na mesma tentativa; só grava se a resposta trouxer uma URL de snapshot (páginas
+  `/wip/`, `/submit/` e institucionais não valem). Se os dois falham, `archive_url` fica nulo e há mais uma tentativa depois.
   **Rearquivamento:** a cada 15 min (e uma volta no `--once`, dentro dos 20 s de espera do arquivamento), posts com `archive_url`
   nulo, não apagados, fora de `ignored` e coletados nos últimos 14 dias são tentados de novo, um por vez, com 60 s por tentativa e
   prioridade para os de checagem `published`. O backoff fica em memória (15 min, 1 h, depois 6 h) e há no máximo 5 tentativas por
-  processo. Fallback opcional, desligado por padrão: com `SOCIAL_ARCHIVE_TODAY=1`, tenta `https://archive.ph/submit/` e só grava se a
-  resposta trouxer uma URL de snapshot (páginas `/wip/` não valem).
+  processo. O fallback para o archive.today é automático quando o
+  web.archive.org falha, no arquivamento e no rearquivamento; `SOCIAL_ARCHIVE_TODAY=0` desliga.
 - **Extração** (`extracting`):
   - O prompt é próprio de post (`prompts.ts` da pasta), com as mesmas regras de imparcialidade e verificabilidade do
     `extractionPrompt` da v1.
-  - Saída: até 6 afirmações `{ quote, claim, topic, checkworthiness 0–10, harm }`.
+  - Saída: até 6 afirmações por chamada, `{ quote, claim, topic, checkworthiness 0–10, harm }`, e no máximo 15 por post.
+  - **Transcrição longa:** dividida em blocos de ~1.500 palavras com 100 de sobreposição (resto menor que 300 palavras entra no último
+    bloco; o título e a descrição vão só com o primeiro). A extração roda por bloco, 2 por vez; se um bloco falha, o passo falha e
+    repete. Depois: dedupe entre blocos (mesma citação, ou afirmação com Jaccard ≥ 0,6 pela normalização do `match.ts`, ficando a de
+    maior prioridade) e corte em 15 pela prioridade `checkworthiness + bônus de dano` (alto 1,5; médio 0,5; baixo 0).
+  - Se o post é editado durante a extração, o `content_hash` continua descartando o resultado (checado depois de todos os blocos).
   - Afirmação verificável é fato, número, data ou ato; opinião, promessa e ataque genérico ficam de fora.
-  - `quote` é o trecho literal do texto ou da transcrição.
+  - `quote` é o trecho literal do texto ou do bloco da transcrição em que a afirmação foi achada.
 - **Memória** (`match.ts`), para cada afirmação:
   - **Candidatas:** as 8 checagens com maior similaridade lexical, por Jaccard de tokens normalizados (minúsculas, sem acento,
     sem stopwords, números preservados), entre as checagens dos últimos 180 dias, **inclusive as descartadas**, e as afirmações de
