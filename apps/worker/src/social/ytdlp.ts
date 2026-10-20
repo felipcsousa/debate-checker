@@ -137,9 +137,12 @@ export async function withClientFallback<T>(url: string, fn: (extra: string[]) =
   throw lastErr;
 }
 
+// lives longas trazem milhares de fragmentos em `formats`: o JSON passa de 64 MB
+const INFO_MAX_STDOUT = 512 * 1024 * 1024;
+
 export async function ytdlpInfo(url: string, o: { timeoutMs?: number; signal?: AbortSignal; lookup?: LookupFn } = {}): Promise<YtInfo> {
   await assertPublicUrl(url, o.lookup);
-  const out = await withClientFallback(url, (extra) => run(["--dump-json", "--skip-download", ...ytDlpBaseArgs(), ...extra, "--", url], { timeoutMs: o.timeoutMs ?? 60_000, signal: o.signal }), o.signal);
+  const out = await withClientFallback(url, (extra) => run(["--dump-json", "--skip-download", ...ytDlpBaseArgs(), ...extra, "--", url], { timeoutMs: o.timeoutMs ?? 60_000, signal: o.signal, maxStdout: INFO_MAX_STDOUT }), o.signal);
   const line = out.split("\n").find((l) => l.trim().startsWith("{"));
   if (!line) throw new Error("yt-dlp não devolveu metadados");
   return parseYtDlpInfo(JSON.parse(line));
