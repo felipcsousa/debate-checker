@@ -38,6 +38,20 @@ test("aggregateParts: verdadeiros com falsos ou imprecisos → impreciso (caso #
   assert.equal(aggregateParts(v("verdadeiro", "verdadeiro", "falso"), "verdadeiro"), "impreciso");
 });
 
+test("aggregateParts: fato central falso com detalhes verdadeiros → falso; central verdadeiro com detalhe errado → impreciso", () => {
+  const p = (verdict: Verdict, central: boolean) => ({ verdict, central });
+  // número central inventado (26 milhões contra 15 milhões), quem falou e o programa corretos
+  assert.equal(aggregateParts([p("falso", true), p("verdadeiro", false)], "impreciso"), "falso");
+  assert.equal(aggregateParts([p("verdadeiro", false), p("falso", true), p("sem_dados", false)], "impreciso"), "falso");
+  assert.equal(aggregateParts([p("enganoso", true), p("verdadeiro", false)], "impreciso"), "enganoso");
+  // a PEC existe (central), a data está errada (contexto)
+  assert.equal(aggregateParts([p("verdadeiro", true), p("falso", false)], "impreciso"), "impreciso");
+  // dois fatos centrais divergentes continuam impreciso
+  assert.equal(aggregateParts([p("verdadeiro", true), p("falso", true)], "falso"), "impreciso");
+  // central impreciso com contexto falso continua impreciso
+  assert.equal(aggregateParts([p("impreciso", true), p("falso", false)], "impreciso"), "impreciso");
+});
+
 test("aggregateParts: enganoso do modelo com fatos verdadeiros se mantém", () => {
   assert.equal(aggregateParts(v("verdadeiro", "verdadeiro"), "enganoso"), "enganoso");
   assert.equal(aggregateParts(v("verdadeiro", "falso"), "enganoso"), "enganoso");

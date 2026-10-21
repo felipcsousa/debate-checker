@@ -136,6 +136,16 @@ test("reviewSchema: normaliza vereditos, aceita porcentagem e campos ausentes", 
   assert.equal(reviewSchema.safeParse({ verdict: "talvez", explanation: "x" }).success, false);
 });
 
+test("reviewSchema: central é opcional e aceita booleano ou string", () => {
+  const r = reviewSchema.parse({
+    verdict: "falso",
+    explanation: "x",
+    parts: [{ fact: "a", verdict: "falso", central: true }, { fact: "b", verdict: "verdadeiro", central: "false" }, { fact: "c", verdict: "verdadeiro", central: "sim" }, { fact: "d", verdict: "verdadeiro" }],
+  });
+  assert.deepEqual(r.parts.map((p) => p.central), [true, false, undefined, undefined]);
+  assert.equal("central" in r.parts[3]!, false);
+});
+
 const promptCtx = {
   candidateNames: ["Lula", "Flávio"],
   turnStartMs: 180_000,

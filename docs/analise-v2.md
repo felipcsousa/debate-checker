@@ -103,7 +103,8 @@ Para cada claim com `status = 'done'` e `verdict` preenchido, gera uma `claim_re
 3. **Revisão pelo modelo:** todas as outras. Prompt `reviewPrompt(who, claim, siblings)`, em que `siblings`
    são as outras afirmações da mesma fala (`segment_id`) e de falas vizinhas até 3 min antes, com veredito e
    explicação. O modelo:
-   - divide a afirmação em fatos atômicos (`parts`, cada um com veredito);
+   - divide a afirmação em fatos atômicos (`parts`, cada um com veredito e `central`: se carrega o ponto da afirmação
+     ou é só contexto). Fato central falso com contexto verdadeiro dá `falso`; central verdadeiro com detalhe errado dá `impreciso`;
    - confere se a explicação e os números sustentam o veredito (coerência);
    - confere se não contradiz o veredito de uma afirmação irmã equivalente;
    - devolve o veredito final, a explicação, as fontes, a confiança e uma `reason` de 1 frase quando muda.
@@ -123,7 +124,7 @@ Casos que a revisão precisa acertar no debate da Band:
 
 | Claim | Esperado |
 |---|---|
-| #110 | Afirmação composta → `impreciso` |
+| #110 | Afirmação composta → `impreciso` (salvo se o fato central é falso: aí `falso`) |
 | #134 | Explicação dá média de 1,8, o valor citado → não pode ficar `falso` |
 | #88 × #89 | Mesma fala → vereditos coerentes |
 | #158 | `falso` sem fonte → `sem_dados` |

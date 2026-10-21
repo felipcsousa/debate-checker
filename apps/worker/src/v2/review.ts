@@ -63,16 +63,20 @@ export function applyNoSourceRule<T extends { verdict: Verdict; explanation: str
  * todos iguais → esse veredito (todos verdadeiros → verdadeiro; todos falsos → falso);
  * fatos "sem dados" não contam (não dá para dizer que estão errados); se só há deles → sem_dados;
  * mistura dos demais (verdadeiros com falsos, imprecisos ou enganosos) → impreciso;
- * mas se o modelo disse "enganoso" e há fato verdadeiro, mantém enganoso (fatos corretos que omitem contexto).
+ * mas se o modelo disse "enganoso" e há fato verdadeiro, mantém enganoso (fatos corretos que omitem contexto);
+ * e se os fatos centrais (`central`) são todos falsos (ou todos enganosos), esse é o veredito: detalhes verdadeiros
+ * de contexto (quem falou, o tema, a data) não tornam "impreciso" um número ou um superlativo errado.
  * Sem fatos, vale o veredito do modelo.
  */
-export function aggregateParts(parts: readonly { verdict: Verdict }[], modelVerdict: Verdict): Verdict {
+export function aggregateParts(parts: readonly { verdict: Verdict; central?: boolean }[], modelVerdict: Verdict): Verdict {
   if (!parts.length) return modelVerdict;
   const decided = parts.filter((p) => p.verdict !== "sem_dados");
   if (!decided.length) return "sem_dados";
   const kinds = new Set(decided.map((p) => p.verdict));
   if (modelVerdict === "enganoso" && kinds.has("verdadeiro")) return "enganoso";
   if (kinds.size === 1) return decided[0]!.verdict;
+  const core = new Set(decided.filter((p) => p.central).map((p) => p.verdict));
+  if (core.size === 1 && (core.has("falso") || core.has("enganoso"))) return [...core][0]!;
   return "impreciso";
 }
 
@@ -97,8 +101,8 @@ export function copyForDuplicate(orig: ReviewData, c: ReviewClaim): ReviewData {
 /** Frase neutra que explica um veredito geral decidido pelo código a partir dos fatos (e não pelo modelo). */
 export function aggregateNote(verdict: Verdict): string {
   if (verdict === "verdadeiro") return "Como todos os fatos da afirmação são verdadeiros, o veredito geral é verdadeiro.";
-  if (verdict === "falso") return "Como todos os fatos da afirmação são falsos, o veredito geral é falso.";
   if (verdict === "impreciso") return "Como a afirmação reúne fatos com vereditos diferentes, o veredito geral é impreciso.";
+  if (verdict === "falso") return "Como o fato central da afirmação é falso, o veredito geral é falso.";
   return `Pela avaliação dos fatos da afirmação, o veredito geral é ${verdict.replace("_", " ")}.`;
 }
 /** A revisão leva as afirmações vizinhas no prompt e demora mais que a checagem ao vivo (110 s); fora do ar, pode esperar. */

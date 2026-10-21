@@ -138,14 +138,19 @@ export const turnSchema = z
 export interface ReviewPart {
   fact: string;
   verdict: Verdict;
+  /** O fato carrega o ponto da afirmação (o número, o superlativo, quem fez); falso para contexto (data, local, quem falou). */
+  central?: boolean;
 }
+
+/** `true`/`false` (ou as strings) → booleano; qualquer outra coisa → ausente. */
+const optBool = z.preprocess((v) => (v === true || v === "true" ? true : v === false || v === "false" ? false : undefined), z.boolean().optional());
 
 /** Saída da revisão: fatos atômicos, veredito final, explicação, fontes, confiança e o motivo da mudança. */
 export const reviewSchema = z.object({
   parts: z
-    .array(z.object({ fact: z.string().min(1).transform((f) => cut(f.trim(), LIMITS.fact)), verdict: verdictEnum }))
+    .array(z.object({ fact: z.string().min(1).transform((f) => cut(f.trim(), LIMITS.fact)), verdict: verdictEnum, central: optBool }))
     .nullish()
-    .transform((v): ReviewPart[] => (v ?? []).slice(0, LIMITS.facts)),
+    .transform((v): ReviewPart[] => (v ?? []).slice(0, LIMITS.facts).map(({ central, ...p }) => (central === undefined ? p : { ...p, central }))),
   verdict: verdictEnum,
   explanation: z.string().min(1).transform((e) => cut(e.trim(), LIMITS.explanation)),
   sources: z
