@@ -1,0 +1,167 @@
+/* ==========================================================================
+   Moldura comum do /editor (EditorShell): barra de seções fixa no topo,
+   trilha, título e ações da página. Prefixo es-.
+   ========================================================================== */
+
+.es-bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line-strong);
+}
+.es-bar-inner {
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 0 16px;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.es-brand {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.es-nav {
+  display: flex;
+  align-self: stretch;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.es-nav::-webkit-scrollbar {
+  display: none;
+}
+.es-nav-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  font-weight: 700;
+  font-size: 0.9375rem;
+  color: var(--ink-2);
+  text-decoration: none;
+  white-space: nowrap;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+}
+.es-nav-link:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+.es-nav-link[aria-current="page"] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+.es-user {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.es-me {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 0.875rem;
+}
+
+.es-page {
+  padding-top: 16px;
+}
+.es-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  border-bottom: 3px double var(--line-strong);
+}
+.es-head-main {
+  min-width: 0;
+  flex: 1 1 320px;
+}
+.es-crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0;
+  font-size: 0.8125rem;
+  color: var(--ink-3);
+}
+.es-crumbs li + li::before {
+  content: "›";
+  margin-right: 4px;
+  color: var(--ink-3);
+}
+.es-crumbs a {
+  color: var(--ink-2);
+  font-weight: 700;
+  text-decoration: none;
+}
+.es-crumbs a:hover {
+  text-decoration: underline;
+}
+.es-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+}
+.es-title {
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: clamp(1.35rem, 1rem + 1.4vw, 2rem);
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  margin: 0;
+  text-wrap: balance;
+}
+.es-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.es-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  /* No celular a barra tem duas linhas: fixa, ocuparia espaço demais. */
+  .es-bar {
+    position: static;
+  }
+  .es-bar-inner {
+    flex-wrap: wrap;
+    gap: 0 12px;
+    padding-top: 8px;
+  }
+  .es-brand {
+    flex: 1;
+  }
+  .es-nav {
+    order: 3;
+    flex-basis: 100%;
+    min-height: 42px;
+  }
+  .es-nav-link {
+    padding: 0 10px;
+  }
+}

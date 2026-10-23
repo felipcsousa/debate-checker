@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Candidate, Debate } from "@debate/shared";
 import { parseGloboId } from "@/lib/validate";
 import { EditorGate, type EditorApi } from "./EditorAuth";
 import { StatusBadge } from "./Shared";
-import { ThemeToggle } from "./ThemeToggle";
+import { EditorShell, ADMIN_USER } from "./EditorShell";
 import { slugify } from "@/lib/format";
 
 export function EditorHome() {
@@ -15,63 +15,120 @@ export function EditorHome() {
 
 const DEFAULT_COLORS = ["#2b6cb0", "#7b3fa0", "#2f7d6d"];
 
-function HomeInner({ api, logout }: { api: EditorApi; logout: () => void }) {
-  const [debates, setDebates] = useState<Debate[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+function fmtDate(iso: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
 
-  const load = useCallback(async () => {
-    const r = await api<{ debates: Debate[] }>("/api/debates");
-    if (r.ok) setDebates(r.data.debates);
-    else setError(r.data.error ?? "Erro ao carregar.");
-  }, [api]);
-  useEffect(() => void load(), []);
-
+function DebateRow({ d }: { d: Debate }) {
+  const when = fmtDate(d.starts_at);
   return (
-    <div className="page narrow">
-      <header className="masthead">
-        <div className="masthead-top">
-          <p className="kicker">Painel do editor</p>
-          <span className="row-gap">
-            <Link href="/editor/redacao" className="btn small">
-              Redação
-            </Link>
-            <ThemeToggle />
-            <button className="btn small" onClick={logout}>
-              Sair
-            </button>
-          </span>
+    <li className="eh-row">
+      <div className="eh-row-main">
+        <div className="eh-row-top">
+          <Link href={`/editor/${d.slug}`} className="eh-row-title">
+            {d.title}
+          </Link>
+          <StatusBadge status={d.status} />
         </div>
-        <h1 className="title">Debates</h1>
-      </header>
-
-      {error && <p className="form-error">{error}</p>}
-      {debates && debates.length === 0 && <p className="empty">Nenhum debate ainda. Crie o primeiro abaixo.</p>}
-      {debates && debates.length > 0 && (
-        <ul className="debate-list">
-          {debates.map((d) => (
-            <li key={d.slug}>
-              <div className="debate-link row">
-                <Link href={`/editor/${d.slug}`} className="debate-link-title">
-                  {d.title}
-                </Link>
-                <span className="row-gap">
-                  <StatusBadge status={d.status} />
-                  <Link href={`/d/${d.slug}`} className="btn small">
-                    Página pública
-                  </Link>
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <CreateForm api={api} onCreated={load} />
-    </div>
+        <p className="eh-row-sub">
+          <span className="eh-slug">{d.slug}</span>
+          {when && <span className="eh-when">Início previsto: {when}</span>}
+        </p>
+      </div>
+      <span className="eh-row-actions">
+        <Link href={`/editor/${d.slug}`} className="btn small primary">
+          Abrir painel
+        </Link>
+        <Link href={`/d/${d.slug}`} className="btn small">
+          Página pública ↗
+        </Link>
+      </span>
+    </li>
   );
 }
 
-function CreateForm({ api, onCreated }: { api: EditorApi; onCreated: () => void }) {
+function HomeInner({ api, logout }: { api: EditorApi; logout: () => void }) {
+  const [debates, setDebates] = useState<Debate[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [created, setCreated] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const r = await api<{ debates: Debate[] }>("/api/debates");
+    if (r.ok) {
+      setDebates(r.data.debates);
+      if (r.data.debates.length === 0) setShowForm(true); // lista vazia: já abre o formulário
+    } else setError(r.data.error ?? "Erro ao carregar.");
+  }, [api]);
+  useEffect(() => void load(), []);
+
+  const live = useMemo(() => (debates ?? []).filter((d) => d.status === "live"), [debates]);
+  const others = useMemo(() => (debates ?? []).filter((d) => d.status !== "live"), [debates]);
+
+  return (
+    <EditorShell
+      user={ADMIN_USER}
+      onLogout={logout}
+      title="Debates"
+      meta={debates ? <span className="muted">{debates.length} {debates.length === 1 ? "debate" : "debates"}</span> : undefined}
+      actions={
+        <button className="btn primary" aria-expanded={showForm} onClick={() => {
+            setCreated(null);
+            setShowForm((v) => !v);
+          }}>
+          + Novo debate
+        </button>
+      }
+    >
+      {created && (
+        <p className="form-ok" role="status">
+          Debate criado. <Link href={`/editor/${created}`}>Abrir painel</Link>
+        </p>
+      )}
+
+      {showForm && (
+        <CreateForm
+          api={api}
+          onCancel={() => setShowForm(false)}
+          onCreated={(slug) => {
+            setShowForm(false);
+            setCreated(slug);
+            load();
+          }}
+        />
+      )}
+
+      {error && <p className="form-error">{error}</p>}
+      {debates === null && !error && <p className="muted">Carregando…</p>}
+      {debates && debates.length === 0 && !showForm && <p className="empty">Nenhum debate ainda.</p>}
+
+      {live.length > 0 && (
+        <section className="eh-section">
+          <h2 className="eh-kicker eh-kicker-live">Ao vivo agora</h2>
+          <ul className="eh-list">
+            {live.map((d) => (
+              <DebateRow key={d.slug} d={d} />
+            ))}
+          </ul>
+        </section>
+      )}
+      {others.length > 0 && (
+        <section className="eh-section">
+          <h2 className="eh-kicker">{live.length > 0 ? "Outros debates" : "Todos os debates"}</h2>
+          <ul className="eh-list">
+            {others.map((d) => (
+              <DebateRow key={d.slug} d={d} />
+            ))}
+          </ul>
+        </section>
+      )}
+    </EditorShell>
+  );
+}
+
+function CreateForm({ api, onCreated, onCancel }: { api: EditorApi; onCreated: (slug: string) => void; onCancel: () => void }) {
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
   const [title, setTitle] = useState("");
@@ -85,7 +142,6 @@ function CreateForm({ api, onCreated }: { api: EditorApi; onCreated: () => void 
   ]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<string | null>(null);
 
   const setCand = (i: number, patch: Partial<Candidate>) =>
     setCands((cs) => cs.map((c, j) => (j === i ? { ...c, ...patch } : c)));
@@ -94,7 +150,6 @@ function CreateForm({ api, onCreated }: { api: EditorApi; onCreated: () => void 
     e.preventDefault();
     setBusy(true);
     setError(null);
-    setDone(null);
     const candidates = cands.filter((c) => c.name.trim()).map((c) => ({ ...c, id: c.id || slugify(c.name) }));
     // Sem fonte informada, o link do YouTube serve de fonte; na falta dele, o do vídeo da Globo.
     const globoId = globo.trim() ? parseGloboId(globo) : null;
@@ -113,62 +168,60 @@ function CreateForm({ api, onCreated }: { api: EditorApi; onCreated: () => void 
     });
     setBusy(false);
     if (!r.ok) return setError(r.data.error ?? "Erro ao criar.");
-    setDone(slug);
-    setSlug("");
-    setTitle("");
-    setYoutube("");
-    setGlobo("");
-    setSource("");
-    onCreated();
+    onCreated(slug);
   }
 
   return (
-    <section className="section">
-      <h2 className="h2">Novo debate</h2>
+    <section className="eh-box" aria-label="Novo debate">
+      <h2 className="eh-box-title">Novo debate</h2>
       <form onSubmit={submit} className="form">
-        <label className="field">
-          <span>Título</span>
-          <input
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value);
-              if (!slugTouched) setSlug(slugify(e.target.value));
-            }}
-            required
-            maxLength={200}
-          />
-        </label>
-        <label className="field">
-          <span>Endereço (slug)</span>
-          <input
-            value={slug}
-            onChange={(e) => {
-              setSlug(e.target.value);
-              setSlugTouched(true);
-            }}
-            pattern="[a-z0-9][a-z0-9-]*"
-            required
-          />
-          <small>Aparece na URL: /d/{slug || "meu-debate"}</small>
-        </label>
-        <label className="field">
-          <span>Vídeo do YouTube (URL ou ID)</span>
-          <input value={youtube} onChange={(e) => setYoutube(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" />
-        </label>
-        <label className="field">
-          <span>Vídeo da Globo (ID ou URL)</span>
-          <input value={globo} onChange={(e) => setGlobo(e.target.value)} placeholder="11072254 ou https://globoplay.globo.com/v/11072254/" />
-        </label>
-        <label className="field">
-          <span>Fonte do áudio para o worker (URL do YouTube ou caminho de arquivo)</span>
-          <input value={source} onChange={(e) => setSource(e.target.value)} placeholder="Se vazio, usa a URL acima" />
-        </label>
-        <label className="field narrow-field">
-          <span>Início da captura (segundos, vídeos gravados)</span>
-          <input type="number" min={0} step={1} value={start} onChange={(e) => setStart(e.target.value)} />
-        </label>
+        <fieldset className="eh-group">
+          <legend>Debate</legend>
+          <div className="eh-grid">
+            <label className="field">
+              <span>Título</span>
+              <input
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  if (!slugTouched) setSlug(slugify(e.target.value));
+                }}
+                required
+                maxLength={200}
+                autoFocus
+              />
+            </label>
+            <label className="field">
+              <span>Endereço (slug)</span>
+              <input
+                value={slug}
+                onChange={(e) => {
+                  setSlug(e.target.value);
+                  setSlugTouched(true);
+                }}
+                pattern="[a-z0-9][a-z0-9-]*"
+                required
+              />
+              <small>Aparece na URL: /d/{slug || "meu-debate"}</small>
+            </label>
+          </div>
+        </fieldset>
 
-        <fieldset className="field-group">
+        <fieldset className="eh-group">
+          <legend>Vídeo</legend>
+          <div className="eh-grid">
+            <label className="field">
+              <span>Vídeo do YouTube (URL ou ID)</span>
+              <input value={youtube} onChange={(e) => setYoutube(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" />
+            </label>
+            <label className="field">
+              <span>Vídeo da Globo (ID ou URL)</span>
+              <input value={globo} onChange={(e) => setGlobo(e.target.value)} placeholder="11072254 ou https://globoplay.globo.com/v/11072254/" />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset className="eh-group">
           <legend>Candidatos (até 3)</legend>
           {cands.map((c, i) => (
             <div key={i} className="cand-block">
@@ -224,19 +277,33 @@ function CreateForm({ api, onCreated }: { api: EditorApi; onCreated: () => void 
           )}
         </fieldset>
 
+        <details className="eh-advanced">
+          <summary>Avançado</summary>
+          <div className="eh-advanced-body">
+            <label className="field">
+              <span>Fonte do áudio para o worker (URL do YouTube ou caminho de arquivo)</span>
+              <input value={source} onChange={(e) => setSource(e.target.value)} placeholder="Se vazio, usa a URL acima" />
+            </label>
+            <label className="field narrow-field">
+              <span>Início da captura (segundos, vídeos gravados)</span>
+              <input type="number" min={0} step={1} value={start} onChange={(e) => setStart(e.target.value)} />
+            </label>
+          </div>
+        </details>
+
         {error && (
           <p className="form-error" role="alert">
             {error}
           </p>
         )}
-        {done && (
-          <p className="form-ok" role="status">
-            Debate criado. <Link href={`/editor/${done}`}>Abrir painel</Link>
-          </p>
-        )}
-        <button className="btn primary" disabled={busy}>
-          {busy ? "Criando…" : "Criar debate"}
-        </button>
+        <div className="eh-form-actions">
+          <button className="btn primary" disabled={busy}>
+            {busy ? "Criando…" : "Criar debate"}
+          </button>
+          <button type="button" className="btn" onClick={onCancel} disabled={busy}>
+            Cancelar
+          </button>
+        </div>
       </form>
     </section>
   );

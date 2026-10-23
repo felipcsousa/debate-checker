@@ -1,10 +1,11 @@
 // Checagem por IA de uma checagem editorial (docs/redes.md, 1.4): o checador da v1 (busca web, fontes reais, "sem fonte → sem_dados")
 // e, em seguida, a revisão v2 por fatos atômicos. O resultado é um rascunho em ai_*, nunca a publicação.
 import pLimit from "p-limit";
+import { z } from "zod";
 import { applySourceRule, CHECK_PROVIDERS, CHECK_RETRY_PROVIDERS, CHECK_TIMEOUT_MS, factSchema } from "../analysis.ts";
 import { chatJson } from "../llm.ts";
 import { errMsg, log } from "../log.ts";
-import { factcheckPrompt } from "../prompts.ts";
+import { factcheckPrompt, headlinePrompt } from "../prompts.ts";
 import { withRetry } from "../retry.ts";
 import { reviewWithModel, type ReviewClaim } from "../v2/review.ts";
 import { llmConfigError } from "./process.ts";
@@ -15,11 +16,49 @@ export const CHECK_CONCURRENCY = 2;
 export const ATTEMPT_DEADLINE_MS = 150_000;
 export const ATTEMPTS = 2;
 
+/** Título curto: prazo de uma única tentativa, para não atrasar a checagem. */
+export const HEADLINE_TIMEOUT_MS = 30_000;
+export const HEADLINE_MAX = 140;
+
+/** Corta em `max` na última fronteira de palavra e fecha com "…" (o total fica dentro de `max`). */
+export function cutHeadline(text: string, max: number = HEADLINE_MAX): string {
+  if (text.length <= max) return text;
+  const head = text.slice(0, max - 1);
+  const at = head.lastIndexOf(" ");
+  const words = at > 0 ? head.slice(0, at) : head; // uma palavra só, sem espaço: corte seco
+  return words.replace(/[\s,;:.\-–—]+$/, "") + "…";
+}
+
+const headlineSchema = z.object({ headline: z.string().trim().min(1) });
+
+export interface HeadlineInput {
+  who: string;
+  claim: string;
+  verdict: string;
+  explanation: string;
+}
+
+/** Título sugerido (MODEL_FAST, sem busca na web), cortado em HEADLINE_MAX. Lança em qualquer falha. */
+export async function headlineWithModel(input: HeadlineInput, signal?: AbortSignal): Promise<string> {
+  const { data } = await chatJson(headlineSchema, {
+    model: process.env.MODEL_FAST!,
+    messages: headlinePrompt(input.who, input.claim, input.verdict, input.explanation),
+    webSearch: false,
+    temperature: 0.1,
+    timeoutMs: HEADLINE_TIMEOUT_MS,
+    retries: 0,
+    signal,
+    label: "título da checagem",
+  });
+  return cutHeadline(data.headline);
+}
+
 export interface CheckDeps {
   chatJson: typeof chatJson;
   reviewWithModel: typeof reviewWithModel;
+  headline: typeof headlineWithModel;
 }
-const realDeps: CheckDeps = { chatJson, reviewWithModel };
+const realDeps: CheckDeps = { chatJson, reviewWithModel, headline: headlineWithModel };
 
 /** Onde a fala aconteceu, no prompt da v1 (que diz "em debate"). */
 export const POST_CONTEXT = "em publicação nas redes sociais";
@@ -41,8 +80,25 @@ export interface CheckInput {
   quote: string;
 }
 
-/** Checagem da v1 + revisão v2. Falha da checagem lança; falha só da revisão mantém o resultado da v1, com uma nota. */
+/** Checagem da v1 + revisão v2 + título. Falha da checagem lança; falha só da revisão mantém o resultado da v1, com uma nota; falha do título deixa-o null, com uma nota. */
 export async function runAiCheck(input: CheckInput, deps: CheckDeps = realDeps, parent?: AbortSignal): Promise<{ result: store.AiResult; note: string | null }> {
+  const { result, note } = await checkAndReview(input, deps, parent);
+  // o título parte do veredito final (o da revisão pode ter mudado); vale também para "sem_dados"
+  let headline: string | null = null;
+  let headlineNote: string | null = null;
+  try {
+    const signal = parent ? AbortSignal.any([parent, AbortSignal.timeout(HEADLINE_TIMEOUT_MS)]) : AbortSignal.timeout(HEADLINE_TIMEOUT_MS);
+    const h = (await deps.headline({ who: input.who, claim: input.claim, verdict: result.verdict, explanation: result.explanation }, signal)).trim();
+    if (!h) throw new Error("resposta vazia");
+    headline = cutHeadline(h);
+  } catch (e) {
+    if (parent?.aborted) throw e;
+    headlineNote = `Título não gerado (${errMsg(e)}).`;
+  }
+  return { result: { ...result, headline }, note: [note, headlineNote].filter(Boolean).join(" ") || null };
+}
+
+async function checkAndReview(input: CheckInput, deps: CheckDeps, parent?: AbortSignal): Promise<{ result: Omit<store.AiResult, "headline">; note: string | null }> {
   const first = await withAttempts(async (signal) => {
     const { data, citations } = await deps.chatJson(factSchema, {
       model: process.env.MODEL_FACTCHECK!,

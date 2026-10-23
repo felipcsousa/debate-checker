@@ -15,7 +15,8 @@ export function fmtAge(iso: string | null | undefined, now = Date.now()): string
 }
 
 export function fmtDuration(totalSeconds: number | null): string {
-  if (totalSeconds == null) return "—";
+  // Negativo só sai de horários inconsistentes (publicada antes da captura): não há duração a mostrar.
+  if (totalSeconds == null || totalSeconds < 0) return "—";
   const s = Math.round(totalSeconds);
   if (s < 90) return `${s} s`;
   if (s < 5400) return `${Math.round(s / 60)} min`;

@@ -31,7 +31,7 @@ const NO_FILTERS: Filters = { person: "", platform: "", topic: "", q: "", mine: 
 
 export function Queue() {
   return (
-    <Backoffice title="Redação" kicker="Painel do editor">
+    <Backoffice title="Redação">
       {(ctx) => <QueueInner {...ctx} />}
     </Backoffice>
   );
@@ -382,15 +382,16 @@ function CardView({
         </span>
       </div>
 
+      <h3 className="bo-qclaim">
+        <span className="label">Afirmação</span>
+        <Link href={`/editor/redacao/${c.id}`}>{c.claim}</Link>
+      </h3>
       {excerpt && (
-        <blockquote className="quote bo-post">
+        <blockquote className="bo-ctx" title={excerpt}>
+          <span className="bo-ctx-label">Post</span>
           {splitHighlight(excerpt, lead?.quote ?? "").map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}
         </blockquote>
       )}
-      <p className="claim">
-        <span className="label">Afirmação</span>
-        {c.claim}
-      </p>
 
       <dl className="bo-scores">
         <div>

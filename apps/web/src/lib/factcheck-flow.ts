@@ -7,6 +7,7 @@
  *   triage    → checking (assign) | discarded (discard)
  *   checking  → review (submit) | triage (unassign) | discarded (discard)
  *   review    → published (publish; reviewer ≠ assignee, salvo chefe) | checking (return, com nota)
+ *   triage | checking (livre ou minha) → published (validate: só o chefe, a partir de um rascunho da IA confiável)
  *   published → published (correct, com nota pública)
  *   discarded → triage (reopen)
  *   qualquer estado não descartado: recheck (pede nova checagem à IA); qualquer estado: note
@@ -20,7 +21,7 @@ export interface Actor {
 }
 
 export const FACT_ACTIONS = [
-  "assign", "unassign", "edit", "submit", "return", "publish", "correct", "discard", "reopen", "recheck", "note",
+  "assign", "unassign", "edit", "submit", "return", "publish", "validate", "correct", "discard", "reopen", "recheck", "note",
 ] as const;
 export type FactAction = (typeof FACT_ACTIONS)[number];
 export function isFactAction(v: unknown): v is FactAction {
@@ -50,11 +51,25 @@ export interface EditableFields {
 export type FieldsPatch = Partial<EditableFields>;
 export const EDITABLE_KEYS = ["claim", "topic", "verdict", "headline", "explanation", "sources"] as const;
 
+/** Rascunho da IA, como a validação o enxerga. Ausente (testes, junção) vale como "sem rascunho". */
+export interface AiDraft {
+  status: "pending" | "checking" | "done" | "error";
+  verdict: Verdict | null;
+  explanation: string | null;
+  sources: Source[];
+  confidence: number | null;
+  headline: string | null;
+}
+
 export interface FlowState extends EditableFields {
   status: FactStatus;
   assignee: string | null;
   reviewer: string | null;
+  ai?: AiDraft;
 }
+
+/** Confiança mínima da IA para a validação rápida (validar e publicar de uma vez). */
+export const VALIDATE_MIN_CONFIDENCE = 0.6;
 
 /** O que a transição manda gravar. Só estas colunas são tocadas. */
 export interface FlowSet extends FieldsPatch {
@@ -80,10 +95,12 @@ export type FlowResult =
 export interface FlowInput {
   fields?: unknown;
   note?: unknown;
+  /** validate: a `draftRev` do rascunho da IA que o chefe conferiu. */
+  draft?: unknown;
 }
 
 /** Ações que mudam texto e por isso exigem a `base` (editorial_hash) lida; as demais são protegidas pelo próprio estado. */
-export const REV_REQUIRED: ReadonlySet<FactAction> = new Set(["edit", "submit", "return", "publish", "correct"]);
+export const REV_REQUIRED: ReadonlySet<FactAction> = new Set(["edit", "submit", "return", "publish", "validate", "correct"]);
 
 // ---------------------------------------------------------------------------
 // Validação de campos
@@ -105,6 +122,20 @@ function optText(v: unknown, max: number, label: string): { ok: true; value: str
   const t = v.trim();
   if (t.length > max) return { ok: false, error: `${label} passa de ${max} caracteres.` };
   return { ok: true, value: t || null };
+}
+
+/** Valida e normaliza uma lista de fontes (título e URL http(s)); a mesma regra vale para o cliente e para o rascunho da IA. */
+export function parseSources(raw: unknown[]): { ok: true; sources: Source[] } | { ok: false; error: string } {
+  const list: Source[] = [];
+  for (const s of raw) {
+    const o = s as Record<string, unknown> | null;
+    const title = typeof o?.title === "string" ? o.title.trim() : "";
+    const url = typeof o?.url === "string" ? o.url.trim() : "";
+    if (!title || title.length > LIMITS.sourceTitle) return { ok: false, error: `Cada fonte precisa de título (até ${LIMITS.sourceTitle} caracteres).` };
+    if (!isHttpUrl(url)) return { ok: false, error: `URL inválida na fonte "${title}". Use um endereço http(s) completo.` };
+    list.push({ title, url });
+  }
+  return { ok: true, sources: list };
 }
 
 /** Valida e normaliza um `fields` vindo do cliente. Chaves desconhecidas são ignoradas. */
@@ -142,16 +173,9 @@ export function parseFields(raw: unknown): { ok: true; fields: FieldsPatch } | {
   if (r.sources !== undefined) {
     if (!Array.isArray(r.sources)) return { ok: false, error: "sources deve ser uma lista." };
     if (r.sources.length > LIMITS.sources) return { ok: false, error: `No máximo ${LIMITS.sources} fontes.` };
-    const list: Source[] = [];
-    for (const s of r.sources) {
-      const o = s as Record<string, unknown> | null;
-      const title = typeof o?.title === "string" ? o.title.trim() : "";
-      const url = typeof o?.url === "string" ? o.url.trim() : "";
-      if (!title || title.length > LIMITS.sourceTitle) return { ok: false, error: `Cada fonte precisa de título (até ${LIMITS.sourceTitle} caracteres).` };
-      if (!isHttpUrl(url)) return { ok: false, error: `URL inválida na fonte "${title}". Use um endereço http(s) completo.` };
-      list.push({ title, url });
-    }
-    out.sources = list;
+    const list = parseSources(r.sources);
+    if (!list.ok) return list;
+    out.sources = list.sources;
   }
   return { ok: true, fields: out };
 }
@@ -193,6 +217,54 @@ function incomplete(f: EditableFields): FlowResult | null {
   const missing = missingForReview(f);
   if (missing.length === 0) return null;
   return { ok: false, status: 422, error: `Faltam: ${missing.join(", ")}.` };
+}
+
+/**
+ * Por que o rascunho da IA não pode ser validado direto (null = pode). Pura: a mesa usa o mesmo motivo que a ação devolve em 422.
+ * Não olha para quem age nem para o estado da checagem; isso é da transição.
+ */
+export function validationBlocker(state: Pick<FlowState, "ai">): string | null {
+  const ai = state.ai;
+  if (!ai) return "A IA ainda não fez um rascunho.";
+  if (ai.status === "pending" || ai.status === "checking") return "A IA ainda está preparando o rascunho.";
+  if (ai.status === "error") return "A IA falhou neste rascunho: revise e edite antes de publicar.";
+  if (!ai.verdict) return "A IA não chegou a um veredito: revise e edite antes de publicar.";
+  if (ai.verdict === "sem_dados") return "A IA não encontrou dados suficientes: revise e edite antes de publicar.";
+  if (ai.confidence == null) return "A IA não informou a confiança: revise e edite antes de publicar.";
+  if (ai.confidence < VALIDATE_MIN_CONFIDENCE) {
+    return `Confiança da IA abaixo de ${Math.round(VALIDATE_MIN_CONFIDENCE * 100)}%: revise e edite antes de publicar.`;
+  }
+  if (!ai.explanation?.trim()) return "O rascunho da IA não tem explicação: revise e edite antes de publicar.";
+  if (ai.explanation.trim().length > LIMITS.explanation) return `A explicação do rascunho da IA passa de ${LIMITS.explanation} caracteres: revise e edite antes de publicar.`;
+  if (ai.sources.length === 0) return "O rascunho da IA não tem fontes: revise e edite antes de publicar.";
+  if (ai.sources.length > LIMITS.sources) return `O rascunho da IA tem mais de ${LIMITS.sources} fontes: revise e edite antes de publicar.`;
+  const src = parseSources(ai.sources);
+  if (!src.ok) return `Fonte inválida no rascunho da IA (${src.error}) Revise e edite antes de publicar.`;
+  return null;
+}
+
+/**
+ * Identidade do rascunho da IA (FNV-1a de 32 bits, em hex). A `base` não cobre os campos ai_*: sem isto, uma rechecagem
+ * entre abrir o cartão e clicar publicaria um rascunho que ninguém conferiu. Pura e sem node:crypto, porque a mesa também usa.
+ */
+export function draftRev(ai: Pick<AiDraft, "verdict" | "explanation" | "sources" | "confidence">): string {
+  const s = stable({ verdict: ai.verdict, explanation: ai.explanation, sources: ai.sources, confidence: ai.confidence });
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+/**
+ * A checagem já tem veredito, explicação ou fontes salvos que diferem do rascunho da IA? Validar sobrescreveria esse trabalho
+ * (só o título pode diferir). Pura: a mesa e a ação usam a mesma regra.
+ */
+export function savedWorkConflict(saved: Pick<EditableFields, "verdict" | "explanation" | "sources">, ai: Pick<AiDraft, "verdict" | "explanation" | "sources">): boolean {
+  const t = (v: string | null) => (v ?? "").trim();
+  return (
+    (saved.verdict !== null && saved.verdict !== ai.verdict) ||
+    (t(saved.explanation) !== "" && t(saved.explanation) !== t(ai.explanation)) ||
+    (saved.sources.length > 0 && stable(saved.sources) !== stable(ai.sources))
+  );
 }
 
 function cleanNote(v: unknown, max: number = LIMITS.note): { ok: true; value: string | null } | { ok: false; error: string } {
@@ -330,6 +402,44 @@ export function transition(state: FlowState, action: FactAction, actor: Actor, i
           kind: "published",
           note: n,
           diff: { assignee: state.assignee, reviewer: actor.name, self_published: self },
+          public: false,
+        },
+        needsSlug: true,
+        setPublishedAt: true,
+      };
+    }
+
+    case "validate": {
+      if (!isChief(actor)) return forbidden("Só o chefe valida e publica direto do rascunho da IA.");
+      if (state.status !== "triage" && state.status !== "checking") return wrongState(action, state.status);
+      if (state.status === "checking" && state.assignee && state.assignee !== actor.name) {
+        return { ok: false, status: 409, error: `Já assumida por ${state.assignee}.` };
+      }
+      const blocker = validationBlocker(state);
+      if (blocker) return { ok: false, status: 422, error: blocker };
+      const ai = state.ai!;
+      if (input.draft !== draftRev(ai)) {
+        return { ok: false, status: 409, error: "O rascunho da IA mudou desde que você abriu a checagem. Confira a nova versão antes de validar." };
+      }
+      if (savedWorkConflict(state, ai)) {
+        return { ok: false, status: 409, error: "Esta checagem já tem veredito, explicação ou fontes salvos diferentes do rascunho da IA. Edite e publique pelo fluxo normal." };
+      }
+      // O conteúdo publicado é o do rascunho da IA; do cliente só vale o título (e afirmação/tema, como em qualquer edição).
+      const sources = parseSources(ai.sources);
+      if (!sources.ok) return { ok: false, status: 422, error: sources.error }; // o blocker já cobre; guarda de tipo
+      const headline = patch.headline !== undefined ? patch.headline : ai.headline?.trim() || null;
+      if (headline && headline.length > LIMITS.headline) return { ok: false, status: 422, error: `O título passa de ${LIMITS.headline} caracteres.` };
+      const content = { ...(patch.claim !== undefined ? { claim: patch.claim } : {}), ...(patch.topic !== undefined ? { topic: patch.topic } : {}), verdict: ai.verdict, explanation: ai.explanation!.trim(), sources: sources.sources, headline };
+      const merged = mergeFields(state, content);
+      const inc = incomplete(merged);
+      if (inc) return inc;
+      return {
+        ok: true,
+        set: { ...content, status: "published", assignee: actor.name, reviewer: actor.name },
+        event: {
+          kind: "published",
+          note: n,
+          diff: { assignee: actor.name, reviewer: actor.name, self_published: true, validated: true, headline_edited: (headline ?? "") !== (ai.headline ?? "").trim() },
           public: false,
         },
         needsSlug: true,

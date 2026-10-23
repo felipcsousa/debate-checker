@@ -419,6 +419,8 @@ export interface FactCheck {
   ai_confidence: number | null;
   ai_error: string | null;
   ai_parts: { fact: string; verdict: Verdict }[];
+  /** título sugerido pela IA, escrito depois da revisão, a partir do veredito final */
+  ai_headline: string | null;
   verdict: Verdict | null;
   headline: string | null;
   explanation: string | null;

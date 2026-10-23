@@ -261,6 +261,7 @@ CREATE TABLE IF NOT EXISTS fact_checks (
   ai_confidence    real,
   ai_error         text,
   ai_parts         jsonb NOT NULL DEFAULT '[]', -- fatos atômicos (revisão v2)
+  ai_headline      text,                       -- título sugerido pela IA (depois da revisão, a partir do veredito final)
   verdict          text,
   headline         text,                       -- frase curta da conclusão, para o público
   explanation      text,
@@ -276,6 +277,7 @@ CREATE TABLE IF NOT EXISTS fact_checks (
 CREATE INDEX IF NOT EXISTS fact_checks_status ON fact_checks (status, priority DESC);
 CREATE INDEX IF NOT EXISTS fact_checks_rev ON fact_checks (rev);
 ALTER TABLE fact_checks ADD COLUMN IF NOT EXISTS ai_error text;
+ALTER TABLE fact_checks ADD COLUMN IF NOT EXISTS ai_headline text;
 CREATE INDEX IF NOT EXISTS fact_checks_published ON fact_checks (published_at DESC, id DESC) WHERE status = 'published';
 
 -- Onde a afirmação apareceu: num post ou numa afirmação de debate (claims).

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FACT_STATUS_LABELS, PLATFORM_LABELS, VERDICT_LABEL, type Source, type Verdict } from "@debate/shared";
-import { EDITABLE_KEYS, LIMITS, canPublish, isHttpUrl, missingForReview, splitHighlight, type EditableFields } from "@/lib/factcheck-flow";
+import { EDITABLE_KEYS, LIMITS, canPublish, isHttpUrl, missingForReview, draftRev, savedWorkConflict, splitHighlight, validationBlocker, type EditableFields } from "@/lib/factcheck-flow";
 import type { Detail, DeskOccurrence } from "@/lib/factchecks-editor";
 import { VERDICT_HELP, VERDICT_ORDER, fmtTime } from "@/lib/format";
 import { Backoffice, type BackofficeCtx } from "./Backoffice";
@@ -13,7 +13,7 @@ const POLL_MS = 5000;
 
 export function Desk({ id }: { id: number }) {
   return (
-    <Backoffice title={`Checagem #${id}`} kicker="Painel do editor">
+    <Backoffice title={`Checagem #${id}`} crumbs={[{ label: "Redação", href: "/editor/redacao" }]}>
       {(ctx) => <DeskInner id={id} {...ctx} />}
     </Backoffice>
   );
@@ -41,7 +41,10 @@ function normalize(f: EditableFields): EditableFields {
   };
 }
 
-type Pending = null | { kind: "return" | "discard" | "publish" };
+/** Etapas do fluxo na ordem em que a checagem avança (descartada fica fora). */
+const FLOW_STEPS = ["triage", "checking", "review", "published"] as const;
+
+type Pending = null | { kind: "return" | "discard" | "publish" | "validate" };
 
 function DeskInner({ id, api, me }: { id: number } & BackofficeCtx) {
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -53,6 +56,16 @@ function DeskInner({ id, api, me }: { id: number } & BackofficeCtx) {
   const [internalNote, setInternalNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
+  // Validação rápida: título do cartão (null = ainda o da IA) e a trava de "abriu ao menos uma fonte ou o post original".
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
+  const [checkedSource, setCheckedSource] = useState(false);
+  // Outro rascunho da IA (nova checagem do worker) pede nova conferência e volta ao título dele.
+  const draftKey = detail ? [detail.fact_check.ai_verdict, detail.fact_check.ai_explanation, JSON.stringify(detail.fact_check.ai_sources ?? []), detail.fact_check.ai_headline].join("\u0001") : "";
+  useEffect(() => {
+    setTitleDraft(null);
+    setCheckedSource(false);
+  }, [draftKey]);
+  const [skipQuick, setSkipQuick] = useState(false); // "Editar antes de publicar": volta ao fluxo normal de edição
   const [toastNode, toast] = useToast();
 
   const cur = useRef<{ detail: Detail | null; form: EditableFields | null }>({ detail: null, form: null });
@@ -102,13 +115,13 @@ function DeskInner({ id, api, me }: { id: number } & BackofficeCtx) {
 
   /** PATCH com a base lida (editorial_hash). Só mudança editorial vira 409; o rascunho da IA mudando não atrapalha. */
   const send = useCallback(
-    async (action: string, extra: Record<string, unknown> = {}, withFields = false): Promise<boolean> => {
+    async (action: string, extra: Record<string, unknown> = {}, withFields = false, override?: Partial<EditableFields>): Promise<boolean> => {
       const { detail: d, form: f } = cur.current;
       if (!d || !f) return false;
       setBusy(true);
       const r = await api<Detail & { current?: Detail | null }>(`/api/redacao/fact-checks/${id}`, {
         method: "PATCH",
-        body: { action, base: d.editorial_hash, ...(withFields ? { fields: normalize(f) } : {}), ...extra },
+        body: { action, base: d.editorial_hash, ...(withFields ? { fields: override ?? normalize(f) } : {}), ...extra },
       });
       setBusy(false);
       if (r.ok) {
@@ -127,6 +140,21 @@ function DeskInner({ id, api, me }: { id: number } & BackofficeCtx) {
     [api, id, adopt, toast],
   );
 
+  // A barra de fluxo quebra linha em telas estreitas: a coluna de ocorrências gruda logo abaixo dela.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const ready = !!detail && !!form;
+  useEffect(() => {
+    const bar = barRef.current;
+    const root = rootRef.current;
+    if (!ready || !bar || !root || typeof ResizeObserver === "undefined") return;
+    const sync = () => root.style.setProperty("--flow-h", `${bar.offsetHeight}px`);
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [ready]);
+
   if (missing) return <p className="empty">{missing} <Link href="/editor/redacao">Voltar à fila</Link></p>;
   if (!detail || !form) return <p className="muted">Carregando…</p>;
 
@@ -144,147 +172,120 @@ function DeskInner({ id, api, me }: { id: number } & BackofficeCtx) {
     if (await send("edit", {}, true)) toast("Salvo.");
   }
 
+  /** O que o rascunho da IA põe no formulário. `headline`: o título já ajustado no cartão de validação; sem ele, o da IA. */
+  function draftPatch(headline?: string | null): Pick<EditableFields, "verdict" | "explanation" | "sources" | "headline"> {
+    return {
+      verdict: fc.ai_verdict,
+      explanation: (fc.ai_explanation ?? "").slice(0, LIMITS.explanation) || null,
+      sources: (fc.ai_sources ?? []).slice(0, LIMITS.sources),
+      headline: (headline ?? fc.ai_headline ?? "").slice(0, LIMITS.headline) || null,
+    };
+  }
+
   function useDraft() {
     if (!fc.ai_verdict) return;
+    const d = draftPatch();
     setForm((f) =>
       f
         ? {
             ...f,
-            verdict: fc.ai_verdict,
-            explanation: (fc.ai_explanation ?? f.explanation ?? "").slice(0, LIMITS.explanation) || null,
-            sources: (fc.ai_sources ?? []).slice(0, LIMITS.sources),
+            verdict: d.verdict,
+            explanation: d.explanation ?? f.explanation,
+            sources: d.sources,
+            headline: f.headline?.trim() ? f.headline : d.headline ?? f.headline,
           }
         : f,
     );
     toast("Rascunho aplicado. Revise antes de enviar.");
   }
 
+  // Validação rápida: só o chefe, na triagem ou numa checagem que é dele, com um rascunho da IA confiável.
+  // Sem trabalho salvo diferente do rascunho (só o título pode diferir): senão validar sobrescreveria o que a pessoa checou.
+  const savedDiffers = savedWorkConflict(
+    { verdict: fc.verdict, explanation: fc.explanation, sources: fc.sources ?? [] },
+    { verdict: fc.ai_verdict, explanation: fc.ai_explanation, sources: fc.ai_sources ?? [] },
+  );
+  const quickOk = chief && !skipQuick && !savedDiffers && (fc.status === "triage" || (fc.status === "checking" && (mine || !fc.assignee)));
+  const blocker = quickOk
+    ? validationBlocker({
+        ai: {
+          status: fc.ai_status,
+          verdict: fc.ai_verdict,
+          explanation: fc.ai_explanation,
+          sources: fc.ai_sources ?? [],
+          confidence: fc.ai_confidence,
+          headline: fc.ai_headline,
+        },
+      })
+    : null;
+  const showValidate = quickOk && blocker === null;
+  const cardTitle = titleDraft ?? fc.ai_headline ?? "";
+
+  /** "Validar e publicar": a ação assume + publica o rascunho da IA que está no servidor; daqui só vai o título do cartão. */
+  async function validate(note: string) {
+    const fields = { claim: form!.claim.trim(), topic: form!.topic?.trim() || null, headline: cardTitle.trim() || null };
+    // O rascunho que este cartão mostrou: se a IA rechecou nesse meio-tempo, o servidor devolve 409 e a mesa recarrega.
+    const draft = draftRev({ verdict: fc.ai_verdict, explanation: fc.ai_explanation, sources: fc.ai_sources ?? [], confidence: fc.ai_confidence });
+    if (await send("validate", { draft, ...(note ? { note } : {}) }, true, fields)) {
+      setPending(null);
+      toast("Publicada.");
+    }
+  }
+
+  /** "Editar antes de publicar": assume (se for da triagem), passa o rascunho e o título para o formulário e segue o fluxo normal. */
+  async function editFirst() {
+    if (fc.status === "triage" && !(await send("assign"))) return;
+    setSkipQuick(true);
+    const d = draftPatch(cardTitle);
+    setForm((f) => (f ? { ...f, ...d } : f));
+    toast("Rascunho aplicado. Revise antes de enviar.");
+  }
+
   return (
-    <>
+    <div className="bo-desk-root" ref={rootRef}>
       {toastNode}
-      <div className="bo-desk-head">
-        <Link href="/editor/redacao" className="btn small">
-          ← Fila
-        </Link>
-        <span className="tag">{FACT_STATUS_LABELS[fc.status]}</span>
-        {fc.assignee && (
-          <span className="small">
-            Checando: <strong>{mine ? "você" : fc.assignee}</strong>
-          </span>
-        )}
-        {fc.reviewer && (
-          <span className="small">
-            Revisão: <strong>{fc.reviewer === me.name ? "você" : fc.reviewer}</strong>
-          </span>
-        )}
-        <span className="small muted">
-          Prioridade {Math.round(fc.priority)} · rev {fc.rev} · criada há {fmtAge(fc.created_at)}
-        </span>
-        {fc.status === "published" && fc.slug && (
-          <Link className="btn small" href={`/checagens/${fc.slug}`}>
-            Página pública
-          </Link>
-        )}
-      </div>
-
-      {conflict && (
-        <div className="conn-error bo-conflict" role="alert">
-          <strong>Outra pessoa salvou antes de você.</strong> Suas edições não foram enviadas e nada foi sobrescrito.
-          <span className="btn-row wrap">
-            <button className="btn small" onClick={() => adopt(conflict)}>
-              Carregar a versão atual (descarta o que você digitou)
-            </button>
-            <button
-              className="btn small"
-              onClick={() => {
-                setDetail(conflict);
-                setConflict(null);
-              }}
-            >
-              Manter o meu texto e continuar sobre a versão atual
-            </button>
-          </span>
-        </div>
-      )}
-
-      <div className="bo-desk">
-        {/* ------------------------------------------------------------ ocorrências */}
-        <section className="bo-col" aria-label="Ocorrências">
-          <h2 className="h3">
-            Ocorrências <span className="tab-count">{detail.occurrences.length}</span>
-          </h2>
-          <p className="claim bo-claim">
-            <span className="label">Afirmação</span>
-            {fc.claim}
-          </p>
-          {detail.person && (
-            <p className="person bo-person" style={{ ["--cand" as string]: detail.person.color ?? undefined }}>
-              <span className="swatch" aria-hidden="true" />
-              {detail.person.name}
-              {detail.person.party && <span className="muted"> · {detail.person.party}</span>}
-            </p>
+      <div className="bo-flow-bar" ref={barRef}>
+        <div className="bo-flow-main">
+          {fc.status === "discarded" ? (
+            <span className="tag bo-flow-discarded">{FACT_STATUS_LABELS.discarded}</span>
+          ) : (
+            <ol className="bo-flow-steps" aria-label="Etapas">
+              {FLOW_STEPS.map((s, i) => {
+                const at = FLOW_STEPS.indexOf(fc.status as (typeof FLOW_STEPS)[number]);
+                const state = i < at ? "done" : i === at ? "current" : "next";
+                return (
+                  <li key={s} className={`bo-flow-step is-${state}`} aria-current={state === "current" ? "step" : undefined}>
+                    {state === "done" && <span aria-hidden="true">✓ </span>}
+                    {FACT_STATUS_LABELS[s]}
+                    {state === "done" && <span className="bo-flow-sr"> (concluída)</span>}
+                  </li>
+                );
+              })}
+            </ol>
           )}
-          {detail.occurrences.length === 0 && <p className="empty">Sem ocorrências ligadas.</p>}
-          <ul className="cards">
-            {detail.occurrences.map((o) => (
-              <Occurrence key={o.id} o={o} />
-            ))}
-          </ul>
-        </section>
-
-        {/* ------------------------------------------------------------ editor */}
-        <section className="bo-col" aria-label="Editor">
-          <StatusNotice fc={fc} me={me} mine={mine} chief={chief} publishOk={publishOk} />
-
-          <div className="box bo-editor">
-            <h2 className="h3">Checagem</h2>
-            <fieldset className="bo-fieldset" disabled={!editable}>
-              <label className="field">
-                <span>Afirmação checada</span>
-                <textarea value={form.claim} onChange={(e) => setField("claim", e.target.value)} maxLength={LIMITS.claim} rows={2} />
-              </label>
-
-              <div className="field">
-                <span id="verdict-label">Veredito</span>
-                <div className="bo-verdicts" role="radiogroup" aria-labelledby="verdict-label">
-                  {VERDICT_ORDER.map((v) => (
-                    <label key={v} className={`bo-verdict-opt verdict v-${v}${form.verdict === v ? " is-on" : ""}`}>
-                      <input type="radio" name="verdict" checked={form.verdict === v} onChange={() => setField("verdict", v as Verdict)} />
-                      {VERDICT_LABEL[v]}
-                    </label>
-                  ))}
-                </div>
-                <small className="bo-legend">
-                  {VERDICT_ORDER.map((v) => (
-                    <span key={v}>
-                      <strong>{VERDICT_LABEL[v]}:</strong> {VERDICT_HELP[v]}{" "}
-                    </span>
-                  ))}
-                </small>
-              </div>
-
-              <label className="field">
-                <span>Título curto</span>
-                <input value={form.headline ?? ""} onChange={(e) => setField("headline", e.target.value)} maxLength={LIMITS.headline} />
-                <small>{(form.headline ?? "").length}/{LIMITS.headline}. Frase da conclusão, como o público vai ler.</small>
-              </label>
-              <label className="field">
-                <span>Explicação</span>
-                <textarea value={form.explanation ?? ""} onChange={(e) => setField("explanation", e.target.value)} maxLength={LIMITS.explanation} rows={8} />
-                <small>{(form.explanation ?? "").length}/{LIMITS.explanation}</small>
-              </label>
-              <label className="field">
-                <span>Tema</span>
-                <input value={form.topic ?? ""} onChange={(e) => setField("topic", e.target.value)} maxLength={LIMITS.topic} />
-              </label>
-
-              <SourcesEditor sources={form.sources} disabled={!editable} onChange={(s) => setField("sources", s)} />
-            </fieldset>
-
-            {fc.status === "checking" && canWork && gaps.length > 0 && <p className="hint">Para enviar à revisão faltam: {gaps.join(", ")}.</p>}
-
-            <div className="btn-row wrap bo-actions">
-              {fc.status === "triage" && (
+          <div className="bo-flow-info">
+            {fc.assignee && (
+              <span className="small">
+                Checando: <strong>{mine ? "você" : fc.assignee}</strong>
+              </span>
+            )}
+            {fc.reviewer && (
+              <span className="small">
+                Revisão: <strong>{fc.reviewer === me.name ? "você" : fc.reviewer}</strong>
+              </span>
+            )}
+            <span className="small muted">
+              Prioridade {Math.round(fc.priority)} · rev {fc.rev} · criada há {fmtAge(fc.created_at)}
+            </span>
+            {fc.status === "published" && fc.slug && (
+              <Link className="btn small" href={`/checagens/${fc.slug}`}>
+                Página pública
+              </Link>
+            )}
+          </div>
+          <div className="btn-row wrap bo-flow-actions">
+              {/* Com o cartão de validação, Editar e Descartar ficam nele, junto das fontes. */}
+              {fc.status === "triage" && !showValidate && (
                 <>
                   <button className="btn primary" disabled={busy} onClick={async () => (await send("assign")) && toast("Você assumiu esta checagem.")}>
                     Assumir
@@ -344,47 +345,140 @@ function DeskInner({ id, api, me }: { id: number } & BackofficeCtx) {
                   Reabrir
                 </button>
               )}
-            </div>
-
-            {fc.status === "published" && correcting && (
-              <div className="bo-correction">
-                <label className="field">
-                  <span>Nota pública da correção (obrigatória, aparece na página)</span>
-                  <textarea value={publicNote} onChange={(e) => setPublicNote(e.target.value)} maxLength={500} rows={3} />
-                  <small>
-                    {publicNote.length}/500. Mudar o veredito exige esta nota. {dirty ? "" : "Edite algum campo acima."}
-                  </small>
-                </label>
-                <div className="btn-row wrap">
-                  <button
-                    className="btn primary"
-                    disabled={busy || !dirty || !publicNote.trim() || gaps.length > 0}
-                    onClick={async () => {
-                      if (await send("correct", { note: publicNote.trim() }, true)) {
-                        setCorrecting(false);
-                        setPublicNote("");
-                        toast("Correção publicada.");
-                      }
-                    }}
-                  >
-                    Publicar correção
-                  </button>
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      setCorrecting(false);
-                      setPublicNote("");
-                      setForm(fieldsOf(detail));
-                    }}
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
+        </div>
+        <div className="bo-flow-note">
+          {showValidate ? (
+            <p className="hint">Rascunho da IA pronto. Abra uma fonte ou o post original, confira e valide no cartão.</p>
+          ) : (
+            <StatusNotice fc={fc} me={me} mine={mine} chief={chief} publishOk={publishOk} />
+          )}
+          {fc.status === "checking" && canWork && gaps.length > 0 && <p className="hint">Para enviar à revisão faltam: {gaps.join(", ")}.</p>}
+        </div>
+      </div>
 
+      {conflict && (
+        <div className="conn-error bo-conflict" role="alert">
+          <strong>Outra pessoa salvou antes de você.</strong> Suas edições não foram enviadas e nada foi sobrescrito.
+          <span className="btn-row wrap">
+            <button className="btn small" onClick={() => adopt(conflict)}>
+              Carregar a versão atual (descarta o que você digitou)
+            </button>
+            <button
+              className="btn small"
+              onClick={() => {
+                setDetail(conflict);
+                setConflict(null);
+              }}
+            >
+              Manter o meu texto e continuar sobre a versão atual
+            </button>
+          </span>
+        </div>
+      )}
+
+      <div className="bo-desk">
+        {/* ------------------------------------------------------------ ocorrências */}
+        <section className="bo-col" aria-label="Ocorrências">
+          <h2 className="h3">
+            Ocorrências <span className="tab-count">{detail.occurrences.length}</span>
+          </h2>
+          <p className="claim bo-claim">
+            <span className="label">Afirmação</span>
+            {fc.claim}
+          </p>
+          {detail.person && (
+            <p className="person bo-person" style={{ ["--cand" as string]: detail.person.color ?? undefined }}>
+              <span className="swatch" aria-hidden="true" />
+              {detail.person.name}
+              {detail.person.party && <span className="muted"> · {detail.person.party}</span>}
+            </p>
+          )}
+          {detail.occurrences.length === 0 && <p className="empty">Sem ocorrências ligadas.</p>}
+          <ul className="cards">
+            {detail.occurrences.map((o) => (
+              <Occurrence key={o.id} o={o} onOpen={() => setCheckedSource(true)} />
+            ))}
+          </ul>
+        </section>
+
+        {/* ------------------------------------------------------------ editor: rascunho da IA, checagem, nota */}
+        <section className="bo-col" aria-label="Editor">
           {/* ---------------------------------------------------------- IA */}
+          {quickOk && blocker && (
+            <p className="hint bo-validate-off" role="status">
+              Validação rápida indisponível: {blocker}
+            </p>
+          )}
+          {showValidate && (
+            <div className="box bo-validate">
+              <h2 className="h3">Validar rascunho da IA</h2>
+              <p className="row-gap">
+                <VerdictPill verdict={fc.ai_verdict} extra={fc.ai_confidence != null ? `confiança ${Math.round(fc.ai_confidence * 100)}%` : undefined} />
+              </p>
+              <label className="field">
+                <span>Título</span>
+                <input value={cardTitle} onChange={(e) => setTitleDraft(e.target.value)} maxLength={LIMITS.headline} />
+                <small>{cardTitle.length}/{LIMITS.headline}. Frase da conclusão, como o público vai ler.</small>
+              </label>
+              {fc.ai_explanation && <p className="explanation">{fc.ai_explanation}</p>}
+              {fc.ai_parts.length > 0 && (
+                <>
+                  <h3 className="label">Fatos atômicos</h3>
+                  <ul className="bo-parts">
+                    {fc.ai_parts.map((p, i) => (
+                      <li key={i}>
+                        <VerdictPill verdict={p.verdict} /> {p.fact}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <h3 className="label">Fontes citadas</h3>
+              <ul className="bo-links">
+                {fc.ai_sources.map((s, i) => {
+                  const href = safeHref(s.url);
+                  return (
+                    <li key={i}>
+                      {href ? (
+                        <a href={href} target="_blank" rel="noopener noreferrer nofollow" onClick={() => setCheckedSource(true)}>
+                          {s.title || s.url}
+                        </a>
+                      ) : (
+                        <span>{s.title || s.url}</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="btn-row wrap">
+                <button className="btn primary" disabled={busy || !checkedSource || !cardTitle.trim()} onClick={() => setPending({ kind: "validate" })}>
+                  Validar e publicar
+                </button>
+                <button className="btn" disabled={busy} onClick={editFirst}>
+                  Editar antes de publicar
+                </button>
+                <button className="btn danger" disabled={busy} onClick={() => setPending({ kind: "discard" })}>
+                  Descartar
+                </button>
+              </div>
+              {(!checkedSource || !cardTitle.trim()) && (
+                <p className="hint bo-validate-hint">
+                  {!checkedSource ? "Abra ao menos uma fonte ou o post original antes de validar." : "Escreva o título antes de validar."}
+                </p>
+              )}
+              <p className="small">
+                <button
+                  className="btn small"
+                  disabled={busy || fc.ai_status === "pending" || fc.ai_status === "checking"}
+                  onClick={async () => (await send("recheck")) && toast("Pedido de nova checagem enviado à IA.")}
+                >
+                  Rechecar com IA
+                </button>
+              </p>
+            </div>
+          )}
+          {!showValidate && (
           <div className="box bo-ai-box">
             <h2 className="h3">Rascunho da IA</h2>
             {fc.ai_status === "done" && fc.ai_verdict ? (
@@ -449,6 +543,91 @@ function DeskInner({ id, api, me }: { id: number } & BackofficeCtx) {
                 Rechecar com IA
               </button>
             </div>
+          </div>
+          )}
+
+          {/* Validando, o formulário só voltaria desabilitado e repetido: aparece em "Editar antes de publicar". */}
+          <div className="box bo-editor" hidden={showValidate}>
+            <h2 className="h3">Checagem</h2>
+            <fieldset className="bo-fieldset" disabled={!editable}>
+              <label className="field">
+                <span>Afirmação checada</span>
+                <textarea value={form.claim} onChange={(e) => setField("claim", e.target.value)} maxLength={LIMITS.claim} rows={2} />
+              </label>
+
+              <div className="field">
+                <span id="verdict-label">Veredito</span>
+                <div className="bo-verdicts" role="radiogroup" aria-labelledby="verdict-label">
+                  {VERDICT_ORDER.map((v) => (
+                    <label key={v} className={`bo-verdict-opt verdict v-${v}${form.verdict === v ? " is-on" : ""}`}>
+                      <input type="radio" name="verdict" checked={form.verdict === v} onChange={() => setField("verdict", v as Verdict)} />
+                      {VERDICT_LABEL[v]}
+                    </label>
+                  ))}
+                </div>
+                <small className="bo-legend">
+                  {VERDICT_ORDER.map((v) => (
+                    <span key={v}>
+                      <strong>{VERDICT_LABEL[v]}:</strong> {VERDICT_HELP[v]}{" "}
+                    </span>
+                  ))}
+                </small>
+              </div>
+
+              <label className="field">
+                <span>Título curto</span>
+                <input value={form.headline ?? ""} onChange={(e) => setField("headline", e.target.value)} maxLength={LIMITS.headline} />
+                <small>{(form.headline ?? "").length}/{LIMITS.headline}. Frase da conclusão, como o público vai ler.</small>
+              </label>
+              <label className="field">
+                <span>Explicação</span>
+                <textarea value={form.explanation ?? ""} onChange={(e) => setField("explanation", e.target.value)} maxLength={LIMITS.explanation} rows={8} />
+                <small>{(form.explanation ?? "").length}/{LIMITS.explanation}</small>
+              </label>
+              <label className="field">
+                <span>Tema</span>
+                <input value={form.topic ?? ""} onChange={(e) => setField("topic", e.target.value)} maxLength={LIMITS.topic} />
+              </label>
+
+              <SourcesEditor sources={form.sources} disabled={!editable} onChange={(s) => setField("sources", s)} />
+            </fieldset>
+
+            {fc.status === "published" && correcting && (
+              <div className="bo-correction">
+                <label className="field">
+                  <span>Nota pública da correção (obrigatória, aparece na página)</span>
+                  <textarea value={publicNote} onChange={(e) => setPublicNote(e.target.value)} maxLength={500} rows={3} />
+                  <small>
+                    {publicNote.length}/500. Mudar o veredito exige esta nota. {dirty ? "" : "Edite algum campo acima."}
+                  </small>
+                </label>
+                <div className="btn-row wrap">
+                  <button
+                    className="btn primary"
+                    disabled={busy || !dirty || !publicNote.trim() || gaps.length > 0}
+                    onClick={async () => {
+                      if (await send("correct", { note: publicNote.trim() }, true)) {
+                        setCorrecting(false);
+                        setPublicNote("");
+                        toast("Correção publicada.");
+                      }
+                    }}
+                  >
+                    Publicar correção
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      setCorrecting(false);
+                      setPublicNote("");
+                      setForm(fieldsOf(detail));
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* ---------------------------------------------------------- nota interna */}
@@ -523,6 +702,18 @@ function DeskInner({ id, api, me }: { id: number } & BackofficeCtx) {
           }}
         />
       )}
+      {pending?.kind === "validate" && (
+        <PromptDialog
+          title="Validar e publicar"
+          label={`Publicar com o veredito ${fc.ai_verdict ? VERDICT_LABEL[fc.ai_verdict] : ""}? Nota (opcional).`}
+          hint="Vai ao ar agora, com o título, a explicação e as fontes da IA. A trilha registra que você validou o rascunho."
+          required={false}
+          maxLength={LIMITS.note}
+          confirmLabel="Publicar"
+          onCancel={() => setPending(null)}
+          onConfirm={(t) => validate(t)}
+        />
+      )}
       {pending?.kind === "publish" && (
         <PromptDialog
           title="Aprovar e publicar"
@@ -539,7 +730,7 @@ function DeskInner({ id, api, me }: { id: number } & BackofficeCtx) {
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -572,6 +763,7 @@ const FIELD_LABEL: Record<string, string> = {
 function DiffSummary({ diff, kind }: { diff: Record<string, unknown> | null; kind: string }) {
   if (!diff) return null;
   if (kind === "published" && typeof diff === "object") {
+    if (diff.validated) return <span className="bo-ev-diff">Validada a partir do rascunho da IA ({diff.headline_edited ? "título editado" : "título da IA mantido"}).</span>;
     return diff.self_published ? <span className="bo-ev-diff">Publicada pela mesma pessoa que checou (chefe).</span> : <span className="bo-ev-diff">Checou: {String(diff.assignee)}. Revisou e publicou: {String(diff.reviewer)}.</span>;
   }
   // o worker de redes grava ai_checked com o resultado ({ verdict, sources: n, parts: n }), não com pares [antes, depois]
@@ -653,7 +845,8 @@ function safeHref(u: string | null): string | null {
   return u && /^https?:\/\//i.test(u) ? u : null;
 }
 
-function Occurrence({ o }: { o: DeskOccurrence }) {
+/** `onOpen`: avisa que a pessoa abriu o post original ou o arquivo (a validação rápida exige isso). Não bloqueia a navegação. */
+function Occurrence({ o, onOpen }: { o: DeskOccurrence; onOpen?: () => void }) {
   const isDebate = o.platform === "debate";
   const label = o.platform ? (isDebate ? "Debate" : PLATFORM_LABELS[o.platform as keyof typeof PLATFORM_LABELS] ?? o.platform) : "Origem desconhecida";
   const m = (o.metrics ?? {}) as Record<string, number>;
@@ -695,12 +888,12 @@ function Occurrence({ o }: { o: DeskOccurrence }) {
       )}
       <div className="btn-row wrap">
         {url && (
-          <a className="btn small" href={url} target="_blank" rel="noopener noreferrer nofollow">
+          <a className="btn small" href={url} target="_blank" rel="noopener noreferrer nofollow" onClick={onOpen}>
             Original
           </a>
         )}
         {archive && (
-          <a className="btn small" href={archive} target="_blank" rel="noopener noreferrer nofollow">
+          <a className="btn small" href={archive} target="_blank" rel="noopener noreferrer nofollow" onClick={onOpen}>
             Arquivo
           </a>
         )}

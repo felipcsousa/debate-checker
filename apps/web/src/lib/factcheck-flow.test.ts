@@ -13,10 +13,19 @@ import {
   engagementOf,
   slugifyTitle,
   splitHighlight,
-  transition,
+  transition as transitionRaw,
+  draftRev,
+  savedWorkConflict,
+  validationBlocker,
+  VALIDATE_MIN_CONFIDENCE,
   type Actor,
+  type AiDraft,
   type FlowState,
 } from "./factcheck-flow";
+
+// validate leva a identidade do rascunho que o chefe viu; os testes mandam a atual, salvo quando dizem outra.
+const transition: typeof transitionRaw = (state, action, actor, input = {}) =>
+  transitionRaw(state, action, actor, action === "validate" && state.ai && !("draft" in input) ? { ...input, draft: draftRev(state.ai) } : input);
 
 const ana: Actor = { name: "Ana", role: "editor" };
 const beto: Actor = { name: "Beto", role: "editor" };
@@ -262,4 +271,122 @@ test("checkMerge: 404, base velha, estado da origem, dono e destino descartado",
   assert.equal(checkMerge(chk, tri, chefe, true), null);
   assert.equal(checkMerge(tri, chk, beto, true), null); // triagem: qualquer editor; destino em checagem serve
   assert.equal(checkMerge(tri, { status: "published", assignee: null }, ana, true), null);
+});
+
+// ---------------------------------------------------------------------------
+// validate: o chefe valida o rascunho da IA e publica de uma vez
+// ---------------------------------------------------------------------------
+
+const draft: AiDraft = {
+  status: "done",
+  verdict: "falso",
+  explanation: "O IBGE mediu 3,4%.",
+  sources: [{ title: "IBGE", url: "https://ibge.gov.br/pib" }],
+  confidence: 0.82,
+  headline: "PIB não cresceu 10%",
+};
+const withDraft = (s: FlowState, ai: Partial<AiDraft> = {}): FlowState => ({ ...s, ai: { ...draft, ...ai } });
+const aiFields = { verdict: "falso", headline: "PIB não cresceu 10%", explanation: "O IBGE mediu 3,4%.", sources: draft.sources };
+
+test("validate: o chefe valida da triagem; assume, preenche e publica de uma vez", () => {
+  assert.equal(VALIDATE_MIN_CONFIDENCE, 0.6);
+  const r = ok(transition(withDraft(base), "validate", chefe, { fields: aiFields }));
+  assert.equal(r.set.status, "published");
+  assert.equal(r.set.assignee, "admin");
+  assert.equal(r.set.reviewer, "admin");
+  assert.equal(r.set.verdict, "falso");
+  assert.equal(r.needsSlug, true);
+  assert.equal(r.setPublishedAt, true);
+  assert.equal(r.event?.kind, "published");
+  assert.deepEqual(r.event?.diff, { assignee: "admin", reviewer: "admin", self_published: true, validated: true, headline_edited: false });
+  // também vale em checking, livre ou meu
+  ok(transition(withDraft({ ...base, status: "checking" }), "validate", chefe, { fields: aiFields }));
+  ok(transition(withDraft({ ...base, status: "checking", assignee: "admin" }), "validate", chefe, { fields: aiFields }));
+});
+
+test("validate: editor não pode (403); outros estados e outro assignee bloqueiam", () => {
+  err(transition(withDraft(base), "validate", ana, { fields: aiFields }), 403);
+  err(transition(withDraft({ ...base, status: "checking", assignee: "Ana" }), "validate", chefe, { fields: aiFields }), 409);
+  err(transition(withDraft({ ...base, status: "review", assignee: "Ana" }), "validate", chefe, { fields: aiFields }), 409);
+  err(transition(withDraft({ ...base, status: "published" }), "validate", chefe, { fields: aiFields }), 409);
+  err(transition(withDraft({ ...base, status: "discarded" }), "validate", chefe, { fields: aiFields }), 409);
+});
+
+test("validate: rascunho inelegível dá 422 com o motivo (e validationBlocker devolve o mesmo)", () => {
+  const cases: [Partial<AiDraft>, RegExp][] = [
+    [{ confidence: 0.59 }, /abaixo de 60%/],
+    [{ confidence: null }, /confiança/],
+    [{ verdict: "sem_dados" }, /dados suficientes/],
+    [{ verdict: null }, /veredito/],
+    [{ status: "pending" }, /preparando/],
+    [{ status: "error" }, /falhou/],
+    [{ explanation: null }, /explicação/],
+    [{ sources: [] }, /fontes/],
+  ];
+  for (const [ai, re] of cases) {
+    const s = withDraft(base, ai);
+    const e = err(transition(s, "validate", chefe, { fields: aiFields }), 422);
+    assert.match(e.error, re);
+    assert.equal(validationBlocker(s), e.error);
+  }
+  assert.equal(validationBlocker(withDraft(base, { confidence: 0.6 })), null);
+  assert.match(validationBlocker(base) ?? "", /rascunho/);
+  err(transition(base, "validate", chefe, { fields: aiFields }), 422);
+});
+
+test("validate: campos incompletos dão 422", () => {
+  const e = err(transition(withDraft(base, { headline: null }), "validate", chefe, { fields: {} }), 422);
+  assert.match(e.error, /título/);
+  err(transition(withDraft(base), "validate", chefe, { fields: { headline: "" } }), 422); // título apagado no cartão
+});
+
+test("validate: publica o rascunho da IA; veredito, explicação e fontes vindos do cliente são ignorados", () => {
+  const r = ok(transition(withDraft(base), "validate", chefe, {
+    fields: { verdict: "verdadeiro", explanation: "Outra explicação.", sources: [{ title: "Blog", url: "https://blog.example.com/x" }], headline: "Meu título" },
+  }));
+  assert.equal(r.set.verdict, "falso");
+  assert.equal(r.set.explanation, draft.explanation);
+  assert.deepEqual(r.set.sources, draft.sources);
+  assert.equal(r.set.headline, "Meu título"); // o título é a única edição aceita
+  assert.equal((r.event?.diff as Record<string, unknown>).headline_edited, true);
+  // sem título no pedido, vale o da IA
+  const same = ok(transition(withDraft(base), "validate", chefe, { fields: {} }));
+  assert.equal(same.set.headline, draft.headline);
+  assert.equal((same.event?.diff as Record<string, unknown>).headline_edited, false);
+});
+
+test("validate: trabalho salvo diferente do rascunho dá 409; só o título diferente não", () => {
+  const saved = { ...base, status: "checking" as const, assignee: "admin" };
+  err(transition(withDraft({ ...saved, verdict: "enganoso" }), "validate", chefe, { fields: {} }), 409);
+  err(transition(withDraft({ ...saved, explanation: "Meu texto." }), "validate", chefe, { fields: {} }), 409);
+  err(transition(withDraft({ ...saved, sources: [{ title: "Outra", url: "https://exemplo.com/x" }] }), "validate", chefe, { fields: {} }), 409);
+  ok(transition(withDraft({ ...saved, headline: "Título do checador" }), "validate", chefe, { fields: {} }));
+  ok(transition(withDraft({ ...saved, verdict: "falso", explanation: draft.explanation, sources: draft.sources }), "validate", chefe, { fields: {} })); // igual ao rascunho
+  // checking livre ou minha, sem trabalho salvo
+  ok(transition(withDraft({ ...base, status: "checking" }), "validate", chefe, { fields: {} }));
+  ok(transition(withDraft(saved), "validate", chefe, { fields: {} }));
+  assert.equal(savedWorkConflict({ verdict: null, explanation: null, sources: [] }, draft), false);
+  assert.equal(savedWorkConflict({ verdict: "enganoso", explanation: null, sources: [] }, draft), true);
+});
+
+test("validationBlocker: explicação grande demais e fonte inválida no rascunho", () => {
+  assert.match(validationBlocker(withDraft(base, { explanation: "x".repeat(1501) })) ?? "", /1500 caracteres/);
+  assert.equal(validationBlocker(withDraft(base, { explanation: "x".repeat(1500) })), null);
+  const badUrl = validationBlocker(withDraft(base, { sources: [{ title: "Blog", url: "não é url" }] })) ?? "";
+  assert.match(badUrl, /URL inválida/);
+  assert.match(validationBlocker(withDraft(base, { sources: [{ title: "", url: "https://exemplo.com/x" }] })) ?? "", /título/);
+  assert.match(validationBlocker(withDraft(base, { sources: [{ title: "t".repeat(201), url: "https://exemplo.com/x" }] })) ?? "", /título/);
+  assert.match(validationBlocker(withDraft(base, { sources: [{ title: "ok", url: "https://exemplo.com/" + "a".repeat(2000) }] })) ?? "", /URL inválida/);
+  assert.match(validationBlocker(withDraft(base, { sources: Array.from({ length: 21 }, (_, i) => ({ title: `f${i}`, url: "https://exemplo.com/x" })) })) ?? "", /mais de 20 fontes/);
+  // o que o bloqueio barra é o que a ação recusa
+  err(transition(withDraft(base, { explanation: "x".repeat(1501) }), "validate", chefe, { fields: {} }), 422);
+});
+
+test("validate: sem a identidade do rascunho visto, ou com uma velha, dá 409", () => {
+  err(transitionRaw(withDraft(base), "validate", chefe, { fields: {} }), 409);
+  const old = draftRev(draft);
+  err(transitionRaw(withDraft(base, { explanation: "Rechecado: outro texto." }), "validate", chefe, { fields: {}, draft: old }), 409);
+  ok(transitionRaw(withDraft(base), "validate", chefe, { fields: {}, draft: old }));
+  // o título não entra na identidade: a IA reescrever só o título não invalida a conferência
+  assert.equal(draftRev(draft), draftRev({ ...draft, headline: "Outro título" } as typeof draft));
 });

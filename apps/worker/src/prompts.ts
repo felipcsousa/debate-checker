@@ -195,6 +195,29 @@ Formato: {"claims": [{"sentence_index": <n>, "quote": "...", "claim": "...", "du
   ];
 }
 
+/** Título público de uma checagem já concluída: resume o veredito dado, não o reavalia. */
+export function headlinePrompt(who: string, claim: string, verdict: string, explanation: string): ChatMessage[] {
+  return [
+    {
+      role: "system",
+      content: `${IMPARCIALIDADE}\nVocê é um editor de checagens de fatos e escreve o título que o público vai ler. ${SO_JSON}`,
+    },
+    {
+      role: "user",
+      content: `AFIRMAÇÃO CHECADA (feita por ${who}):
+"${claim}"
+
+Veredito já decidido: "${verdict}"
+Explicação da checagem: ${explanation}
+
+Escreva o título da checagem: uma frase de conclusão neutra, como o público vai ler, com até 120 caracteres.
+Regras: seja coerente com o veredito dado e com a explicação, sem reavaliar a afirmação nem buscar informação nova; sem opinião; sem adjetivos sobre o falante; em português; sem aspas nem ponto de exclamação.
+
+Formato: {"headline": "..."}`,
+    },
+  ];
+}
+
 /** `where`: onde a fala aconteceu (a checagem de redes passa "em publicação nas redes sociais"). */
 export function factcheckPrompt(who: string, claim: string, quote: string, where = "em debate"): ChatMessage[] {
   return [
