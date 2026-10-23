@@ -3,6 +3,7 @@ import pLimit from "p-limit";
 import type { Platform } from "@debate/shared";
 import { errMsg, log } from "../log.ts";
 import { backfillCutoff as cutoffFor, DEFAULT_BACKFILL_HOURS } from "./cutoff.ts";
+import { createPgPostLifecycle, type PostLifecycle } from "./postLifecycle.ts";
 import * as store from "./store.ts";
 import type { AccountRow, Collector } from "./types.ts";
 
@@ -25,13 +26,13 @@ export interface PollSummary {
 }
 
 /** Coleta uma conta. Erros ficam em `last_error` e não param as outras. */
-export async function pollAccount(account: AccountRow, collector: Collector, backfillCutoff: Date): Promise<{ inserted: number; edited: number }> {
+export async function pollAccount(account: AccountRow, collector: Collector, backfillCutoff: Date, posts: PostLifecycle = createPgPostLifecycle()): Promise<{ inserted: number; edited: number }> {
   let inserted = 0;
   let edited = 0;
   try {
     const r = await collector.poll(account);
     for (const raw of r.posts) {
-      const res = await store.upsertPost(account, raw, { backfillCutoff });
+      const res = await posts.upsert(account, raw, { backfillCutoff });
       if (res === "inserted") inserted++;
       else if (res === "edited") edited++;
     }
@@ -45,7 +46,12 @@ export async function pollAccount(account: AccountRow, collector: Collector, bac
   return { inserted, edited };
 }
 
-export async function runPollOnce(collectors: Map<Platform, Collector>, env: NodeJS.ProcessEnv = process.env, signal?: AbortSignal): Promise<PollSummary> {
+export async function runPollOnce(
+  collectors: Map<Platform, Collector>,
+  env: NodeJS.ProcessEnv = process.env,
+  signal?: AbortSignal,
+  posts: PostLifecycle = createPgPostLifecycle(),
+): Promise<PollSummary> {
   const all = await store.listAutoAccounts();
   const cutoff = cutoffFor(backfillHours(env));
   const limit = pLimit(POLL_CONCURRENCY);
@@ -63,7 +69,7 @@ export async function runPollOnce(collectors: Map<Platform, Collector>, env: Nod
         if (!isDue(a, Math.max(pollMs(env), c.minIntervalMs ?? 0))) return;
         sum.accounts++;
         try {
-          const r = await pollAccount(a, c, cutoff);
+          const r = await pollAccount(a, c, cutoff, posts);
           sum.inserted += r.inserted;
           sum.edited += r.edited;
         } catch {

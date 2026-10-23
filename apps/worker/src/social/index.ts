@@ -15,19 +15,24 @@ process.env.PG_POOL_MAX = String(Math.min(2, Number(process.env.PG_POOL_MAX) || 
 import "../http.ts";
 import { closePool } from "../db.ts";
 import { errMsg, log, sleep } from "../log.ts";
-import { drainArchives, runRearchiveOnce } from "./archive.ts";
+import { defaultRearchiveDeps, drainArchives, runRearchiveOnce } from "./archive.ts";
 import { CHECK_CONCURRENCY, runCheckQueueOnce } from "./check.ts";
 import { buildCollectors } from "./collectors/index.ts";
 import { pollMs, runPollOnce } from "./collect.ts";
 import { verifyPublishedPosts } from "./deleted.ts";
+import { createPgPostLifecycle } from "./postLifecycle.ts";
 import { cleanAudio, createPostQueue, DEFAULT_AUDIO_DIR, defaultQueueDeps } from "./process.ts";
 
 
 process.on("unhandledRejection", (e) => log("redes", `unhandledRejection: ${errMsg(e)}`));
 process.on("uncaughtException", (e) => log("redes", `uncaughtException: ${errMsg(e)}`));
 
+/** A vida do post fora da fila (coleta, edição, apagado, arquivo) no Postgres. */
+const lifecycle = createPgPostLifecycle();
+const rearchiveDeps = defaultRearchiveDeps(lifecycle);
+
 /** A fila de posts do processo (Postgres, yt-dlp, AssemblyAI e a memória de checagens): uma só, dona da espera por transmissões. */
-const queue = createPostQueue(defaultQueueDeps());
+const queue = createPostQueue(defaultQueueDeps(lifecycle));
 
 const QUEUE_EVERY_MS = 10_000;
 const DELETED_EVERY_MS = 30 * 60_000;
@@ -65,7 +70,7 @@ function describeDb(): string {
 }
 
 async function once(collectors: ReturnType<typeof buildCollectors>): Promise<void> {
-  const poll = await runPollOnce(collectors, process.env, shutdown.signal);
+  const poll = await runPollOnce(collectors, process.env, shutdown.signal, lifecycle);
   log("redes", `ciclo: ${poll.accounts} conta(s) coletada(s), ${poll.inserted} post(s) novo(s), ${poll.edited} editado(s), ${poll.errors} erro(s)`);
   // cada volta avança um passo de cada post (new → fetching → ... → done); 12 voltas cobrem o caminho mais longo
   let steps = 0;
@@ -105,7 +110,7 @@ async function main(): Promise<void> {
     await once(collectors);
     // uma volta do rearquivamento, dentro do mesmo limite de espera dos arquivamentos em andamento
     await Promise.all([
-      runRearchiveOnce(AbortSignal.any([shutdown.signal, AbortSignal.timeout(20_000)])).then((n) => log("redes", `ciclo: ${n} cópia(s) arquivada(s) no rearquivamento`)),
+      runRearchiveOnce(AbortSignal.any([shutdown.signal, AbortSignal.timeout(20_000)]), rearchiveDeps).then((n) => log("redes", `ciclo: ${n} cópia(s) arquivada(s) no rearquivamento`)),
       drainArchives(20_000),
     ]);
     await closePool();
@@ -125,11 +130,11 @@ async function main(): Promise<void> {
   process.on("SIGTERM", stop);
 
   await Promise.all([
-    loop("coleta", Math.min(pollMs(), 10_000), () => runPollOnce(collectors, process.env, shutdown.signal)),
+    loop("coleta", Math.min(pollMs(), 10_000), () => runPollOnce(collectors, process.env, shutdown.signal, lifecycle)),
     loop("fila de posts", QUEUE_EVERY_MS, () => queue.runOnce(POST_CONCURRENCY, shutdown.signal)),
     loop("checagens", QUEUE_EVERY_MS, () => runCheckQueueOnce(CHECK_CONCURRENCY, undefined, shutdown.signal)),
-    loop("rearquivamento", REARCHIVE_EVERY_MS, () => runRearchiveOnce(shutdown.signal), 60_000),
-    loop("apagamento", DELETED_EVERY_MS, () => verifyPublishedPosts(), 60_000),
+    loop("rearquivamento", REARCHIVE_EVERY_MS, () => runRearchiveOnce(shutdown.signal, rearchiveDeps), 60_000),
+    loop("apagamento", DELETED_EVERY_MS, () => verifyPublishedPosts({ posts: lifecycle }), 60_000),
   ]);
   await drainArchives(0);
   await closePool();

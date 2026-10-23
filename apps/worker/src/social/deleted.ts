@@ -2,7 +2,7 @@
 // Regras: SSRF (cada salto é validado, no máximo 3 redirecionamentos), YouTube pelo oEmbed e duas confirmações com 10 min de intervalo.
 import pLimit from "p-limit";
 import { errMsg, log } from "../log.ts";
-import * as store from "./store.ts";
+import { createPgPostLifecycle, type PostLifecycle } from "./postLifecycle.ts";
 import { USER_AGENT } from "./collectors/fetch.ts";
 import { assertPublicUrl, type LookupFn } from "./ssrf.ts";
 
@@ -78,9 +78,10 @@ export class GoneTracker {
 const tracker = new GoneTracker();
 
 /** Marca `deleted_at` nos posts publicados que sumiram (confirmado em duas leituras). Erro de rede não marca nada. Devolve quantos marcou. */
-export async function verifyPublishedPosts(o: GoneOptions & { tracker?: GoneTracker; now?: () => number } = {}): Promise<number> {
+export async function verifyPublishedPosts(o: GoneOptions & { tracker?: GoneTracker; now?: () => number; posts?: PostLifecycle } = {}): Promise<number> {
   const t = o.tracker ?? tracker;
-  const posts = await store.listPublishedPosts();
+  const lifecycle = o.posts ?? createPgPostLifecycle();
+  const posts = await lifecycle.listPublished();
   const limit = pLimit(3);
   let marked = 0;
   await Promise.all(
@@ -89,7 +90,7 @@ export async function verifyPublishedPosts(o: GoneOptions & { tracker?: GoneTrac
         try {
           const gone = await urlIsGone(p.url, { platform: p.platform, fetchFn: o.fetchFn, lookup: o.lookup });
           if (t.observe(p.id, gone, o.now?.())) {
-            await store.markPostDeleted(p.id);
+            await lifecycle.markDeleted(p.id);
             t.forget(p.id);
             marked++;
             log("redes", `post ${p.id} apagado pelo autor (${p.url})`);
