@@ -9,6 +9,16 @@ export const IMPARCIALIDADE = `Você é imparcial e apartidário. Aplique exatam
 
 export const SO_JSON = `Responda APENAS com um objeto JSON válido, sem texto antes ou depois e sem cercas de código.`;
 
+/** Quanto erro cabe em cada veredito: arredondar não é "impreciso", e errar a escala não é só "impreciso". */
+export const TOLERANCIA = `TOLERÂNCIA (aplique antes de escolher o veredito):
+- Números: compare o valor dito com o dado oficial. Desvio de até 10%, ou até 15% quando é o arredondamento natural do número que o falante usou ("R$ 12 mil" para R$ 11.865; "1 milhão" para 1,1 milhão), é "verdadeiro": cite o valor exato na explicação. Desvio entre 10% e 30% é "impreciso". Desvio acima de 30%, ordem de grandeza errada ou unidade que muda a escala (caixas × comprimidos, horas × dias) é "falso".
+- Taxas e percentuais (crescimento do PIB, desemprego, inflação, juros): quando o valor real é menor que 10%, esta regra vale no lugar da anterior e se usa a diferença em pontos percentuais. Até 0,5 p.p. é "verdadeiro" ("3%" para 2,6%); até 1,5 p.p. é "impreciso"; acima disso é "falso".
+- "Mais de X" ou "acima de X" é verdadeiro se o valor real for pelo menos X. "Quase X" é verdadeiro se o real estiver entre 85% de X e X. "Cerca de" e "por volta de" têm tolerância de 10%.
+- Tendência invertida (diz que cresceu e caiu, ou o contrário) é "falso", mesmo com números próximos. "Nunca", "nenhum", "sempre" ou "único" desmentidos por um contraexemplo relevante é "falso".
+- Período ou autoria trocados de um jeito que muda o sentido (dado de outro governo ou de outro ano, mérito de outra pessoa ou órgão) é "falso". Data errada em poucos meses, sem mudar a conclusão, é detalhe.
+- Nome próprio mal transcrito e palavra coloquial que não muda o fato não rebaixam o veredito.
+- Não encontrou o dado que decide a afirmação: é "sem_dados", nunca "impreciso".`;
+
 export interface ContextLine {
   who: string; // nome já resolvido (ex.: "Candidato Lula", "Mediador", "Falante B (não identificado)")
   text: string;
@@ -133,7 +143,15 @@ Formato: {"score": <0-10>, "answered_question": <true|false>, "clarity": <0-10>,
   ];
 }
 
-export function extractionPrompt(who: string, numberedSentences: string, known: { id: number; claim: string }[], maxClaims = 4): ChatMessage[] {
+/** `question` e `lines`: a fala a que o trecho reage e as últimas falas, só para entender nomes, pronomes e a pergunta. */
+export function extractionPrompt(
+  who: string,
+  numberedSentences: string,
+  known: { id: number; claim: string }[],
+  maxClaims: number,
+  question: string | null,
+  lines: ContextLine[],
+): ChatMessage[] {
   const knownBlock = known.length ? known.map((k) => `[#${k.id}] ${k.claim}`).join("\n") : "(nenhuma ainda)";
   return [
     {
@@ -143,10 +161,17 @@ export function extractionPrompt(who: string, numberedSentences: string, known: 
     {
       role: "user",
       content: `Extraia somente afirmações checáveis com dados públicos: números e estatísticas, fatos históricos, atos de governo, votações, leis, citações atribuídas a pessoas ou instituições.
-Extraia também ACUSAÇÕES CONCRETAS contra adversários ou terceiros quando citam fato checável: valores, pessoas, casos, investigações, prisões, condenações, datas (ex.: "fulano recebeu R$ X de beltrano", "o golpe foi de X bilhões").
+Extraia também:
+- ACUSAÇÕES CONCRETAS contra adversários ou terceiros quando citam fato checável: valores, pessoas, casos, investigações, prisões, condenações, datas (ex.: "fulano recebeu R$ X de beltrano", "o golpe foi de X bilhões");
+- COMPARAÇÕES entre governos ou períodos com número ou fato concreto (ex.: "no meu governo o desemprego caiu, no dele subiu");
+- SUPERLATIVOS e RECORDES factuais ("o maior da história", "recorde", "pela primeira vez", "o único");
+- FEITOS DO PRÓPRIO GOVERNO com número ou ato concreto (programas, obras, leis sancionadas, valores pagos);
+- o que o ADVERSÁRIO disse, votou, propôs ou fez ("ele já falou que quer privatizar 95% das estatais" → afirmação sobre o que o adversário disse);
+- PERGUNTAS RETÓRICAS e COBRANÇAS que PRESSUPÕEM um fato: extraia o fato pressuposto como afirmação do falante ("explica os R$ X milhões do empresário Fulano que você disse que não pegou" → "o candidato adversário recebeu R$ X milhões do empresário Fulano"). Só quando o falante dá o fato como certo. NÃO extraia de pergunta que só pergunta se algo aconteceu ("você recebeu dinheiro de Fulano?"), de pergunta irônica ou que devolve a acusação do adversário ("e você, quanto recebeu?"), nem de fala hipotética ou de confissão imaginada ("diga: eu peguei o dinheiro para sustentar meu irmão"): aí não há afirmação do falante.
 A fala vem de transcrição automática: nomes próprios podem estar grafados errado (ex.: "Vocaro"/"Vuocar" = Vorcaro). Corrija pelo contexto no "claim" quando o nome for inequívoco; isso não torna a afirmação ambígua.
-NÃO extraia: opiniões, promessas, previsões, juízos de valor, xingamentos e ataques genéricos sem fato concreto ("corrupto", "mentiroso"), retórica, frases incompletas, nem afirmações cujo conteúdo dependa de adivinhar o que o falante quis dizer.
-Máximo de ${maxClaims} afirmações; prefira as mais relevantes e mais claramente verificáveis. Se não houver nenhuma, devolva a lista vazia.
+NÃO extraia: opiniões, promessas, previsões, juízos de valor, xingamentos e ataques genéricos sem fato concreto ("corrupto", "mentiroso"), retórica sem fato pressuposto, frases incompletas, fatos triviais de conhecimento geral que ninguém contesta (tamanho da população, regras básicas da eleição como "o voto é secreto"), nem afirmações cujo conteúdo dependa de adivinhar o que o falante quis dizer.
+Cada afirmação tem de estar dita na frase indicada em "sentence_index", pelo próprio falante: o contexto anterior serve só para entender nomes e pronomes; nunca transforme em afirmação do falante algo que só o mediador ou o adversário disse (se o falante nega o que o outro disse, a afirmação é a negação dele, não a acusação do outro).
+Liste TODAS as afirmações checáveis distintas do trecho, até o máximo de ${maxClaims}; não pare na primeira. Uma mesma frase pode conter mais de uma afirmação, e números diferentes na mesma fala são afirmações diferentes. Se não houver nenhuma, devolva a lista vazia.
 
 Para cada afirmação:
 - "sentence_index": número da frase indicado entre colchetes;
@@ -156,6 +181,10 @@ Para cada afirmação:
 
 Afirmações já registradas deste mesmo falante neste debate:
 ${knownBlock}
+
+CONTEXTO ANTERIOR (não extraia daqui; use só para entender nomes, pronomes e a que a fala responde):
+Pergunta ou fala a que o trecho reage: ${question ? `"${question.slice(0, 700)}"` : "(não identificada)"}
+${ctxBlock(lines, 400)}
 
 Quem fala: ${who}
 Frases:
@@ -182,9 +211,11 @@ Trecho literal falado: "${quote}"
 Veredito (escolha exatamente um):
 - "verdadeiro": confirmado pelas fontes;
 - "falso": contradito pelas fontes;
-- "impreciso": parcialmente correto, números ou termos diferentes dos reais, mas o essencial se sustenta;
+- "impreciso": o essencial se sustenta, mas o número está fora da tolerância sem mudar a conclusão, ou um detalhe que não é o ponto da afirmação está errado;
 - "enganoso": tecnicamente correto ou parcial, mas omite contexto que muda o sentido;
 - "sem_dados": não encontrou fonte confiável que permita decidir. Não chute: sem fonte confiável, use "sem_dados".
+
+${TOLERANCIA}
 
 Regras: explicação neutra de 2 a 4 frases, com os números e o período; não opine sobre política; não ataque nem elogie o falante. Em "sources" liste SOMENTE páginas realmente encontradas na busca (título e URL exata); nunca invente ou complete URLs. "confidence" de 0 a 1 = sua confiança no veredito.
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hlsIsLive, firstVariantUri, ffmpegHeaders, pipeViaYtdlp } from "./audio.ts";
+import { hlsIsLive, firstVariantUri, ffmpegHeaders, pipeViaYtdlp, liveFromProbe } from "./audio.ts";
 
 const master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nvariant/low.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000\nvariant/high.m3u8\n";
 const vod = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\na.ts\n#EXTINF:6.0,\nb.ts\n#EXT-X-ENDLIST\n";
@@ -35,4 +35,12 @@ test("pipeViaYtdlp: gravado fora do YouTube vai pelo yt-dlp; live fora do YouTub
   assert.equal(pipeViaYtdlp(false, true), false);
   assert.equal(pipeViaYtdlp(true, false), true);
   assert.equal(pipeViaYtdlp(true, true), true);
+});
+
+test("liveFromProbe: sonda que respondeu vale; falha mantém a live já conhecida e, na 1ª resolução, lança", () => {
+  assert.equal(liveFromProbe(true, false), true);
+  assert.equal(liveFromProbe(false, false), false);
+  assert.equal(liveFromProbe(false, true), false); // ENDLIST: a live acabou
+  assert.equal(liveFromProbe(null, true), true);
+  assert.throws(() => liveFromProbe(null, false), /sonda HLS falhou/);
 });

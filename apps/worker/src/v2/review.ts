@@ -66,10 +66,14 @@ export function applyNoSourceRule<T extends { verdict: Verdict; explanation: str
  * mas se o modelo disse "enganoso" e há fato verdadeiro, mantém enganoso (fatos corretos que omitem contexto);
  * e se os fatos centrais (`central`) são todos falsos (ou todos enganosos), esse é o veredito: detalhes verdadeiros
  * de contexto (quem falou, o tema, a data) não tornam "impreciso" um número ou um superlativo errado.
+ * Antes de tudo: se algum fato central é "sem dados" e nenhum central é falso ou enganoso, o veredito é sem_dados
+ * (fatos de contexto verdadeiros, como "o documento existe", não confirmam o que a afirmação diz de fato).
  * Sem fatos, vale o veredito do modelo.
  */
 export function aggregateParts(parts: readonly { verdict: Verdict; central?: boolean }[], modelVerdict: Verdict): Verdict {
   if (!parts.length) return modelVerdict;
+  const central = parts.filter((p) => p.central);
+  if (central.some((p) => p.verdict === "sem_dados") && !central.some((p) => p.verdict === "falso" || p.verdict === "enganoso")) return "sem_dados";
   const decided = parts.filter((p) => p.verdict !== "sem_dados");
   if (!decided.length) return "sem_dados";
   const kinds = new Set(decided.map((p) => p.verdict));
@@ -103,6 +107,7 @@ export function aggregateNote(verdict: Verdict): string {
   if (verdict === "verdadeiro") return "Como todos os fatos da afirmação são verdadeiros, o veredito geral é verdadeiro.";
   if (verdict === "impreciso") return "Como a afirmação reúne fatos com vereditos diferentes, o veredito geral é impreciso.";
   if (verdict === "falso") return "Como o fato central da afirmação é falso, o veredito geral é falso.";
+  if (verdict === "sem_dados") return "Como o fato central não pôde ser confirmado em fonte confiável, o veredito geral é sem dados.";
   return `Pela avaliação dos fatos da afirmação, o veredito geral é ${verdict.replace("_", " ")}.`;
 }
 /** A revisão leva as afirmações vizinhas no prompt e demora mais que a checagem ao vivo (110 s); fora do ar, pode esperar. */
