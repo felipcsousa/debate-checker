@@ -19,6 +19,8 @@ export function G1FramePlayer({ url }: { url: string }) {
   const [scale, setScale] = useState(1);
   // Barra de rolagem do iframe: o iframe fica mais largo nessa medida e ela sai do recorte (0 em barras sobrepostas).
   const [bar, setBar] = useState(0);
+  // Depois do load, muda o transform para forçar um novo desenho: no celular o iframe deslocado ficava em branco.
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     const probe = document.createElement("div");
@@ -46,10 +48,11 @@ export function G1FramePlayer({ url }: { url: string }) {
           title="Transmissão ao vivo no g1"
           allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
           allowFullScreen
+          onLoad={() => setTimeout(() => setLoaded(true), 500)}
           style={{
             width: PAGE_W + bar,
             height: WIN_TOP + WIN_H + 400,
-            transform: `translateY(${-WIN_TOP * scale}px) scale(${scale})`,
+            transform: `translateY(${-WIN_TOP * scale}px) scale(${scale})${loaded ? " translateZ(0)" : ""}`,
           }}
         />
       </div>
