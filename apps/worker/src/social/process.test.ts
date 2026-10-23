@@ -13,7 +13,7 @@ import {
   statusAfterPrepare,
   stepFor,
 } from "./process.ts";
-import { detectEdit } from "./store.ts";
+import { detectEdit } from "./postLifecycle.ts";
 import { mediaSourceUrl, parseYtDlpInfo } from "./ytdlp.ts";
 import { transcribeFile, transcriptRequestBody } from "./assemblyai.ts";
 import { contentHash } from "./text.ts";

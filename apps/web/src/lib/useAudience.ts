@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { DebateStatus } from "@debate/shared";
 import { audienceDisplay, PRESENCE_INTERVAL_MS } from "./audience";
+import { startPoller, type PollResult } from "./poller";
 import { visitorId } from "./visitor";
 
 export function useAudience(slug: string, status: DebateStatus, startsAt: string | null) {
@@ -12,43 +13,24 @@ export function useAudience(slug: string, status: DebateStatus, startsAt: string
 
   useEffect(() => {
     if (!active) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let controller: AbortController | undefined;
     const id = visitorId();
-    async function heartbeat() {
-      if (stopped || document.hidden) return;
-      controller?.abort();
-      const mine = new AbortController();
-      controller = mine;
-      const timeout = setTimeout(() => mine.abort(), 8000);
-      try {
-        const res = await fetch(`/api/debates/${encodeURIComponent(slug)}/presence`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ visitorId: id }),
-          cache: "no-store",
-          signal: mine.signal,
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        if (!stopped && !mine.signal.aborted && Number.isInteger(data.count) && data.count >= 0 && Number.isFinite(data.now)) {
-          setSample({ slug, count: data.count, skew: data.now - Date.now(), at: Date.now() });
-        }
-      } catch {
-        // Uma falha na presença não interrompe o player nem o feed do debate.
-      } finally {
-        clearTimeout(timeout);
-        if (!stopped && !document.hidden && controller === mine) {
-          timer = setTimeout(heartbeat, PRESENCE_INTERVAL_MS * (0.9 + Math.random() * 0.2));
-        }
+    async function heartbeat(signal: AbortSignal): Promise<PollResult> {
+      const res = await fetch(`/api/debates/${encodeURIComponent(slug)}/presence`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ visitorId: id }),
+        cache: "no-store",
+        signal,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!signal.aborted && Number.isInteger(data.count) && data.count >= 0 && Number.isFinite(data.now)) {
+        setSample({ slug, count: data.count, skew: data.now - Date.now(), at: Date.now() });
       }
+      return { ok: true };
     }
-    const onVisibility = () => {
-      clearTimeout(timer);
-      if (document.hidden) controller?.abort();
-      else void heartbeat();
-    };
+    // Uma falha na presença não interrompe o player nem o feed do debate: segue no mesmo ritmo, sem avisar ninguém.
+    const poller = startPoller({ tick: heartbeat, intervalMs: PRESENCE_INTERVAL_MS, retryMs: PRESENCE_INTERVAL_MS });
     // Ao fechar a aba, avisa o servidor para tirar a presença na hora (best effort).
     const onPageHide = () => {
       // keepalive sobrevive ao fechamento da aba; se falhar, a presença expira sozinha em 90 s.
@@ -59,14 +41,9 @@ export function useAudience(slug: string, status: DebateStatus, startsAt: string
         keepalive: true,
       }).catch(() => {});
     };
-    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onPageHide);
-    void heartbeat();
     return () => {
-      stopped = true;
-      clearTimeout(timer);
-      controller?.abort();
-      document.removeEventListener("visibilitychange", onVisibility);
+      poller.stop();
       window.removeEventListener("pagehide", onPageHide);
     };
   }, [slug, active]);

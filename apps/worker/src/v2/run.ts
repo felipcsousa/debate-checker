@@ -1,15 +1,14 @@
-// Análise v2: o que o script (scripts/analyze-v2.ts) e o LiveV2 (live.ts) usam em comum: ler o debate, planejar,
-// avaliar e gravar turnos, planejar e gravar revisões. Docs: docs/analise-v2.md, 1.5 e 4.4.
+// Análise v2: os planejadores puros que o script (scripts/analyze-v2.ts) e o LiveV2 (live.ts) usam em comum, via sync.ts:
+// quais turnos avaliar, quais viraram órfãos, quais revisões fazer. Docs: docs/analise-v2.md, 1.5 e 4.4.
 // Regra de ouro: NUNCA DELETE em turns nem em claim_reviews (o feed do site é por rev e não sabe apagar):
 // turno que deixou de existir vira status 'obsolete'; revisão desatualizada é sobrescrita por upsert.
+// A regra é interface: toda escrita nessas duas tabelas passa pelo TurnSyncStore (syncStore.ts), que não tem como apagar.
 
 import type pg from "pg";
 import { resolveSpeaker, type Candidate, type SpeakerMaps } from "@debate/shared";
 import { personName } from "../analysis.ts";
 import * as db from "../db.ts";
 import { withRetry } from "../retry.ts";
-import { evaluateTurn } from "./rubric.ts";
-import type { TurnEvaluation } from "./schemas.ts";
 import {
   copyForDuplicate,
   copyV1,
@@ -24,12 +23,15 @@ import {
 } from "./review.ts";
 import type { DraftTurn, TurnSegment } from "./turns.ts";
 
-/** Consulta ao banco com retentativa, pelo pool único de db.ts (o proxy de produção aceita poucas sessões: sem conexões extras). */
+/**
+ * Consulta ao banco com retentativa, pelo pool único de db.ts (o proxy de produção aceita poucas sessões: sem conexões extras).
+ * Para leituras, o resumo e o v2_published do script. Escritas em turns e claim_reviews passam pelo TurnSyncStore (syncStore.ts).
+ */
 export const Q = <R extends pg.QueryResultRow = any>(text: string, params: unknown[] = []) => withRetry(() => db.getPool().query<R>(text, params), { label: "analyze-v2" });
 
 // ---------- leitura ----------
 
-/** Tudo o que a avaliação de turnos precisa de um debate, lido de uma vez. */
+/** Tudo o que a avaliação de turnos precisa de um debate, lido de uma vez (sync.ts, loadRunCtx). */
 export interface RunCtx {
   debate: db.DebateRow;
   candidates: Candidate[];
@@ -41,19 +43,6 @@ export interface RunCtx {
   marks: db.QuestionMarkRow[];
 }
 
-export async function loadSegments(debateId: number): Promise<TurnSegment[]> {
-  return (await Q<TurnSegment>("SELECT id, speaker_label, speaker_override, speaker_ai, speaker_ai_reason, start_ms, end_ms, text FROM segments WHERE debate_id = $1 ORDER BY start_ms, id", [debateId])).rows;
-}
-
-/** `cfg` (debates.v2_live/format_hint) já lido por quem chama evita uma consulta. Consultas em sequência: o pool é pequeno. */
-export async function loadRunCtx(debate: db.DebateRow, cfg?: db.V2Config | null): Promise<RunCtx> {
-  const segments = await loadSegments(debate.id);
-  const maps = await db.getSpeakerMaps(debate.id);
-  const marks = await db.listQuestionMarks(debate.id);
-  const config = cfg !== undefined ? cfg : await db.getV2Config(debate.id);
-  return { debate, candidates: debate.candidates, maps, segments, formatHint: config?.format_hint ?? null, marks };
-}
-
 // ---------- turnos ----------
 
 export interface TurnRow {
@@ -63,10 +52,6 @@ export interface TurnRow {
   end_ms: number;
   segment_ids: number[];
   status: string;
-}
-
-export async function loadTurnRows(debateId: number): Promise<TurnRow[]> {
-  return (await Q<TurnRow>("SELECT id, person, start_ms, end_ms, segment_ids, status FROM turns WHERE debate_id = $1", [debateId])).rows;
 }
 
 export const sameIds = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -114,50 +99,6 @@ export function orphanTurns(stale: readonly TurnRow[], lastClosed: DraftTurn | n
   return stale.filter((e) => e.start_ms <= lastClosed.end_ms);
 }
 
-/** Nunca DELETE: o turno que deixou de existir fica 'obsolete' (o rev sobe e o feed avisa o site). */
-export async function markTurnsObsolete(debateId: number, ids: readonly number[]): Promise<void> {
-  if (!ids.length) return;
-  await Q("UPDATE turns SET status = 'obsolete' WHERE debate_id = $1 AND id = ANY($2::int[]) AND status <> 'obsolete'", [debateId, [...ids]]);
-}
-
-/** Upsert por (debate_id, start_ms): o turno novo com o mesmo início reaproveita a linha (inclusive de um 'obsolete'). */
-export async function saveTurn(
-  debateId: number,
-  d: DraftTurn,
-  ev: Pick<TurnEvaluation, "question" | "quality" | "proposals"> | null,
-  status: "done" | "error",
-): Promise<void> {
-  await Q(
-    `INSERT INTO turns (debate_id, person, segment_ids, start_ms, end_ms, question, quality, proposals, status)
-     VALUES ($1, $2, $3::int[], $4, $5, $6, $7::jsonb, $8::jsonb, $9)
-     ON CONFLICT (debate_id, start_ms) DO UPDATE SET person = EXCLUDED.person, segment_ids = EXCLUDED.segment_ids, end_ms = EXCLUDED.end_ms,
-       question = EXCLUDED.question, quality = EXCLUDED.quality, proposals = EXCLUDED.proposals, status = EXCLUDED.status`,
-    [debateId, d.person, d.segment_ids, d.start_ms, d.end_ms, ev?.question ?? null, ev ? JSON.stringify(ev.quality) : null, JSON.stringify(ev?.proposals ?? []), status],
-  );
-}
-
-/** Avalia um turno com o modelo (usando formato e marcas do editor) e grava como 'done'. Lança se o modelo falhar; null se `beforeSave` descartou. */
-export async function evaluateAndSaveTurn(
-  ctx: RunCtx,
-  d: DraftTurn,
-  opts: { allTurns?: readonly DraftTurn[]; label?: string; signal?: AbortSignal; timeoutMs?: number; retries?: number; beforeSave?: () => Promise<boolean> } = {},
-): Promise<TurnEvaluation | null> {
-  const ev = await evaluateTurn(d, ctx.segments, ctx.maps, ctx.candidates, {
-    debateTitle: ctx.debate.title,
-    formatHint: ctx.formatHint,
-    marks: ctx.marks,
-    allTurns: opts.allTurns,
-    label: opts.label,
-    signal: opts.signal,
-    timeoutMs: opts.timeoutMs,
-    retries: opts.retries,
-  });
-  // o agrupamento pode ter mudado durante a chamada ao modelo: quem chama decide se o resultado ainda vale (false = descarta)
-  if (opts.beforeSave && !(await opts.beforeSave())) return null;
-  await saveTurn(ctx.debate.id, d, ev, "done");
-  return ev;
-}
-
 // ---------- revisões ----------
 
 export interface StoredReview extends ReviewData {
@@ -172,15 +113,7 @@ export interface ReviewState {
   rows: StoredReview[];
 }
 
-export async function loadReviewState(debateId: number): Promise<ReviewState> {
-  const claims = (
-    await Q<ReviewClaim>(
-      `SELECT id, segment_id, start_ms, claim, quote, duplicate_of, status, verdict, explanation, sources, confidence, edited_by_editor
-         FROM claims WHERE debate_id = $1 ORDER BY start_ms, id`,
-      [debateId],
-    )
-  ).rows;
-  const rows = (await Q<StoredReview>("SELECT claim_id, verdict, explanation, sources, confidence, parts, changed, reason FROM claim_reviews WHERE debate_id = $1", [debateId])).rows;
+export function reviewState(claims: ReviewClaim[], rows: StoredReview[]): ReviewState {
   return { claims, plan: planReviews(claims), done: new Map(rows.map(({ claim_id, ...r }) => [claim_id, r])), rows };
 }
 
@@ -198,25 +131,16 @@ export function duplicateReview(p: ReviewPlan, done: ReadonlyMap<number, ReviewD
 /** Já gravada e igual ao que sairia agora? (evita um UPDATE sem efeito, que subiria o rev à toa) */
 export const sameReview = (a: ReviewData | undefined, b: ReviewData): boolean => !!a && a.verdict === b.verdict && a.explanation === b.explanation && a.changed === b.changed && a.reason === b.reason;
 
-/** Upsert por claim_id: a revisão desatualizada é sobrescrita, nunca apagada. */
-export async function saveReview(debateId: number, claimId: number, r: ReviewData): Promise<void> {
-  await Q(
-    `INSERT INTO claim_reviews (claim_id, debate_id, verdict, explanation, sources, confidence, parts, changed, reason)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, $8, $9)
-     ON CONFLICT (claim_id) DO UPDATE SET verdict = EXCLUDED.verdict, explanation = EXCLUDED.explanation, sources = EXCLUDED.sources,
-       confidence = EXCLUDED.confidence, parts = EXCLUDED.parts, changed = EXCLUDED.changed, reason = EXCLUDED.reason`,
-    [claimId, debateId, r.verdict, r.explanation, JSON.stringify(r.sources), r.confidence, JSON.stringify(r.parts), r.changed, r.reason],
-  );
-}
-
 /**
  * Função que produz a revisão de uma checagem (editor copia a v1; regra sem fonte; modelo com as afirmações irmãs).
  * Duplicatas NÃO passam por aqui. `who` resolve o falante da afirmação a partir de segmentos e mapas atuais.
+ * `model` é a chamada ao modelo (padrão: a real; os testes injetam uma roteirizada).
  */
 export function makeReviewer(
   ctx: Pick<RunCtx, "candidates" | "maps" | "segments">,
   claims: readonly ReviewClaim[],
   limits: { timeoutMs?: number; retries?: number } = {},
+  model: typeof reviewWithModel = reviewWithModel,
 ): (p: ReviewPlan, signal?: AbortSignal) => Promise<ReviewData> {
   const segById = new Map(ctx.segments.map((s) => [s.id, s]));
   const who = (c: ReviewClaim) => {
@@ -227,6 +151,6 @@ export function makeReviewer(
     const c = p.claim;
     if (p.kind === "editor") return copyV1(c);
     if (p.kind === "rule") return ruleOnlyReview(c)!;
-    return reviewWithModel(c, who(c), siblingsFor(c, claims).map((claim) => ({ claim, who: who(claim) })), signal, limits);
+    return model(c, who(c), siblingsFor(c, claims).map((claim) => ({ claim, who: who(claim) })), signal, limits);
   };
 }

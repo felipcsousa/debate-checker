@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SupportState } from "./support";
+import { startPoller, type PollResult } from "./poller";
 import { visitorId } from "./visitor";
 
 /** Opção "Ainda não decidi" (igual a lib/support.ts, que importa o Redis e não entra no cliente). */
@@ -82,57 +83,32 @@ export function useSupport(slug: string, active: boolean, ended = false) {
 
   useEffect(() => {
     if (!active) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let controller: AbortController | undefined;
-    async function poll() {
-      if (stopped || document.hidden) return;
-      controller?.abort();
-      const mine = new AbortController();
-      controller = mine;
+    async function tick(signal: AbortSignal): Promise<PollResult> {
       const started = seq.current;
       const startedEpoch = epoch.current;
-      const timeout = setTimeout(() => mine.abort(), 8000);
-      let next = POLL_MS;
-      try {
-        const res = await fetch(`${url}?visitorId=${encodeURIComponent(visitorId())}`, { cache: "no-store", signal: mine.signal });
-        if (res.ok) {
-          const parsed = parse(await res.json());
-          if (!parsed) throw new Error("resposta inválida");
-          if (!stopped && started === seq.current && startedEpoch === epoch.current && inflight.current === 0) {
-            commit(parsed);
-            setStatus("ready");
-          }
-          if (endedRef.current) next = ENDED_MS;
-        } else {
-          // 404/5xx: indisponível; demais (400/403/429...): só sai do "loading".
-          if (!stopped) setStatus((s) => (res.status === 404 || res.status >= 500 || s === "loading" ? "unavailable" : s));
-          next = RETRY_MS;
-        }
-      } catch {
-        // Rede/resposta ruim: mantém o último estado; sem nenhum, o módulo fica "indisponível".
-        if (!stopped && !mine.signal.aborted) {
-          setStatus((s) => (s === "loading" ? "unavailable" : s));
-          next = RETRY_MS;
-        }
-      } finally {
-        clearTimeout(timeout);
-        if (!stopped && !document.hidden && controller === mine) timer = setTimeout(poll, next * (0.9 + Math.random() * 0.2));
+      const res = await fetch(`${url}?visitorId=${encodeURIComponent(visitorId())}`, { cache: "no-store", signal });
+      if (!res.ok) {
+        // 404/5xx: indisponível; demais (400/403/429...): só sai do "loading".
+        if (!signal.aborted) setStatus((s) => (res.status === 404 || res.status >= 500 || s === "loading" ? "unavailable" : s));
+        return { ok: false };
       }
+      const parsed = parse(await res.json());
+      if (!parsed) throw new Error("resposta inválida");
+      if (signal.aborted) return { ok: false };
+      if (started === seq.current && startedEpoch === epoch.current && inflight.current === 0) {
+        commit(parsed);
+        setStatus("ready");
+      }
+      return { ok: true, next: endedRef.current ? ENDED_MS : undefined };
     }
-    const onVisibility = () => {
-      clearTimeout(timer);
-      if (document.hidden) controller?.abort();
-      else void poll();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    void poll();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      controller?.abort();
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
+    const poller = startPoller({
+      tick,
+      intervalMs: POLL_MS,
+      retryMs: RETRY_MS,
+      // Rede, resposta ruim ou timeout de 8 s: mantém o último estado; sem nenhum, o módulo fica "indisponível".
+      onFailure: () => setStatus((s) => (s === "loading" ? "unavailable" : s)),
+    });
+    return () => poller.stop();
   }, [url, active, commit]);
 
   useEffect(() => {

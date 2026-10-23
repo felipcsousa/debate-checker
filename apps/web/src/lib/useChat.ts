@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { visitorId } from "./visitor";
 import type { ChatMessage } from "./chat";
+import { startPoller, type PollResult } from "./poller";
 
 export type { ChatMessage };
 /* Só o tipo vem de lib/chat.ts (importa o Redis: valores de lá não podem entrar no bundle do cliente). */
@@ -84,67 +85,42 @@ export function useChat(slug: string, active: boolean) {
 
   useEffect(() => {
     if (!active) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let controller: AbortController | undefined;
-    async function poll() {
-      if (stopped || document.hidden) return;
-      controller?.abort();
-      const mine = new AbortController();
-      controller = mine;
-      const timeout = setTimeout(() => mine.abort(), 8000);
+    async function tick(signal: AbortSignal): Promise<PollResult> {
       // Muito tempo fora: o servidor só devolve as 50 últimas, então emendar deixaria um buraco.
       const fresh = lastOk.current > 0 && Date.now() - lastOk.current > STALE_MS;
       const after = fresh ? 0 : lastId.current;
-      let next = POLL_MS;
-      try {
-        const res = await fetch(`${url}?after=${after}`, { cache: "no-store", signal: mine.signal });
-        if (res.ok) {
-          const data = (await res.json()) as { messages?: unknown; deleted?: unknown; open?: unknown };
-          if (!Array.isArray(data.messages)) throw new Error("resposta inválida");
-          if (stopped) return;
-          const incoming = data.messages.filter(isMsg);
-          const deleted = new Set(Array.isArray(data.deleted) ? data.deleted.filter((n): n is number => Number.isInteger(n)) : []);
-          // Leitura do zero: lastId vale só o que chegou agora (ou 0).
-          let top = fresh ? 0 : lastId.current;
-          for (const m of incoming) top = Math.max(top, m.id);
-          lastId.current = top;
-          setMessages((prev) => merge(fresh ? [] : prev, incoming, deleted));
-          if (typeof data.open === "boolean") {
-            openRef.current = data.open;
-            setOpen(data.open);
-          }
-          setStatus("ready");
-          lastOk.current = Date.now();
-          if (openRef.current === false) next = ENDED_MS;
-        } else {
-          // 404/5xx: indisponível; demais (400/403/429...): só sai do "loading".
-          if (!stopped) setStatus((s) => (res.status === 404 || res.status >= 500 || s === "loading" ? "unavailable" : s));
-          next = RETRY_MS;
-        }
-      } catch {
-        if (!stopped && !mine.signal.aborted) {
-          setStatus((s) => (s === "loading" ? "unavailable" : s));
-          next = RETRY_MS;
-        }
-      } finally {
-        clearTimeout(timeout);
-        if (!stopped && !document.hidden && controller === mine) timer = setTimeout(poll, next);
+      const res = await fetch(`${url}?after=${after}`, { cache: "no-store", signal });
+      if (!res.ok) {
+        // 404/5xx: indisponível; demais (400/403/429...): só sai do "loading".
+        if (!signal.aborted) setStatus((s) => (res.status === 404 || res.status >= 500 || s === "loading" ? "unavailable" : s));
+        return { ok: false };
       }
+      const data = (await res.json()) as { messages?: unknown; deleted?: unknown; open?: unknown };
+      if (!Array.isArray(data.messages)) throw new Error("resposta inválida");
+      if (signal.aborted) return { ok: false };
+      const incoming = data.messages.filter(isMsg);
+      const deleted = new Set(Array.isArray(data.deleted) ? data.deleted.filter((n): n is number => Number.isInteger(n)) : []);
+      // Leitura do zero: lastId vale só o que chegou agora (ou 0).
+      let top = fresh ? 0 : lastId.current;
+      for (const m of incoming) top = Math.max(top, m.id);
+      lastId.current = top;
+      setMessages((prev) => merge(fresh ? [] : prev, incoming, deleted));
+      if (typeof data.open === "boolean") {
+        openRef.current = data.open;
+        setOpen(data.open);
+      }
+      setStatus("ready");
+      lastOk.current = Date.now();
+      return { ok: true, next: openRef.current === false ? ENDED_MS : undefined };
     }
-    const onVisibility = () => {
-      clearTimeout(timer);
-      if (document.hidden) controller?.abort();
-      else void poll();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    void poll();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      controller?.abort();
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
+    const poller = startPoller({
+      tick,
+      intervalMs: POLL_MS,
+      retryMs: RETRY_MS,
+      // Rede, resposta ruim ou timeout de 8 s: sem nenhuma leitura ainda, o módulo fica "indisponível".
+      onFailure: () => setStatus((s) => (s === "loading" ? "unavailable" : s)),
+    });
+    return () => poller.stop();
   }, [url, active]);
 
   const send = useCallback(

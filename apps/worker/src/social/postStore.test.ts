@@ -1,101 +1,10 @@
 // Teste de contrato do PostStore: o mesmo conjunto roda no adapter em memória e no Postgres (este só com TEST_DATABASE_URL).
 import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import type { PostMedia, PostMetrics, PostStatus } from "@debate/shared";
-import { closePool, getPool } from "../db.ts";
-import { recreateTestDatabase, skipWithoutTestDb } from "../testDb.ts";
-import { createMemoryPostStore } from "./postStore.memory.ts";
-import { createPgPostStore, RETRY_BACKOFF_S, type PostStore } from "./postStore.ts";
+import type { PostMedia, PostMetrics } from "@debate/shared";
+import { ADAPTERS, type Harness } from "./postStore.harness.ts";
+import { RETRY_BACKOFF_S } from "./postStore.ts";
 import type { PostRow } from "./types.ts";
-
-interface Seed {
-  status?: PostStatus;
-  attempts?: number;
-  source?: "collector" | "editor";
-  text?: string;
-  content_hash?: string | null;
-  followers?: number | null;
-}
-
-/** O que o teste precisa além do PostStore: montar a tabela, ler uma linha e envelhecer a última mudança. */
-interface Harness {
-  store: PostStore;
-  insert(s?: Seed): Promise<number>;
-  get(id: number): Promise<PostRow>;
-  age(id: number, seconds: number): Promise<void>;
-  addPerson(id: string, name: string, role: string | null): Promise<void>;
-}
-
-const PERSON = "fulano";
-
-function memoryHarness(): Harness {
-  const store = createMemoryPostStore();
-  return {
-    store,
-    async insert(s = {}) {
-      return store.insert({ person_id: PERSON, url: "https://exemplo.org/p", ...s }).id;
-    },
-    async get(id) {
-      const r = store.get(id);
-      assert.ok(r, `post ${id} não existe`);
-      return r;
-    },
-    async age(id, seconds) {
-      store.age(id, seconds);
-    },
-    async addPerson(id, name, role) {
-      store.addPerson(id, name, role);
-    },
-  };
-}
-
-async function pgHarness(): Promise<Harness> {
-  // o pool usa DATABASE_URL: só segue se recreateTestDatabase já o apontou para o banco de teste
-  assert.ok(process.env.TEST_DATABASE_URL && process.env.DATABASE_URL === process.env.TEST_DATABASE_URL, "DATABASE_URL não é o banco de teste");
-  const db = getPool();
-  await db.query("TRUNCATE social_posts, social_accounts, people RESTART IDENTITY CASCADE");
-  await db.query("INSERT INTO people (id, name) VALUES ($1, 'Fulano')", [PERSON]);
-  let n = 0;
-  return {
-    store: createPgPostStore(),
-    async insert(s = {}) {
-      n++;
-      let account: number | null = null;
-      if (s.followers !== undefined) {
-        const a = await db.query<{ id: number }>("INSERT INTO social_accounts (person_id, platform, handle, followers) VALUES ($1, 'bluesky', $2, $3) RETURNING id", [PERSON, `conta-${n}`, s.followers]);
-        account = a.rows[0]!.id;
-      }
-      const r = await db.query<{ id: number }>(
-        `INSERT INTO social_posts (account_id, person_id, platform, external_id, url, text, content_hash, source, status, attempts)
-         VALUES ($1, $2, 'bluesky', $3, 'https://exemplo.org/p', $4, $5, $6, $7, $8) RETURNING id`,
-        [account, PERSON, `ext-${n}`, s.text ?? "", s.content_hash ?? null, s.source ?? "collector", s.status ?? "new", s.attempts ?? 0],
-      );
-      return r.rows[0]!.id;
-    },
-    async get(id) {
-      const r = await db.query<PostRow>("SELECT p.*, a.followers FROM social_posts p LEFT JOIN social_accounts a ON a.id = p.account_id WHERE p.id = $1", [id]);
-      assert.ok(r.rows[0], `post ${id} não existe`);
-      return r.rows[0];
-    },
-    async age(id, seconds) {
-      // o gatilho bump_rev regrava updated_at em todo UPDATE: desligado só para envelhecer a linha
-      await db.query("ALTER TABLE social_posts DISABLE TRIGGER social_posts_rev");
-      try {
-        await db.query("UPDATE social_posts SET updated_at = updated_at - make_interval(secs => $2) WHERE id = $1", [id, seconds]);
-      } finally {
-        await db.query("ALTER TABLE social_posts ENABLE TRIGGER social_posts_rev");
-      }
-    },
-    async addPerson(id, name, role) {
-      await db.query("INSERT INTO people (id, name, role) VALUES ($1, $2, $3)", [id, name, role]);
-    },
-  };
-}
-
-const ADAPTERS: { name: string; skip?: string; setup?: () => Promise<void>; teardown?: () => Promise<void>; fresh: () => Harness | Promise<Harness> }[] = [
-  { name: "memória", fresh: memoryHarness },
-  { name: "Postgres", skip: skipWithoutTestDb, setup: () => recreateTestDatabase(), teardown: closePool, fresh: pgHarness },
-];
 
 const ids = (rows: PostRow[]) => rows.map((r) => r.id);
 

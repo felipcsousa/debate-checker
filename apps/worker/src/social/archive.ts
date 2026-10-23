@@ -2,7 +2,7 @@
 // snapshot; falha deixa NULL e a tentativa se repete no máximo uma vez. Se o web.archive.org falha, o archive.today é tentado
 // em seguida (automático; `SOCIAL_ARCHIVE_TODAY=0` desliga).
 import { errMsg, log } from "../log.ts";
-import * as store from "./store.ts";
+import { createPgPostLifecycle, type PostLifecycle } from "./postLifecycle.ts";
 
 const ORIGIN = "https://web.archive.org";
 const SNAPSHOT = /^https:\/\/web\.archive\.org\/web\/\d{8,}/;
@@ -293,10 +293,10 @@ export interface ArchiveDeps {
 const queued = <T>(service: ArchiveService, fn: () => Promise<T>, signal?: AbortSignal, priority = 0) =>
   serviceQueue(service).run(fn, { signal, priority });
 
-const realDeps = (): ArchiveDeps => ({
+const realDeps = (posts: PostLifecycle): ArchiveDeps => ({
   save: (u, s) => queued("web.archive.org", () => saveToArchive(u, s), s),
   saveToday: archiveTodayEnabled() ? (u, s) => queued("archive.today", () => saveToArchiveToday(u, s), s) : null,
-  setArchiveUrl: store.setArchiveUrl,
+  setArchiveUrl: (id, url) => posts.setArchiveUrl(id, url),
   retryDelayMs: 60_000,
 });
 
@@ -304,7 +304,7 @@ const realDeps = (): ArchiveDeps => ({
  * Uma tentativa e, se falhar, mais uma depois de `retryDelayMs`. Em cada tentativa, se o web.archive.org não confirma, tenta o
  * archive.today. Só grava com um snapshot real. true = gravou.
  */
-export async function archiveWithRetry(post: { id: number; url: string }, signal?: AbortSignal, deps: ArchiveDeps = realDeps()): Promise<boolean> {
+export async function archiveWithRetry(post: { id: number; url: string }, signal?: AbortSignal, deps: ArchiveDeps = realDeps(createPgPostLifecycle())): Promise<boolean> {
   for (let attempt = 1; attempt <= 2; attempt++) {
     if (signal?.aborted) return false;
     try {
@@ -397,12 +397,12 @@ export interface RearchiveDeps {
   state: Map<number, RearchiveState>;
 }
 
-export function defaultRearchiveDeps(): RearchiveDeps {
+export function defaultRearchiveDeps(posts: PostLifecycle = createPgPostLifecycle()): RearchiveDeps {
   return {
-    list: store.listUnarchivedPosts,
+    list: (windowDays, limit) => posts.listUnarchived(windowDays, limit),
     save: (u, s, p) => queued("web.archive.org", () => saveToArchive(u, s, fetch, REARCHIVE_TIMEOUT_MS), s, p),
     saveToday: archiveTodayEnabled() ? (u, s, p) => queued("archive.today", () => saveToArchiveToday(u, s, fetch, REARCHIVE_TIMEOUT_MS), s, p) : null,
-    setArchiveUrl: store.setArchiveUrl,
+    setArchiveUrl: (id, url) => posts.setArchiveUrl(id, url),
     now: Date.now,
     state: rearchiveState,
   };
@@ -448,9 +448,9 @@ const pending = new Map<number, Promise<unknown>>();
 const stopAll = new AbortController();
 
 /** Dispara o arquivamento sem esperar. Um post não é arquivado duas vezes ao mesmo tempo. */
-export function archiveInBackground(post: { id: number; url: string }, signal?: AbortSignal): void {
+export function archiveInBackground(post: { id: number; url: string }, signal?: AbortSignal, posts: PostLifecycle = createPgPostLifecycle()): void {
   if (pending.has(post.id)) return;
-  const p = archiveWithRetry(post, signal ? AbortSignal.any([signal, stopAll.signal]) : stopAll.signal).finally(() => pending.delete(post.id));
+  const p = archiveWithRetry(post, signal ? AbortSignal.any([signal, stopAll.signal]) : stopAll.signal, realDeps(posts)).finally(() => pending.delete(post.id));
   pending.set(post.id, p);
 }
 

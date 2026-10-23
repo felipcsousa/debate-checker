@@ -1,11 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  STALE_BASE,
   canPublish,
+  checkMerge,
+  checkMergePair,
+  checkReopen,
   isHttpUrl,
+  parseBase,
   parseFields,
   pickSlug,
-  reachOf,
+  engagementOf,
   slugifyTitle,
   splitHighlight,
   transition,
@@ -205,14 +210,56 @@ test("slugifyTitle e pickSlug", () => {
   assert.equal(pickSlug("a", new Set(["a", "a-2"])), "a-3");
 });
 
-test("splitHighlight e reachOf", () => {
+test("splitHighlight e engagementOf", () => {
   assert.deepEqual(splitHighlight("Eu disse que o PIB cresceu muito.", "o pib cresceu"), [
     { text: "Eu disse que ", hit: false },
     { text: "o PIB cresceu", hit: true },
     { text: " muito.", hit: false },
   ]);
   assert.deepEqual(splitHighlight("abc", "zzz"), [{ text: "abc", hit: false }]);
-  assert.equal(reachOf({ views: 1000, likes: 5 }), 1000);
-  assert.equal(reachOf({ likes: 5, shares: 2, comments: 1 }), 8);
-  assert.equal(reachOf(null), 0);
+  assert.equal(engagementOf({ views: 1000, likes: 5 }), 1000);
+  assert.equal(engagementOf({ likes: 5, shares: 2, comments: 1 }), 8);
+  assert.equal(engagementOf(null), 0);
+});
+
+test("parseBase: sha1 em hex; ausente só passa quando não é exigida", () => {
+  const h = "a".repeat(40);
+  assert.deepEqual(parseBase(h, true), { ok: true, base: h });
+  assert.deepEqual(parseBase(undefined, false), { ok: true });
+  assert.deepEqual(parseBase(null, false), { ok: true });
+  for (const bad of [undefined, null]) assert.equal(parseBase(bad, true).ok, false);
+  for (const bad of ["", "xyz", "A".repeat(40), "a".repeat(39), 123, {}]) {
+    const r = parseBase(bad, false);
+    assert.deepEqual(r, { ok: false, error: "base inválida." });
+  }
+});
+
+test("checkReopen: sem ocorrência não reabre (422)", () => {
+  assert.equal(checkReopen(0)?.status, 422);
+  assert.equal(checkReopen(1), null);
+  assert.equal(checkReopen(7), null);
+});
+
+test("checkMergePair: origem e destino precisam ser diferentes (400)", () => {
+  assert.equal(checkMergePair(3, 3)?.status, 400);
+  assert.equal(checkMergePair(3, 4), null);
+});
+
+test("checkMerge: 404, base velha, estado da origem, dono e destino descartado", () => {
+  const tri = { status: "triage", assignee: null } as const;
+  const chk = { status: "checking", assignee: "Ana" } as const;
+  assert.equal(checkMerge(undefined, tri, ana, true)?.status, 404);
+  assert.equal(checkMerge(tri, undefined, ana, true)?.status, 404);
+  // a base velha vale antes das regras de estado, como nas ações da redação
+  assert.equal(checkMerge(chk, tri, beto, false), STALE_BASE);
+  assert.equal(checkMerge({ status: "review", assignee: "Ana" }, tri, ana, true)?.status, 409);
+  assert.equal(checkMerge({ status: "published", assignee: null }, tri, ana, true)?.status, 409);
+  assert.equal(checkMerge({ status: "discarded", assignee: null }, tri, ana, true)?.status, 409);
+  assert.equal(checkMerge(tri, { status: "discarded", assignee: null }, ana, true)?.status, 409);
+  assert.equal(checkMerge(chk, tri, beto, true)?.status, 403);
+  assert.match(checkMerge(chk, tri, beto, true)!.error, /Ana/);
+  assert.equal(checkMerge(chk, tri, ana, true), null);
+  assert.equal(checkMerge(chk, tri, chefe, true), null);
+  assert.equal(checkMerge(tri, chk, beto, true), null); // triagem: qualquer editor; destino em checagem serve
+  assert.equal(checkMerge(tri, { status: "published", assignee: null }, ana, true), null);
 });

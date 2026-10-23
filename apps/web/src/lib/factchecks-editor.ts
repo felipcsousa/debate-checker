@@ -1,33 +1,28 @@
 /**
- * Acesso a dados da redação: fila, mesa de checagem, transições, junção e painel.
- * As regras de negócio moram em factcheck-flow.ts (pura); aqui só se lê, trava, grava e registra o evento.
+ * Ciclo da checagem: fila, mesa, ações da redação (applyAction), junção (mergeFactChecks) e painel.
+ * As regras moram em factcheck-flow.ts (puras); o que depende do banco (trava, gravação, evento, slug único) passa por um
+ * FactCheckStore (factcheck-store.ts), que os testes trocam pelo adapter em memória. Fila e painel seguem em SQL direto.
  */
-import { createHash } from "node:crypto";
-import type { PoolClient } from "pg";
-import {
-  FACT_STATUSES,
-  PLATFORMS,
-  videoSeconds,
-  type FactCheck,
-  type FactCheckEvent,
-  type FactStatus,
-  type Person,
-} from "@debate/shared";
-import { withClient, query } from "./db";
+import { FACT_STATUSES, PLATFORMS, type FactCheck, type FactStatus } from "@debate/shared";
+import { query } from "./db";
 import {
   REV_REQUIRED,
-  ownsCheck,
+  STALE_BASE,
+  checkMerge,
+  checkMergePair,
+  checkReopen,
+  parseBase,
   pickSlug,
   slugifyTitle,
-  stable,
   transition,
   type Actor,
   type FactAction,
-  type FlowSet,
   type FlowState,
+  type Rejection,
 } from "./factcheck-flow";
+import { createPgFactCheckStore, editorialHash, type Detail, type FactCheckRow, type FactCheckStore, type FactCheckTx } from "./factcheck-store";
 
-type Row = Record<string, unknown>;
+type Row = FactCheckRow;
 
 // ---------------------------------------------------------------------------
 // Fila
@@ -49,6 +44,8 @@ export interface QueueCard extends FactCheck {
   person_name: string | null;
   person_color: string | null;
   occurrence_count: number;
+  /** A `base` que a junção devolve: a versão desta checagem que a fila mostrou. */
+  editorial_hash: string;
   lead: {
     quote: string;
     platform: string | null;
@@ -171,7 +168,7 @@ export async function listQueue(f: QueueFilters) {
   const truncated = f.sinceRev !== undefined && items.length >= limit;
   const maxRev = truncated ? Number((items[items.length - 1] as Row).rev) : Number(meta[0].max_rev);
   const result: { items: QueueCard[]; counts: Record<FactStatus, number>; max_rev: number; topics?: string[] } = {
-    items: items as unknown as QueueCard[],
+    items: items.map((r) => ({ ...r, editorial_hash: editorialHash(r) })) as unknown as QueueCard[],
     counts,
     max_rev: maxRev,
   };
@@ -186,85 +183,11 @@ export async function listQueue(f: QueueFilters) {
 // Mesa de checagem
 // ---------------------------------------------------------------------------
 
-export interface DeskOccurrence {
-  id: number;
-  quote: string;
-  said_at: string | null;
-  match_score: number | null;
-  platform: string | null;
-  url: string | null;
-  text: string | null;
-  transcript: string | null;
-  archive_url: string | null;
-  metrics: Record<string, unknown> | null;
-  media: unknown[] | null;
-  posted_at: string | null;
-  deleted_at: string | null;
-  edited_at: string | null;
-  debate_slug: string | null;
-  debate_title: string | null;
-  /** Id da fala no debate; o link da mesa é /d/<slug>?c=<id>. */
-  debate_claim_id: number | null;
-  /** Posição da fala no vídeo do debate, em segundos. */
-  debate_seconds: number | null;
-}
+export { editorialHash, type DeskOccurrence, type Detail } from "./factcheck-store";
 
-export interface Detail {
-  fact_check: FactCheck;
-  /** Impressão digital das colunas editoriais. O cliente a devolve em `base`; só mudança nelas conta como conflito. */
-  editorial_hash: string;
-  person: Pick<Person, "id" | "name" | "party" | "color" | "photo_url"> | null;
-  occurrences: DeskOccurrence[];
-  events: FactCheckEvent[];
-}
+const defaultStore = createPgFactCheckStore();
 
-/**
- * Hash das colunas que a redação edita ou que decidem quem pode agir (claim, topic, verdict, headline,
- * explanation, sources, assignee, reviewer, status). Mexer só em ai_*, priority, checkworthiness ou harm
- * (o worker faz isso o tempo todo) não muda o hash, então não vira 409.
- */
-export function editorialHash(r: Row): string {
-  const cols = ["claim", "topic", "verdict", "headline", "explanation", "sources", "assignee", "reviewer", "status"];
-  return createHash("sha1")
-    .update(stable(cols.map((k) => r[k] ?? null)))
-    .digest("hex");
-}
-
-export async function getDetail(id: number, c?: PoolClient): Promise<Detail | null> {
-  const run = <T extends Row>(text: string, params: unknown[]) => (c ? c.query<T>(text, params).then((r) => r.rows) : query<T>(text, params));
-  const fcs = await run(`SELECT * FROM fact_checks WHERE id = $1`, [id]);
-  if (!fcs[0]) return null;
-  const fc = fcs[0] as unknown as FactCheck;
-  const people = fc.person_id ? await run(`SELECT id, name, party, color, photo_url FROM people WHERE id = $1`, [fc.person_id]) : [];
-  const occ = await run(
-    `SELECT o.id, o.quote, o.said_at, o.match_score,
-            COALESCE(sp.platform, CASE WHEN o.debate_claim_id IS NOT NULL THEN 'debate' END) AS platform,
-            sp.url, sp.text, sp.transcript, sp.archive_url, sp.metrics, sp.media,
-            COALESCE(sp.posted_at, o.said_at) AS posted_at, sp.deleted_at, sp.edited_at,
-            o.debate_claim_id, d.slug AS debate_slug, d.title AS debate_title, d.offset_s, cl.start_ms
-     FROM claim_occurrences o
-     LEFT JOIN social_posts sp ON sp.id = o.post_id
-     LEFT JOIN claims cl ON cl.id = o.debate_claim_id
-     LEFT JOIN debates d ON d.id = cl.debate_id
-     WHERE o.fact_check_id = $1
-     ORDER BY COALESCE(sp.posted_at, o.said_at, o.created_at), o.id`,
-    [id],
-  );
-  const events = await run(`SELECT * FROM fact_check_events WHERE fact_check_id = $1 ORDER BY id DESC`, [id]);
-  return {
-    fact_check: fc,
-    editorial_hash: editorialHash(fcs[0]),
-    person: (people[0] as Detail["person"]) ?? null,
-    occurrences: occ.map((r) => {
-      const { offset_s, start_ms, ...rest } = r as Row & { offset_s: number | null; start_ms: number | null };
-      return {
-        ...(rest as unknown as DeskOccurrence),
-        debate_seconds: start_ms != null ? videoSeconds(Number(start_ms), { offset_s: Number(offset_s ?? 0) }) : null,
-      };
-    }),
-    events: events as unknown as FactCheckEvent[],
-  };
-}
+export const getDetail = (id: number): Promise<Detail | null> => defaultStore.detail(id);
 
 // ---------------------------------------------------------------------------
 // Transições
@@ -274,9 +197,24 @@ export type ActionResult =
   | { ok: true; detail: Detail }
   | { ok: false; status: number; error: string; current?: Detail | null };
 
-const SET_COLS = ["status", "assignee", "reviewer", "discard_reason", "ai_status", "ai_error", "claim", "topic", "verdict", "headline", "explanation"] as const;
+/** Recusa dentro da unidade de trabalho: lançar desfaz o que ela já gravou; quem chamou a transforma em ActionResult. */
+class Rejected extends Error {
+  constructor(readonly rejection: Rejection) {
+    super(rejection.error);
+  }
+}
 
-function rowToState(r: Row): FlowState {
+const reject = (r: Rejection): never => {
+  throw new Rejected(r);
+};
+
+/** Fecha o resultado de uma unidade que recusou. O 409 leva a versão atual, lida depois do rollback. */
+async function refused(store: FactCheckStore, e: Rejected, id: number): Promise<ActionResult> {
+  const { status, error } = e.rejection;
+  return { ok: false, status, error, current: status === 409 ? await store.detail(id) : undefined };
+}
+
+function rowToState(r: FactCheckRow): FlowState {
   return {
     status: r.status as FactStatus,
     assignee: (r.assignee as string | null) ?? null,
@@ -290,24 +228,9 @@ function rowToState(r: Row): FlowState {
   };
 }
 
-async function uniqueSlug(c: PoolClient, id: number, headline: string | null): Promise<string> {
+async function uniqueSlug(tx: FactCheckTx, id: number, headline: string | null): Promise<string> {
   const base = slugifyTitle(headline ?? "") || `checagem-${id}`;
-  const { rows } = await c.query<{ slug: string }>(
-    `SELECT slug FROM fact_checks WHERE slug = $1 OR slug LIKE $2 ESCAPE '\\'`,
-    [base, `${base.replace(/[\\%_]/g, (m) => `\\${m}`)}-%`],
-  );
-  return pickSlug(base, new Set(rows.map((r) => r.slug)));
-}
-
-async function insertEvent(c: PoolClient, fcId: number, actor: string, ev: { kind: string; note: string | null; diff: unknown; public: boolean }) {
-  await c.query(`INSERT INTO fact_check_events (fact_check_id, actor, kind, note, diff, public) VALUES ($1, $2, $3, $4, $5::jsonb, $6)`, [
-    fcId,
-    actor,
-    ev.kind,
-    ev.note,
-    ev.diff == null ? null : JSON.stringify(ev.diff),
-    ev.public,
-  ]);
+  return pickSlug(base, new Set(await tx.takenSlugs(base)));
 }
 
 export async function applyAction(
@@ -315,19 +238,16 @@ export async function applyAction(
   action: FactAction,
   actor: Actor,
   body: { base?: unknown; fields?: unknown; note?: unknown },
+  store: FactCheckStore = defaultStore,
 ): Promise<ActionResult> {
-  let base: string | undefined;
-  if (body.base !== undefined && body.base !== null) {
-    if (typeof body.base !== "string" || !/^[0-9a-f]{40}$/.test(body.base)) return { ok: false, status: 400, error: "base inválida." };
-    base = body.base;
-  } else if (REV_REQUIRED.has(action)) {
-    return { ok: false, status: 400, error: "Informe a base (editorial_hash) da versão que você leu." };
-  }
+  const parsed = parseBase(body.base, REV_REQUIRED.has(action));
+  if (!parsed.ok) return { ok: false, status: 400, error: parsed.error };
 
   for (let attempt = 0; ; attempt++) {
     try {
-      return await withClient((c) => runAction(c, id, action, actor, base, body));
+      return await store.run((tx) => runAction(tx, id, action, actor, parsed.base, body));
     } catch (e) {
+      if (e instanceof Rejected) return refused(store, e, id);
       // Duas publicações simultâneas escolheram o mesmo slug: tenta de novo com a lista atualizada.
       if ((e as { code?: string }).code === "23505" && action === "publish" && attempt < 3) continue;
       throw e;
@@ -336,126 +256,79 @@ export async function applyAction(
 }
 
 async function runAction(
-  c: PoolClient,
+  tx: FactCheckTx,
   id: number,
   action: FactAction,
   actor: Actor,
   base: string | undefined,
   body: { fields?: unknown; note?: unknown },
 ): Promise<ActionResult> {
-  await c.query("BEGIN");
-  try {
-    const { rows } = await c.query<Row>(`SELECT * FROM fact_checks WHERE id = $1 FOR UPDATE`, [id]);
-    const row = rows[0];
-    if (!row) {
-      await c.query("ROLLBACK");
-      return { ok: false, status: 404, error: "Checagem não encontrada." };
-    }
-    // Conflito só se mudou algo editorial. O 409 vale para as ações de REV_REQUIRED; as demais conferem o estado na transição.
-    if (base !== undefined && REV_REQUIRED.has(action) && editorialHash(row) !== base) {
-      await c.query("ROLLBACK");
-      return {
-        ok: false,
-        status: 409,
-        error: "Outra pessoa alterou esta checagem antes de você. Nada foi sobrescrito.",
-        current: await getDetail(id),
-      };
-    }
-    if (action === "reopen" && row.status === "discarded") {
-      const { rows: occ } = await c.query<{ n: number }>(`SELECT count(*) AS n FROM claim_occurrences WHERE fact_check_id = $1`, [id]);
-      if (Number(occ[0].n) === 0) {
-        await c.query("ROLLBACK");
-        return { ok: false, status: 422, error: "Não dá para reabrir: a checagem não tem nenhuma ocorrência." };
-      }
-    }
-    const result = transition(rowToState(row), action, actor, { fields: body.fields, note: body.note });
-    if (!result.ok) {
-      await c.query("ROLLBACK");
-      return { ok: false, status: result.status, error: result.error, current: result.status === 409 ? await getDetail(id) : undefined };
-    }
-
-    const sets: string[] = [];
-    const vals: unknown[] = [];
-    const set = result.set as FlowSet & Record<string, unknown>;
-    for (const col of SET_COLS) {
-      if (col in set) {
-        vals.push(set[col]);
-        sets.push(`${col} = $${vals.length}`);
-      }
-    }
-    if (set.sources !== undefined) {
-      vals.push(JSON.stringify(set.sources));
-      sets.push(`sources = $${vals.length}::jsonb`);
-    }
-    if (result.needsSlug && !row.slug) {
-      vals.push(await uniqueSlug(c, id, (set.headline as string | undefined) ?? (row.headline as string | null)));
-      sets.push(`slug = $${vals.length}`);
-    }
-    if (result.setPublishedAt) sets.push(`published_at = COALESCE(published_at, now())`);
-    if (sets.length) {
-      vals.push(id);
-      await c.query(`UPDATE fact_checks SET ${sets.join(", ")} WHERE id = $${vals.length}`, vals);
-    }
-    if (result.event) await insertEvent(c, id, actor.name, result.event);
-    const detail = await getDetail(id, c);
-    await c.query("COMMIT");
-    return { ok: true, detail: detail! };
-  } catch (e) {
-    await c.query("ROLLBACK").catch(() => {});
-    throw e;
+  const [row] = await tx.lock([id]);
+  if (!row) return reject({ status: 404, error: "Checagem não encontrada." });
+  // Conflito só se mudou algo editorial. O 409 vale para as ações de REV_REQUIRED; as demais conferem o estado na transição.
+  if (base !== undefined && REV_REQUIRED.has(action) && editorialHash(row) !== base) return reject(STALE_BASE);
+  if (action === "reopen" && row.status === "discarded") {
+    const blocked = checkReopen(await tx.countOccurrences(id));
+    if (blocked) return reject(blocked);
   }
+  const result = transition(rowToState(row), action, actor, { fields: body.fields, note: body.note });
+  if (!result.ok) return reject({ status: result.status, error: result.error });
+
+  const slug = result.needsSlug && !row.slug ? await uniqueSlug(tx, id, (result.set.headline as string | undefined) ?? (row.headline as string | null)) : undefined;
+  await tx.update(id, { set: result.set, slug, stampPublishedAt: result.setPublishedAt });
+  if (result.event) await tx.insertEvent(id, actor.name, result.event);
+  return { ok: true, detail: (await tx.detail(id))! };
 }
 
 // ---------------------------------------------------------------------------
 // Juntar com outra checagem
 // ---------------------------------------------------------------------------
 
-export async function mergeFactChecks(sourceId: number, targetId: number, actor: Actor): Promise<ActionResult> {
-  if (sourceId === targetId) return { ok: false, status: 400, error: "Escolha outra checagem para juntar." };
-  return withClient(async (c) => {
-    await c.query("BEGIN");
-    try {
-      const { rows } = await c.query<Row>(`SELECT * FROM fact_checks WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`, [[sourceId, targetId]]);
+/**
+ * Junta a origem à de destino. Como as ações que mudam texto, exige a `base` (editorial_hash) da ORIGEM que o editor viu;
+ * se ela mudou, 409 com a versão atual. Devolve o detalhe do destino.
+ */
+export async function mergeFactChecks(
+  sourceId: number,
+  targetId: number,
+  actor: Actor,
+  body: { base?: unknown } = {},
+  store: FactCheckStore = defaultStore,
+): Promise<ActionResult> {
+  const same = checkMergePair(sourceId, targetId);
+  if (same) return { ok: false, status: same.status, error: same.error };
+  const parsed = parseBase(body.base, true);
+  if (!parsed.ok) return { ok: false, status: 400, error: parsed.error };
+
+  try {
+    return await store.run(async (tx) => {
+      const rows = await tx.lock([sourceId, targetId]);
       const src = rows.find((r) => r.id === sourceId);
       const tgt = rows.find((r) => r.id === targetId);
-      const fail = async (status: number, error: string): Promise<ActionResult> => {
-        await c.query("ROLLBACK");
-        return { ok: false, status, error, current: status === 409 ? await getDetail(sourceId) : undefined };
-      };
-      if (!src || !tgt) return fail(404, "Checagem não encontrada.");
-      if (src.status !== "triage" && src.status !== "checking") return fail(409, "Só dá para juntar checagens em triagem ou em checagem.");
-      if (src.status === "checking" && !ownsCheck({ assignee: src.assignee as string | null }, actor)) {
-        return fail(403, `${src.assignee ?? "Outra pessoa"} está com esta checagem.`);
-      }
-      if (tgt.status === "discarded") return fail(409, "A checagem de destino foi descartada.");
+      const blocked = checkMerge(src && rowToState(src), tgt && rowToState(tgt), actor, !!src && editorialHash(src) === parsed.base);
+      if (blocked) return reject(blocked);
 
-      const moved = await c.query(`UPDATE claim_occurrences SET fact_check_id = $1 WHERE fact_check_id = $2`, [targetId, sourceId]);
-      const n = moved.rowCount ?? 0;
-      await c.query(
-        `UPDATE fact_checks SET status = 'discarded', discard_reason = $2, assignee = NULL, reviewer = NULL WHERE id = $1`,
-        [sourceId, `Juntada com a checagem #${targetId}`],
-      );
-      await c.query(`UPDATE fact_checks SET priority = GREATEST(priority, $2) WHERE id = $1`, [targetId, src.priority]);
-      await insertEvent(c, sourceId, actor.name, {
+      const n = await tx.moveOccurrences(sourceId, targetId);
+      await tx.update(sourceId, { set: { status: "discarded", discard_reason: `Juntada com a checagem #${targetId}`, assignee: null, reviewer: null } });
+      await tx.raisePriority(targetId, src!.priority as number);
+      await tx.insertEvent(sourceId, actor.name, {
         kind: "merged",
         note: `Juntada com a checagem #${targetId}: ${n} ocorrência(s) movida(s).`,
         diff: { into: targetId, moved: n },
         public: false,
       });
-      await insertEvent(c, targetId, actor.name, {
+      await tx.insertEvent(targetId, actor.name, {
         kind: "merged",
         note: `Recebeu ${n} ocorrência(s) da checagem #${sourceId}.`,
         diff: { from: sourceId, moved: n },
         public: false,
       });
-      const detail = await getDetail(targetId, c);
-      await c.query("COMMIT");
-      return { ok: true, detail: detail! };
-    } catch (e) {
-      await c.query("ROLLBACK").catch(() => {});
-      throw e;
-    }
-  });
+      return { ok: true, detail: (await tx.detail(targetId))! };
+    });
+  } catch (e) {
+    if (e instanceof Rejected) return refused(store, e, sourceId);
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -9,6 +9,7 @@ import type { PostMedia, PostMetrics, PostStatus } from "@debate/shared";
 import { errMsg, log } from "../log.ts";
 import { extractPostClaims } from "./extract.ts";
 import { createClaimMemory, type ClaimMemory } from "./memory.ts";
+import { createPgPostLifecycle, type PostLifecycle } from "./postLifecycle.ts";
 import { createPgPostStore, type PostPatch, type PostStore } from "./postStore.ts";
 import { transcribeFile } from "./assemblyai.ts";
 import { contentHash } from "./text.ts";
@@ -129,7 +130,7 @@ export interface PostQueueDeps {
 export const DEFAULT_AUDIO_DIR = path.join(os.tmpdir(), "debates-social-audio");
 
 /** As dependências de produção: Postgres, yt-dlp, AssemblyAI e o modelo de extração. */
-export function defaultQueueDeps(): PostQueueDeps {
+export function defaultQueueDeps(lifecycle: PostLifecycle = createPgPostLifecycle()): PostQueueDeps {
   return {
     posts: createPgPostStore(),
     memory: createClaimMemory(),
@@ -137,7 +138,7 @@ export function defaultQueueDeps(): PostQueueDeps {
     ytdlpAudio,
     transcribeFile,
     extract: (input, signal) => extractPostClaims(input, undefined, signal),
-    requestArchive: archiveInBackground,
+    requestArchive: (post, signal) => archiveInBackground(post, signal, lifecycle),
     audioDir: DEFAULT_AUDIO_DIR,
     env: process.env,
     now: Date.now,
