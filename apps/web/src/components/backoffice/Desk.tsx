@@ -574,7 +574,14 @@ function DiffSummary({ diff, kind }: { diff: Record<string, unknown> | null; kin
   if (kind === "published" && typeof diff === "object") {
     return diff.self_published ? <span className="bo-ev-diff">Publicada pela mesma pessoa que checou (chefe).</span> : <span className="bo-ev-diff">Checou: {String(diff.assignee)}. Revisou e publicou: {String(diff.reviewer)}.</span>;
   }
-  const keys = Object.keys(diff).filter((k) => k in FIELD_LABEL);
+  // o worker de redes grava ai_checked com o resultado ({ verdict, sources: n, parts: n }), não com pares [antes, depois]
+  if (kind === "ai_checked") {
+    const v = typeof diff.verdict === "string" ? VERDICT_LABEL[diff.verdict as Verdict] : undefined;
+    const n = typeof diff.sources === "number" ? diff.sources : null;
+    if (!v && n === null) return null;
+    return <span className="bo-ev-diff">{v ? `veredito da IA: ${v}. ` : ""}{n !== null ? `${n} fonte(s).` : ""}</span>;
+  }
+  const keys = Object.keys(diff).filter((k) => k in FIELD_LABEL && Array.isArray(diff[k]) && (diff[k] as unknown[]).length === 2);
   if (keys.length === 0) return null;
   return (
     <span className="bo-ev-diff">
