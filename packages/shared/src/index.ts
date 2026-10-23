@@ -84,6 +84,8 @@ export interface Debate {
   v2_published?: boolean;
   /** v2 calculada ao vivo pelo worker (turnos e revisões durante a transmissão). */
   v2_live?: boolean;
+  /** O debate rodou com o método v1: o histórico v1 (seletor v1/v2, "O que mudou") continua público só nele. */
+  v1_history: boolean;
   /** formato do debate em texto livre (dica para a rubrica); só no feed do editor */
   format_hint?: string | null;
   rev: number;

@@ -1,0 +1,557 @@
+/* ==========================================================================
+   /metodologia, modo leitura: medida de 65–75ch, índice lateral fixo no desktop (faixa no celular),
+   e quatro visualizações que explicam o método: barra de pesos, régua de evasão, critérios de proposta
+   (concreto × vago) e etapas numeradas. Classes mt-*; só tokens --pv-*.
+   ========================================================================== */
+
+.mt-wrap {
+  --mt-top: 56px; /* altura do cabeçalho fixo, para o índice e as âncoras */
+  padding-bottom: 48px;
+}
+@media (max-width: 719px) {
+  .mt-wrap {
+    --mt-top: 90px; /* no celular o cabeçalho tem duas linhas (marca e seções) */
+  }
+}
+.mt-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.mt-head {
+  padding: 48px 0 28px;
+  border-bottom: 1px solid var(--pv-rule);
+}
+.mt-h1 {
+  font-family: var(--sans);
+  font-size: clamp(34px, 5vw, 56px);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+}
+.mt-lede {
+  max-width: 62ch;
+  margin-top: 16px;
+  font-size: 18px;
+  line-height: 1.55;
+  color: var(--pv-ink-2);
+  text-wrap: pretty;
+}
+
+.mt-layout {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  gap: 48px;
+  align-items: start;
+}
+
+/* ------------------------------ índice ------------------------------ */
+
+.mt-toc {
+  position: sticky;
+  top: calc(var(--mt-top) + 24px);
+  padding-top: 32px;
+}
+.mt-toc ol {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  border-top: 1px solid var(--pv-rule);
+}
+.mt-toc a {
+  display: block;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--pv-rule);
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--pv-ink-3);
+  text-decoration: none;
+}
+.mt-toc a:hover {
+  background: var(--pv-surface);
+  color: var(--pv-ink);
+}
+.mt-toc a:focus-visible {
+  outline: 2px solid var(--pv-strong);
+  outline-offset: -2px;
+}
+.mt-toc a[aria-current="location"] {
+  background: var(--pv-surface-2);
+  color: var(--pv-ink);
+  font-weight: 800;
+  box-shadow: inset 2px 0 0 var(--pv-strong);
+}
+
+/* ------------------------------ texto ------------------------------ */
+
+.mt-article {
+  min-width: 0;
+  max-width: 72ch;
+  padding-top: 8px;
+}
+.mt-section {
+  margin-top: 48px;
+  scroll-margin-top: calc(var(--mt-top) + 16px);
+}
+.mt-section > h2 {
+  padding-top: 14px;
+  margin-bottom: 16px;
+  border-top: 2px solid var(--pv-strong);
+  font-family: var(--sans);
+  font-size: clamp(24px, 3vw, 30px);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.mt-sub {
+  margin: 28px 0 8px;
+  font-family: var(--sans);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.mt-section > p,
+.mt-defs,
+.mt-bullets {
+  font-size: 17px;
+  line-height: 1.7;
+  color: var(--pv-ink);
+}
+.mt-section > p + p,
+.mt-section > p + .mt-note {
+  margin-top: 14px;
+}
+.mt-section p a,
+.mt-section li a {
+  text-decoration: underline;
+}
+.mt-section q {
+  font-family: var(--serif);
+  font-size: 1.04em;
+  font-style: italic;
+}
+.mt-defs,
+.mt-bullets {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+  padding-left: 20px;
+  list-style: disc;
+}
+.mt-defs b {
+  font-family: var(--sans);
+  font-weight: 800;
+}
+
+/* Aviso: nota no fluxo, não modal. */
+.mt-note {
+  padding: 12px 14px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: var(--pv-r);
+  background: var(--pv-surface);
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--pv-ink-2);
+}
+
+/* ------------------------------ etapas numeradas ------------------------------ */
+
+.mt-steps {
+  margin: 22px 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: mt-step;
+  border-top: 1px solid var(--pv-rule);
+}
+.mt-steps li {
+  position: relative;
+  padding: 14px 0 14px 56px;
+  border-bottom: 1px solid var(--pv-rule);
+  counter-increment: mt-step;
+}
+.mt-steps li::before {
+  content: counter(mt-step);
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 40px;
+  font-family: var(--sans);
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--pv-ink-3);
+}
+.mt-steps h3 {
+  font-family: var(--sans);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.mt-steps p {
+  margin-top: 4px;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--pv-ink-2);
+}
+
+/* ------------------------------ pesos ------------------------------ */
+
+/* Cada métrica tem um tom neutro próprio (--mt-i de 0 a 5): cor é reservada a candidatos e vereditos. */
+.mt-weights,
+.mt-ruler {
+  margin: 22px 0;
+  padding: 14px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: var(--pv-r);
+  background: var(--pv-surface);
+}
+.mt-weights figcaption,
+.mt-ruler figcaption {
+  margin-bottom: 10px;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--pv-ink-3);
+}
+.mt-weightbar,
+.mt-bands {
+  display: flex;
+  gap: 1px;
+  list-style: none;
+  padding: 0;
+  background: var(--pv-rule-2);
+  border: 1px solid var(--pv-rule-2);
+}
+.mt-weightbar li,
+.mt-bands li {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-basis: 0;
+  min-width: 0;
+  height: 44px;
+  background: color-mix(in srgb, var(--pv-ink) calc(8% + var(--mt-i) * 4%), var(--pv-surface));
+  font-family: var(--sans);
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--pv-ink);
+}
+.mt-weightkey {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 10px;
+  list-style: none;
+  padding: 0;
+  font-size: 13.5px;
+  color: var(--pv-ink-2);
+}
+.mt-weightkey li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mt-weightkey i,
+.mt-bandlist dt i {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--pv-rule-2);
+  background: color-mix(in srgb, var(--pv-ink) calc(8% + var(--mt-i) * 4%), var(--pv-surface));
+}
+
+.mt-table {
+  width: 100%;
+  margin: 22px 0;
+  border-collapse: collapse;
+  border-top: 2px solid var(--pv-strong);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.mt-table th,
+.mt-table td {
+  padding: 12px 12px 12px 0;
+  border-bottom: 1px solid var(--pv-rule);
+  text-align: left;
+  vertical-align: top;
+}
+.mt-table thead th {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--pv-ink-3);
+}
+.mt-table tbody th {
+  width: 150px;
+  font-family: var(--sans);
+  font-weight: 800;
+}
+.mt-table td {
+  color: var(--pv-ink-2);
+}
+.mt-table .mt-num {
+  width: 64px;
+  text-align: right;
+  padding-right: 20px;
+  font-family: var(--sans);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--pv-ink);
+}
+.mt-pct {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--pv-ink-3);
+}
+
+/* ------------------------------ régua de evasão ------------------------------ */
+
+.mt-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--pv-ink-3);
+}
+/* A régua cobre 11 pontos (0 a 10): cada faixa ocupa o espaço dos pontos que contém. */
+.mt-ruler .mt-bands li {
+  font-size: 14px;
+  white-space: nowrap;
+}
+.mt-bandlist {
+  display: grid;
+  margin-top: 12px;
+  border-top: 1px solid var(--pv-rule);
+}
+.mt-bandlist > div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--pv-rule);
+}
+.mt-bandlist dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.mt-bandlist dd {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--pv-ink-2);
+}
+
+/* ------------------------------ critérios de proposta ------------------------------ */
+
+.mt-criteria {
+  margin: 22px 0;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: var(--pv-r);
+  overflow: hidden;
+}
+.mt-crow {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr) minmax(0, 1fr);
+  border-top: 1px solid var(--pv-rule);
+}
+.mt-crow:first-child {
+  border-top: 0;
+}
+.mt-crow > span {
+  padding: 12px 14px;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.mt-crow > span + span {
+  border-left: 1px solid var(--pv-rule);
+}
+.mt-chead > span {
+  padding-block: 8px;
+  background: var(--pv-surface);
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--pv-ink-3);
+}
+.mt-cname {
+  font-family: var(--sans);
+  font-weight: 800;
+}
+.mt-good q {
+  color: var(--pv-ink);
+}
+.mt-vague q,
+.mt-vague em {
+  color: var(--pv-ink-3);
+}
+.mt-vague em {
+  font-family: var(--serif);
+}
+.mt-tag {
+  display: none;
+  margin-bottom: 2px;
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--pv-ink-3);
+}
+
+/* ------------------------------ vereditos e histórico ------------------------------ */
+
+.mt-verdicts {
+  margin-top: 8px;
+  border-top: 1px solid var(--pv-rule);
+}
+.mt-changes {
+  display: grid;
+  margin: 8px 0 22px;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--pv-rule);
+}
+.mt-changes li {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--pv-rule);
+}
+.mt-changes h4 {
+  font-family: var(--sans);
+  font-size: 17px;
+  font-weight: 800;
+}
+.mt-changes p {
+  margin-top: 4px;
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: var(--pv-ink-2);
+}
+.mt-section > .fc-actions {
+  margin-top: 22px;
+}
+
+/* ------------------------------ celular e tablet ------------------------------ */
+
+@media (max-width: 960px) {
+  .mt-layout {
+    display: block;
+  }
+  /* Abaixo do cabeçalho fica a faixa do índice (~43px). */
+  .mt-section {
+    scroll-margin-top: calc(var(--mt-top) + 60px);
+  }
+  /* Índice vira faixa rolável, colada abaixo do cabeçalho. */
+  .mt-toc {
+    top: var(--mt-top);
+    z-index: 5;
+    margin-inline: calc(-1 * var(--hm-gutter));
+    padding: 0;
+    background: var(--pv-bg);
+    border-bottom: 1px solid var(--pv-rule);
+  }
+  .mt-toc ol {
+    display: flex;
+    overflow-x: auto;
+    border-top: 0;
+    padding-inline: var(--hm-gutter);
+    scrollbar-width: none;
+  }
+  .mt-toc ol::-webkit-scrollbar {
+    display: none;
+  }
+  .mt-toc a {
+    flex: none;
+    padding: 12px 12px;
+    border-bottom: 0;
+    white-space: nowrap;
+  }
+  .mt-toc a[aria-current="location"] {
+    box-shadow: inset 0 -2px 0 var(--pv-strong);
+  }
+}
+
+@media (max-width: 640px) {
+  .mt-head {
+    padding-top: 28px;
+  }
+  .mt-lede {
+    font-size: 16.5px;
+  }
+  .mt-section > p,
+  .mt-defs,
+  .mt-bullets {
+    font-size: 16.5px;
+  }
+  .mt-steps li {
+    padding-left: 44px;
+  }
+  .mt-steps li::before {
+    font-size: 24px;
+    width: 32px;
+  }
+
+  /* Tabela de pesos vira lista: nome e peso na primeira linha, descrição abaixo. */
+  .mt-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .mt-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-bottom: 1px solid var(--pv-rule);
+    padding: 10px 0;
+  }
+  .mt-table th,
+  .mt-table td {
+    border-bottom: 0;
+    padding: 0;
+  }
+  .mt-table tbody th {
+    width: auto;
+  }
+  .mt-table .mt-num {
+    width: auto;
+    padding: 0;
+    text-align: right;
+  }
+  .mt-table td:last-child {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+  }
+
+  .mt-bandlist > div {
+    grid-template-columns: 78px minmax(0, 1fr);
+  }
+  .mt-ruler .mt-bands li {
+    font-size: 12.5px;
+  }
+
+  /* Concreto × vago: o critério ocupa a linha e os dois exemplos ficam lado a lado, com rótulo. */
+  .mt-chead {
+    display: none;
+  }
+  .mt-crow {
+    grid-template-columns: 1fr 1fr;
+  }
+  .mt-cname {
+    grid-column: 1 / -1;
+    border-bottom: 1px solid var(--pv-rule);
+    padding-bottom: 8px;
+  }
+  .mt-tag {
+    display: block;
+  }
+}

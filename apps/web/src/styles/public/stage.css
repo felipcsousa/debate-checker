@@ -35,11 +35,14 @@
   min-height: 0;
 }
 .pv-stagecol {
+  /* Altura que o vídeo deixa para o resto: cabeçalho, placar, faixa do último trecho e o trilho,
+     para o trilho caber na primeira dobra (1366×768). Vídeo e trilho usam a mesma largura. */
+  --pv-stage-reserve: 430px;
   min-width: 0;
   padding: 20px var(--pv-pad) 0;
 }
 .pv-stage {
-  width: min(100%, calc((100dvh - 330px) * 16 / 9));
+  width: min(100%, calc((100dvh - var(--pv-stage-reserve)) * 16 / 9));
   min-width: min(100%, 480px);
   margin: 0 auto;
 }
@@ -99,34 +102,32 @@
   max-width: 100%;
   padding: 6px 6px 6px 12px;
   border-radius: 999px;
-  background: rgba(16, 16, 14, 0.84);
-  color: #f4f3ee;
+  background: color-mix(in srgb, var(--pv-bg) 92%, transparent);
+  color: var(--pv-ink);
   font-size: 13px;
   font-weight: 550;
   line-height: 1.3;
-  box-shadow: 0 4px 16px -6px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--pv-shadow);
   pointer-events: auto;
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
 }
 .pv-cdo-chip b {
   font-weight: 750;
-  color: #fff;
+  color: var(--pv-ink);
 }
 .pv-cdo-dot {
   width: 7px;
   height: 7px;
   flex: none;
   border-radius: 50%;
-  background: #ff5b4f;
+  background: var(--pv-live);
 }
 .pv-cdo-when {
   padding-left: 8px;
-  border-left: 1px solid rgba(255, 255, 255, 0.28);
-  color: rgba(244, 243, 238, 0.86);
+  border-left: 1px solid var(--pv-rule-2);
+  color: var(--pv-ink-2);
 }
 .pv-cdo-when span {
-  color: rgba(244, 243, 238, 0.66);
+  color: var(--pv-ink-3);
 }
 .pv-cdo-x {
   display: inline-grid;
@@ -136,11 +137,11 @@
   flex: none;
   border: 0;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.12);
-  color: #f4f3ee !important;
+  background: var(--pv-sunken);
+  color: var(--pv-ink) !important;
 }
 .pv-cdo-x:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: var(--pv-rule-2);
 }
 
 /* ------------------------------ falando agora ------------------------------ */
@@ -267,12 +268,9 @@
   border: 0;
   border-radius: 999px;
   background: var(--pv-live);
-  color: #fff;
+  color: var(--pv-bg);
   font-size: 12.5px;
   font-weight: 750;
-}
-:root[data-theme="dark"] .pv-golive {
-  color: #1a0503;
 }
 .pv-golive:hover {
   filter: brightness(1.08);

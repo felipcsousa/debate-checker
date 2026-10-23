@@ -16,8 +16,8 @@
     "l label r"
     "bars bars bars";
   align-items: end;
-  gap: 6px 12px;
-  padding: 12px 0 14px;
+  gap: 7px 12px;
+  padding: 11px 0 12px;
   border-bottom: 1px solid var(--pv-rule);
 }
 .pv-mval {
@@ -33,15 +33,17 @@
   text-align: right;
 }
 .pv-mval b {
-  font-size: 22px;
-  font-weight: 500;
+  font-family: var(--pv-display);
+  font-size: 26px;
+  font-weight: 600;
   line-height: 1;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
   color: var(--pv-ink-2);
   font-variant-numeric: tabular-nums lining-nums;
 }
+/* quem lidera a métrica: nota em peso cheio e na cor do candidato */
 .pv-mval.is-lead b {
-  font-weight: 650;
+  font-weight: var(--pv-num-weight);
   color: var(--cand-ink);
 }
 .pv-mval small {
@@ -58,23 +60,49 @@
   align-self: center;
 }
 .pv-mlabel span {
-  font-size: 13.5px;
-  font-weight: 650;
+  font-family: var(--pv-display);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   line-height: 1.25;
 }
 .pv-mlabel small {
   font-size: 11.5px;
   color: var(--pv-ink-3);
 }
+/* peso da métrica na nota: número e uma barrinha proporcional ao maior peso */
+.pv-weight {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pv-weight b {
+  font-weight: 800;
+  color: var(--pv-ink-2);
+}
+.pv-weight::after {
+  content: "";
+  display: block;
+  width: 56px;
+  height: 3px;
+  background: linear-gradient(to right, var(--pv-ink-3) var(--w, 0%), var(--pv-rule) 0);
+}
+.pv-mlabel.is-row .pv-weight {
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 6px;
+}
 .pv-mbars {
   grid-area: bars;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 3px;
+  gap: 2px;
 }
 .pv-half {
   display: block;
-  height: 6px;
+  height: 10px;
   background: var(--pv-sunken);
   overflow: hidden;
 }
@@ -88,28 +116,81 @@
 .pv-half.is-l .pv-half-fill {
   transform-origin: right;
 }
+/* tempo de fala: mm:ss alinhado à direita, tabular, e a fatia proporcional do tempo */
 .pv-speak {
-  border-bottom: 0;
+  display: grid;
+  gap: 0;
+  padding-top: 12px;
 }
-.pv-speakbar {
-  grid-area: bars;
+.pv-speak-head {
   display: flex;
-  gap: 3px;
-  height: 6px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 6px;
 }
-.pv-speakbar span {
+.pv-speak-head span {
+  font-family: var(--pv-display);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.pv-speak-head small {
+  font-size: 11.5px;
+  color: var(--pv-ink-3);
+}
+.pv-speak-row {
+  display: grid;
+  grid-template-columns: minmax(0, 9em) minmax(0, 1fr) 4ch auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid var(--pv-rule);
+  font-size: 13px;
+}
+.pv-speak-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--cand-ink);
+  font-weight: 700;
+}
+.pv-speak-track {
   display: block;
-  flex-basis: 0;
+  height: 10px;
+  background: var(--pv-sunken);
+}
+.pv-speak-track span {
+  display: block;
+  height: 100%;
   background: var(--cand);
-  transition: flex-grow 0.6s var(--pv-ease);
+  transform-origin: left;
+  transition: transform 0.6s var(--pv-ease);
+}
+.pv-speak-pct {
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--pv-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.pv-speak-time {
+  min-width: 5ch;
+  text-align: right;
+  font-family: var(--pv-display);
+  font-size: 16px;
+  font-weight: var(--pv-num-weight);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pv-mrow-multi {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 12px 0;
   border-bottom: 1px solid var(--pv-rule);
 }
 .pv-mlabel.is-row {
+  grid-area: auto; /* a área "label" é da grade do duelo; aqui é uma linha comum */
   justify-items: start;
   text-align: left;
   grid-auto-flow: column;
@@ -119,7 +200,7 @@
 }
 .pv-mm {
   display: grid;
-  grid-template-columns: minmax(0, 8em) minmax(0, 1fr) 3ch auto;
+  grid-template-columns: minmax(0, 8em) minmax(48px, 1fr) 3ch minmax(0, auto);
   align-items: center;
   gap: 10px;
   font-size: 13px;
@@ -132,7 +213,7 @@
   font-weight: 600;
 }
 .pv-mm-track {
-  height: 6px;
+  height: 10px;
   background: var(--pv-sunken);
 }
 .pv-mm-track span {
@@ -142,6 +223,8 @@
 }
 .pv-mm b {
   text-align: right;
+  font-family: var(--pv-display);
+  font-weight: var(--pv-num-weight);
   font-variant-numeric: tabular-nums;
 }
 .pv-mm small {
@@ -156,14 +239,14 @@
   max-height: min(86dvh, 820px);
   padding: 0;
   border: 1px solid var(--pv-rule-2);
-  border-radius: 16px;
+  border-radius: var(--pv-r);
   background: var(--pv-surface);
   color: var(--pv-ink);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--pv-shadow-lg);
   font-family: var(--sans);
 }
 .pv-modal::backdrop {
-  background: rgba(15, 15, 14, 0.5);
+  background: rgba(0, 0, 0, 0.55);
 }
 .pv-modal-box {
   display: flex;
@@ -179,10 +262,10 @@
   border-bottom: 1px solid var(--pv-rule);
 }
 .pv-modal-box h2 {
-  font-family: var(--serif);
-  font-size: 23px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
+  font-family: var(--pv-display);
+  font-size: 22px;
+  font-weight: var(--pv-head-weight);
+  letter-spacing: var(--pv-head-track);
   line-height: 1.2;
 }
 .pv-modal-body {
@@ -196,10 +279,15 @@
 }
 .pv-modal-body h3 {
   margin-top: 8px;
-  font-family: var(--serif);
-  font-size: 18px;
-  font-weight: 650;
+  font-family: var(--pv-display);
+  font-size: 16px;
+  font-weight: var(--pv-head-weight);
+  letter-spacing: var(--pv-head-track);
   color: var(--pv-ink);
+}
+.pv-how-more {
+  padding-top: 4px;
+  border-top: 1px solid var(--pv-rule);
 }
 .pv-how-table {
   width: 100%;
@@ -275,10 +363,8 @@
   gap: 8px 14px;
 }
 .pv-ver-label {
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 700;
   color: var(--pv-ink-3);
 }
 .pv-ver-changes {
@@ -315,8 +401,7 @@
   gap: 4px;
   padding: 10px 14px;
   border: 1px solid var(--pv-rule);
-  border-left: 4px solid var(--cand);
-  border-radius: 10px;
+  border-top: 3px solid var(--cand);
   background: var(--pv-surface-2);
 }
 .pv-chg-name {
@@ -333,7 +418,8 @@
   color: var(--pv-ink-3);
 }
 .pv-chg-big {
-  font-family: var(--serif);
+  font-family: var(--pv-display);
+  font-weight: var(--pv-num-weight);
   font-size: 24px;
   color: var(--pv-ink);
 }
@@ -376,8 +462,7 @@
   gap: 6px;
   padding: 10px 12px 10px 14px;
   border: 1px solid var(--pv-rule);
-  border-left: 4px solid var(--cand, var(--pv-rule-2));
-  border-radius: 10px;
+  border-top: 3px solid var(--cand, var(--pv-rule-2));
   background: var(--pv-surface-2);
 }
 .pv-chg-head {
@@ -428,10 +513,8 @@
 }
 .pv-chg-sub {
   margin-top: 4px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 700;
   color: var(--pv-ink-3);
 }
 .pv-chg-props {

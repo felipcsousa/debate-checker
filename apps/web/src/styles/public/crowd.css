@@ -160,12 +160,13 @@
 }
 .pv-sup-fill {
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: 0;
+  transform-origin: left;
   z-index: -1;
-  background: color-mix(in srgb, var(--cand) 15%, transparent);
-}
-:root[data-theme="dark"] .pv-sup-fill {
   background: color-mix(in srgb, var(--cand) 24%, transparent);
+}
+:root[data-theme="light"] .pv-sup-fill {
+  background: color-mix(in srgb, var(--cand) 15%, transparent);
 }
 .pv .pv-sup-opt.is-undec .pv-sup-fill {
   background: var(--pv-sunken);
@@ -334,8 +335,8 @@
 .pv-chat-msg.is-pix {
   margin-inline: -8px;
   padding: 5px 8px;
-  border-left: 3px solid var(--pv-pix);
-  border-radius: 0 6px 6px 0;
+  border: 1px solid color-mix(in srgb, var(--pv-pix) 45%, transparent);
+  border-radius: 6px;
   background: var(--pv-pix-bg);
 }
 .pv-chat-pix {
@@ -402,8 +403,7 @@
   min-width: 0;
   overflow: hidden;
   padding: 5px 8px 7px;
-  border-left: 3px solid var(--pv-pix);
-  border-radius: 0 6px 6px 0;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--pv-pix) 15%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--pv-pix) 30%, transparent);
   color: var(--pv-ink-2);
@@ -687,7 +687,7 @@
   box-shadow: var(--pv-shadow-lg);
 }
 .pv .pv-pixdlg::backdrop {
-  background: rgba(10, 10, 8, 0.5);
+  background: rgba(0, 0, 0, 0.55);
 }
 .pv-pixdlg-in {
   display: grid;
@@ -857,7 +857,7 @@
     animation-delay: -0.6s;
   }
   .pv-sup-fill {
-    transition: width 0.5s var(--pv-ease);
+    transition: transform 0.5s var(--pv-ease);
   }
   .pv-sup-bar i {
     transition: flex-grow 0.5s var(--pv-ease);

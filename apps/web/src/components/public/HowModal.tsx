@@ -8,7 +8,18 @@ import { METRICS_V2 } from "@/lib/score-v2";
 import { AI_NOTICE } from "../Shared";
 import { IconClose, VerdictSeal } from "./ui";
 
-export function HowModal({ open, onClose, version = "1" }: { open: boolean; onClose: () => void; version?: "1" | "2" }) {
+export function HowModal({
+  open,
+  onClose,
+  version = "1",
+  versions = false,
+}: {
+  open: boolean;
+  onClose: () => void;
+  version?: "1" | "2";
+  /** o debate tem as duas versões à escolha (seletor): só então o título distingue "revisado" */
+  versions?: boolean;
+}) {
   const v2 = version === "2";
   const ref = useRef<HTMLDialogElement>(null);
   const opener = useRef<Element | null>(null);
@@ -44,7 +55,7 @@ export function HowModal({ open, onClose, version = "1" }: { open: boolean; onCl
     >
       <div className="pv-modal-box">
         <header>
-          <h2 id="pv-how-title">{v2 ? "Como calculamos o placar revisado" : "Como calculamos o placar"}</h2>
+          <h2 id="pv-how-title">{v2 && versions ? "Como calculamos o placar revisado" : "Como calculamos o placar"}</h2>
           <button type="button" className="pv-iconbtn" onClick={onClose} aria-label="Fechar">
             <IconClose size={18} />
           </button>
@@ -53,7 +64,7 @@ export function HowModal({ open, onClose, version = "1" }: { open: boolean; onCl
           {v2 ? (
             <>
               <p>
-                A versão revisada lê o debate por <b>turnos</b>: tudo o que o candidato disse em resposta a uma pergunta, até a
+                {versions ? "A versão revisada lê" : "O placar lê"} o debate por <b>turnos</b>: tudo o que o candidato disse em resposta a uma pergunta, até a
                 vez passar, recebe uma nota só. A nota do debate (0 a 100) é uma média ponderada de seis métricas. Quando uma
                 métrica ainda não tem dados, ela sai da conta e os pesos dos demais são reajustados. Cada turno pesa pela
                 duração (de 5 s a 180 s) e 20 s fictícios de nota 50 (de respeito, 100) puxam poucos turnos para o meio.
@@ -120,7 +131,7 @@ export function HowModal({ open, onClose, version = "1" }: { open: boolean; onCl
                 de novo. O tempo de fala soma todas as falas do candidato.
               </p>
               <p>
-                A manchete só aponta um líder quando os dois primeiros têm ao menos 3 turnos avaliados. Diferença pequena é
+                A manchete só aponta um líder quando os dois primeiros colocados têm ao menos 3 turnos avaliados. Diferença pequena é
                 empate técnico: menos de 3 pontos, ou mais quando há poucos turnos (10 dividido pela raiz do número de turnos
                 do que tem menos).
               </p>
@@ -165,7 +176,7 @@ export function HowModal({ open, onClose, version = "1" }: { open: boolean; onCl
                 placar se recalcula. O tempo de fala soma todas as falas do candidato, avaliadas ou não.
               </p>
               <p>
-                A manchete só aponta um líder quando os dois primeiros têm ao menos 3 falas avaliadas. Diferença pequena é empate
+                A manchete só aponta um líder quando os dois primeiros colocados têm ao menos 3 falas avaliadas. Diferença pequena é empate
                 técnico: menos de 3 pontos, ou mais quando há poucas falas (10 dividido pela raiz do número de falas do que tem
                 menos).
               </p>
@@ -182,6 +193,11 @@ export function HowModal({ open, onClose, version = "1" }: { open: boolean; onCl
             ))}
           </ul>
           <p className="pv-how-ai">{AI_NOTICE} O placar é uma leitura automática e não representa a opinião de ninguém.</p>
+          <p className="pv-how-more">
+            <a className="pv-link" href="/metodologia#placar">
+              Metodologia completa
+            </a>
+          </p>
           <p className="pv-how-credits">
             Fotos dos candidatos via Wikimedia Commons: Lula, por Palácio do Planalto (
             <a href="https://creativecommons.org/licenses/by/2.0/deed.pt-br" target="_blank" rel="noopener noreferrer">

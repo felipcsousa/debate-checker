@@ -65,8 +65,8 @@ export async function POST(req: Request) {
 
   try {
     const rows = await query(
-      `INSERT INTO debates (slug, title, youtube_id, globo_id, player_mode, watch_url, source_url, source_start_s, candidates)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb) RETURNING ${DEBATE_COLS}`,
+      `INSERT INTO debates (slug, title, youtube_id, globo_id, player_mode, watch_url, source_url, source_start_s, candidates, v2_live, v2_published)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, true, true) RETURNING ${DEBATE_COLS}`,
       [slug, title, youtube_id, globo_id, player_mode, watch_url ?? null, source_url ?? null, source_start_s, JSON.stringify(candidates)],
     );
     rememberSlug(slug);

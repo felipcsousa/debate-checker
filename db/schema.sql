@@ -108,6 +108,25 @@ ALTER TABLE debates ADD COLUMN IF NOT EXISTS v2_live boolean NOT NULL DEFAULT fa
 -- Formato do debate em texto livre (blocos, regras), escrito pelo editor; vai como dica para a rubrica.
 ALTER TABLE debates ADD COLUMN IF NOT EXISTS format_hint text;
 
+-- A v2 é o padrão: debate novo já nasce com a v2 calculada ao vivo e publicada (o editor ainda pode desligar).
+-- Roda a cada migração; só afeta linhas inseridas depois.
+ALTER TABLE debates ALTER COLUMN v2_live SET DEFAULT true;
+ALTER TABLE debates ALTER COLUMN v2_published SET DEFAULT true;
+-- v1_history: o debate rodou com o método v1; o histórico v1 (seletor v1/v2, "O que mudou") continua público só nele.
+-- Bloco de uma vez só (roda quando a coluna ainda não existe): os debates já encerrados ficam com o histórico v1
+-- e os que ainda não terminaram (idle, live, stopping) passam a rodar e publicar a v2 desde já.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name = 'debates' AND column_name = 'v1_history'
+  ) THEN
+    ALTER TABLE debates ADD COLUMN v1_history boolean NOT NULL DEFAULT false;
+    UPDATE debates SET v1_history = true WHERE status = 'ended';
+    UPDATE debates SET v2_live = true, v2_published = true WHERE status <> 'ended';
+  END IF;
+END $$;
+
 -- Player da Globo (g1/Globoplay): ID numérico do vídeo ou da live. Quando a transmissão não está no YouTube.
 ALTER TABLE debates ADD COLUMN IF NOT EXISTS globo_id text;
 -- Qual player a página usa: auto (Globo → YouTube → segunda tela), globo, youtube ou none (segunda tela, sem vídeo).

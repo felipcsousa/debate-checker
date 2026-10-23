@@ -788,15 +788,15 @@ function SettingsForm({ debate, onSave }: { debate: Debate; onSave: (b: Record<s
         <label className="check">
           <input type="checkbox" checked={v2Live} disabled={toggling !== null} onChange={(e) => void toggle("v2_live", e.target.checked)} />
           <span>
-            v2 ao vivo
-            <small>O worker avalia os turnos e revisa as checagens durante a transmissão. Salva na hora.</small>
+            Análise v2 ao vivo
+            <small>Debates novos já nascem com a v2 calculada: o worker avalia os turnos e revisa as checagens durante a transmissão. Desligue só em caso de problema. Salva na hora.</small>
           </span>
         </label>
         <label className="check">
           <input type="checkbox" checked={v2Pub} disabled={toggling !== null} onChange={(e) => void toggle("v2_published", e.target.checked)} />
           <span>
-            Publicar v2
-            <small>Mostra a versão revisada (v2) no site para todos. Desmarcada, só o editor vê, pela prévia (?v=2). Salva na hora, com confirmação.</small>
+            v2 publicada no site
+            <small>Debates novos já nascem com a v2 publicada para todos. Desmarcada, só o editor vê, pela prévia (?v=2); desmarque só em caso de problema. Salva na hora, com confirmação.</small>
           </span>
         </label>
       </div>

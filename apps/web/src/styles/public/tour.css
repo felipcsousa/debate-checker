@@ -9,14 +9,14 @@
   box-shadow:
     0 0 0 2px var(--pv-surface),
     0 0 0 4px var(--pv-strong),
-    0 0 0 100vmax rgba(0, 0, 0, 0.22);
+    0 0 0 100vmax rgba(0, 0, 0, 0.45);
 }
-/* no escuro o véu precisa de mais densidade para se notar */
-:root[data-theme="dark"] .pv-tour-ring {
+/* no claro o véu pode ser mais leve */
+:root[data-theme="light"] .pv-tour-ring {
   box-shadow:
     0 0 0 2px var(--pv-surface),
     0 0 0 4px var(--pv-strong),
-    0 0 0 100vmax rgba(0, 0, 0, 0.45);
+    0 0 0 100vmax rgba(0, 0, 0, 0.22);
 }
 
 /* balão: só ele recebe cliques */
@@ -157,7 +157,7 @@
     transition: background-color 0.15s, border-color 0.15s, color 0.15s;
   }
   .pv-tour-dots i {
-    transition: width 0.25s var(--pv-ease), background-color 0.25s;
+    transition: background-color 0.25s;
   }
   .pv-tour[data-ready="on"] {
     animation: pv-tour-in 0.24s var(--pv-ease);

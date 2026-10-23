@@ -6,10 +6,10 @@ import { query, withClient } from "./db";
 import { SLUG_RE } from "./validate";
 
 export const DEBATE_COLS = `id, slug, title, youtube_id, globo_id, player_mode, watch_url, source_url, source_start_s, offset_s, starts_at, live_viewers, candidates,
-  status, live_text, live_speaker, live_audio_ms, worker_heartbeat, v2_published, v2_live, format_hint, rev`;
+  status, live_text, live_speaker, live_audio_ms, worker_heartbeat, v2_published, v2_live, v1_history, format_hint, rev`;
 /** Feed público: sem os campos internos do worker (fonte do áudio e batimento). Mesma ordem/forma de DEBATE_COLS. */
 const PUBLIC_DEBATE_COLS = `id, slug, title, youtube_id, globo_id, player_mode, watch_url, NULL::text AS source_url, source_start_s, offset_s, starts_at, live_viewers,
-  candidates, status, live_text, live_speaker, live_audio_ms, NULL::timestamptz AS worker_heartbeat, v2_published, v2_live, NULL::text AS format_hint, rev`;
+  candidates, status, live_text, live_speaker, live_audio_ms, NULL::timestamptz AS worker_heartbeat, v2_published, v2_live, v1_history, NULL::text AS format_hint, rev`;
 export const SEGMENT_COLS = `id, speaker_label, speaker_override, speaker_ai, start_ms, end_ms, text, sentences,
   quality, analysis_status, rev`;
 /** Painel do editor: inclui o motivo da atribuição da IA (não vai para o feed público). */
@@ -71,6 +71,7 @@ export function toDebate(row: DebateRow): Debate {
     starts_at: row.starts_at ? new Date(row.starts_at).toISOString() : null,
     v2_published: row.v2_published === true,
     v2_live: row.v2_live === true,
+    v1_history: row.v1_history === true,
   };
 }
 
