@@ -3,9 +3,8 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { Debate } from "@debate/shared";
 import { dayMonthLabel, hourLabel, parseTitle } from "@/lib/debate-labels";
-import { isG1Page, pickPlayer, watchLabel, type EffectivePlayer } from "@/lib/player-mode";
+import { pickPlayer, watchLabel, type EffectivePlayer } from "@/lib/player-mode";
 import { Avatar } from "./public/ui";
-import { G1FramePlayer } from "./G1FramePlayer";
 import { GloboPlayer } from "./GloboPlayer";
 import type { PlayerHandle } from "./player";
 import { YouTubePlayer } from "./YouTubePlayer";
@@ -134,15 +133,6 @@ export function VideoPlayer({
     ) : null;
 
   if (mode === "globo" && globo_id) {
-    // Com o link do g1, a página dele num iframe: o SDK da Globo não toca fora dos domínios dela.
-    if (isG1Page(watch_url)) {
-      return (
-        <>
-          <G1FramePlayer key={watch_url} url={watch_url} />
-          {switcher}
-        </>
-      );
-    }
     return (
       <>
         <GloboPlayer key={globo_id} videoId={globo_id} ref={inner} onFail={() => setFailedKey(failKey)} />
@@ -159,6 +149,8 @@ export function VideoPlayer({
     );
   }
 
+  // Debate da Globo com o vídeo desligado pelo editor: o player dela recusa outros domínios.
+  const globoBlocked = player_mode === "none" && globo_id != null;
   const when = fmtStart(debate.starts_at);
   const [a, b] = debate.candidates;
   const duel = a && b ? `${a.name} × ${b.name}` : debate.title;
@@ -189,6 +181,12 @@ export function VideoPlayer({
         )}
         <p className="player-second-cap">Modo segunda tela — assista na TV e acompanhe a checagem aqui</p>
       </div>
+      {globoBlocked && (
+        <div className="player-second-notice" role="note">
+          <b>Por limitação da Globo, não conseguimos inserir a transmissão ao vivo aqui.</b>
+          <span>A checagem em tempo real acontece de todo jeito nesta página: assista na TV ou no g1 e acompanhe por aqui.</span>
+        </div>
+      )}
       <div className="player-second-bar">
         {watch_url && (
           <a className="player-second-btn" href={watch_url} target="_blank" rel="noopener noreferrer">

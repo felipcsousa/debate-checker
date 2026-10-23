@@ -33,32 +33,6 @@
   height: 100%;
 }
 
-/* Página do g1 recortada no player (components/G1FramePlayer.tsx): mais alta que 16:9 para tolerar o anúncio do topo. */
-.player-frame-g1 {
-  aspect-ratio: 375 / 300;
-  overflow: hidden;
-}
-.player-frame-g1 iframe {
-  position: absolute;
-  top: 0;
-  left: 0;
-  border: 0;
-  background: #fff;
-  transform-origin: 0 0;
-}
-.player-g1-note {
-  margin: 0;
-  padding: 5px 12px;
-  background: var(--pv-surface, transparent);
-  border-inline: 1px solid var(--pv-rule, transparent);
-  font-size: 12.5px;
-  color: var(--pv-ink-3, #97958c);
-}
-.player-g1-note a {
-  font-weight: 600;
-  color: inherit;
-  text-underline-offset: 0.25em;
-}
 
 /* Modo segunda tela (components/VideoPlayer.tsx): sem vídeo, arte 16:9 no lugar do player + link para assistir. */
 .player-second {
@@ -155,6 +129,21 @@
   font-size: clamp(10px, 2.1cqw, 16px);
   line-height: 1.35;
   color: #97958c;
+}
+.player-second-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 12px 0;
+  padding: 10px 14px;
+  border-radius: var(--pv-r-sm, 8px);
+  background: var(--pv-warn-bg, #3a2f12);
+  color: var(--pv-warn-fg, #f3d27a);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+.player-second-notice b {
+  font-weight: 700;
 }
 .player-second-bar {
   display: flex;

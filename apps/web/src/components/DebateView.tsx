@@ -33,7 +33,7 @@ import { Toast } from "./public/Toast";
 import { TvTicker } from "./public/TvTicker";
 import { TvPix } from "./public/TvPix";
 import { Tour } from "./public/Tour";
-import { IconInfo } from "./public/ui";
+import { IconInfo, SeekableContext } from "./public/ui";
 import { ReviewsContext, isWorking } from "./public/Cards";
 import { CrowdPane, CrowdTab, useCrowdPref } from "./public/Crowd";
 import { ShareNudge } from "./public/ShareNudge";
@@ -106,8 +106,10 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
     }
   }, []);
   // Identidade estável: os cartões memoizados não re-renderizam por causa dos callbacks.
+  // Na segunda tela não há vídeo: clicar num horário não pula nem rola até a arte.
   const seekMs = useCallback(
     (ms: number) => {
+      if (rootRef.current?.dataset.player === "none") return;
       player.current?.seekTo(videoSeconds(ms, { offset_s: offsetS }));
       showPlayer();
     },
@@ -115,6 +117,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   );
   const seekS = useCallback(
     (s: number) => {
+      if (rootRef.current?.dataset.player === "none") return;
       player.current?.seekTo(s);
       showPlayer();
     },
@@ -427,144 +430,146 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
 
   return (
     <ReviewsContext.Provider value={reviewMap}>
-      <div ref={rootRef} className="pv pv-room" data-phase={phase} data-pane={pane} data-pin={pinned ? "on" : "off"} data-cols={cols} data-mode={tv ? "tv" : undefined} data-player={playerKind === "none" ? "none" : undefined}>
-        <TopBar
-          title={debate.title}
-          candidates={candidates}
-          status={status}
-          elapsedS={elapsedS}
-          showClock={phase === "live"}
-          viewers={audience}
-          tv={tv}
-          onToggleTv={toggleTv}
-        />
-
-        {error && loaded && (
-          <p className="pv-conn" role="status">
-            {error}
-          </p>
-        )}
-
-        <Scorebar
-          scores={scores}
-          headline={headline}
-          loaded={loaded && !v2Loading}
-          speakingId={speakingId}
-          skewMs={skewMs}
-          onHow={openHow}
-          eyebrow={showVersions ? (inV2 ? "Placar revisado (v2)" : "Placar ao vivo (v1)") : undefined}
-          revised={inV2}
-        />
-        {showVersions && <VersionBar version={version} onChange={changeVersion} onChanges={openChanges} loading={v2Loading} failed={v2Failed} />}
-
-        <div className="pv-main">
-          <div className="pv-stagecol">
-            <div ref={stageRef} className="pv-stage">
-              <div ref={playerBoxRef} className="pv-player">
-                {playerEl}
-                {phase === "pre" && <PlayerCountdown startsAt={debate.starts_at} skewMs={skewMs} />}
-              </div>
-              <NowBar
-                status={status}
-                liveText={liveText}
-                liveCand={liveCand}
-                liveName={liveName}
-                inBreak={live.inBreak || liveIsBreak}
-                lastCand={lastTurnCand}
-                lastName={lastTurn ? (lastTurnCand?.name ?? personName(lastTurn.who, candidates)) : null}
-                lastText={lastText}
-                getLag={getLag}
-                onGoLive={goLive}
-                pinned={pinned}
-                onTogglePin={togglePin}
-              />
-            </div>
-
-            <Rail candidates={candidates} blocks={blocks} markers={markers} totalS={totalS} getTime={getTime} onSeek={seekS} onPick={jumpTo} />
-
-            <p className="pv-notice" role="note">
-              <IconInfo size={14} />
-              <span>{AI_NOTICE}</span>
-            </p>
-          </div>
-
-          <div className="pv-side">
-            <div className="pv-tabs" role="group" aria-label="Seções">
-              <button type="button" aria-pressed={pane === "feed"} aria-controls="feed" data-tour="feed" className="pv-tab" onClick={() => setPane("feed")}>
-                {phase === "live" && <span className="pv-live-dot" aria-hidden="true" />}
-                <span>{phase === "ended" ? "Transcrição" : "Ao vivo"}</span>
-                {unreadFeed > 0 && (
-                  <span className="pv-badge" aria-label={`${unreadFeed} novos`}>
-                    {unreadFeed > 99 ? "99+" : unreadFeed}
-                  </span>
-                )}
-              </button>
-              <button type="button" aria-pressed={pane === "score"} aria-controls="score" data-tour="score" className="pv-tab" onClick={() => setPane("score")}>
-                <span>{phase === "ended" ? "Resumo" : "Placar"}</span>
-              </button>
-              <CrowdTab on={crowd.on} active={pane === "crowd"} onOpen={openCrowd} focusRef={crowd.focusRef} />
-            </div>
-
-            <Feed
-              candidates={candidates}
-              turns={live.turns}
-              claimItems={live.claimItems}
-              offset={offsetS}
-              loaded={loaded}
-              liveWho={speakingId}
-              reveal={reveal}
-              assessBySeg={assessBySeg}
-              onSeekMs={seekMs}
-              onJump={jumpTo}
-            >
-              <Spotlight item={latest} loaded={loaded} working={working} paceMs={paceMs} candidates={candidates} offset={offsetS} onSeekMs={seekMs} onOpen={jumpTo} />
-            </Feed>
-
-            <div id="score" className="pv-pane-score">
-              {phase === "ended" && (
-                <Summary
-                  scores={scores}
-                  headline={headline}
-                  claimItems={live.claimItems}
-                  durationS={elapsedS}
-                  offset={offsetS}
-                  onSeekMs={seekMs}
-                  onOpen={jumpTo}
-                  byTurn={inV2}
-                />
-              )}
-              <Timeline candidates={candidates} markers={markers} spans={spans} totalS={totalS} getTime={getTime} onSeek={seekS} onPick={jumpTo} />
-              <Metrics scores={scores} loaded={loaded && !v2Loading} onHow={openHow} defs={inV2 ? METRICS_V2 : undefined} />
-            </div>
-
-            {crowd.on && <CrowdPane slug={slug} candidates={candidates} status={status} active={pane === "crowd" && !tv} onHide={hideCrowd} />}
-          </div>
-        </div>
-
-        {tv && <TvTicker item={latest} candidates={candidates} />}
-        {tv && <TvPix slug={slug} />}
-
-        <HowModal open={howOpen} onClose={closeHow} version={inV2 ? "2" : "1"} versions={showVersions} />
-        {showVersions && (
-          <ChangesModal
-            open={changesOpen}
-            onClose={closeChanges}
+      <SeekableContext.Provider value={playerKind !== "none"}>
+        <div ref={rootRef} className="pv pv-room" data-phase={phase} data-pane={pane} data-pin={pinned ? "on" : "off"} data-cols={cols} data-mode={tv ? "tv" : undefined} data-player={playerKind === "none" ? "none" : undefined}>
+          <TopBar
+            title={debate.title}
             candidates={candidates}
-            v2={v2}
-            scoresV1={scoresV1}
-            scoresV2={scoresV2}
-            segments={segments}
-            claims={claims}
-            speakerMaps={speakerMaps}
-            offset={offsetS}
-            onSeekMs={seekFromChanges}
-            onOpenClaim={openClaimFromChanges}
+            status={status}
+            elapsedS={elapsedS}
+            showClock={phase === "live"}
+            viewers={audience}
+            tv={tv}
+            onToggleTv={toggleTv}
           />
-        )}
-        <Toast />
-        <Tour tv={tv} />
-        <ShareNudge slug={slug} title={debate.title} candidates={candidates} tv={tv} />
-      </div>
+
+          {error && loaded && (
+            <p className="pv-conn" role="status">
+              {error}
+            </p>
+          )}
+
+          <Scorebar
+            scores={scores}
+            headline={headline}
+            loaded={loaded && !v2Loading}
+            speakingId={speakingId}
+            skewMs={skewMs}
+            onHow={openHow}
+            eyebrow={showVersions ? (inV2 ? "Placar revisado (v2)" : "Placar ao vivo (v1)") : undefined}
+            revised={inV2}
+          />
+          {showVersions && <VersionBar version={version} onChange={changeVersion} onChanges={openChanges} loading={v2Loading} failed={v2Failed} />}
+
+          <div className="pv-main">
+            <div className="pv-stagecol">
+              <div ref={stageRef} className="pv-stage">
+                <div ref={playerBoxRef} className="pv-player">
+                  {playerEl}
+                  {phase === "pre" && <PlayerCountdown startsAt={debate.starts_at} skewMs={skewMs} />}
+                </div>
+                <NowBar
+                  status={status}
+                  liveText={liveText}
+                  liveCand={liveCand}
+                  liveName={liveName}
+                  inBreak={live.inBreak || liveIsBreak}
+                  lastCand={lastTurnCand}
+                  lastName={lastTurn ? (lastTurnCand?.name ?? personName(lastTurn.who, candidates)) : null}
+                  lastText={lastText}
+                  getLag={getLag}
+                  onGoLive={goLive}
+                  pinned={pinned}
+                  onTogglePin={togglePin}
+                />
+              </div>
+
+              <Rail candidates={candidates} blocks={blocks} markers={markers} totalS={totalS} getTime={getTime} onSeek={seekS} onPick={jumpTo} />
+
+              <p className="pv-notice" role="note">
+                <IconInfo size={14} />
+                <span>{AI_NOTICE}</span>
+              </p>
+            </div>
+
+            <div className="pv-side">
+              <div className="pv-tabs" role="group" aria-label="Seções">
+                <button type="button" aria-pressed={pane === "feed"} aria-controls="feed" data-tour="feed" className="pv-tab" onClick={() => setPane("feed")}>
+                  {phase === "live" && <span className="pv-live-dot" aria-hidden="true" />}
+                  <span>{phase === "ended" ? "Transcrição" : "Ao vivo"}</span>
+                  {unreadFeed > 0 && (
+                    <span className="pv-badge" aria-label={`${unreadFeed} novos`}>
+                      {unreadFeed > 99 ? "99+" : unreadFeed}
+                    </span>
+                  )}
+                </button>
+                <button type="button" aria-pressed={pane === "score"} aria-controls="score" data-tour="score" className="pv-tab" onClick={() => setPane("score")}>
+                  <span>{phase === "ended" ? "Resumo" : "Placar"}</span>
+                </button>
+                <CrowdTab on={crowd.on} active={pane === "crowd"} onOpen={openCrowd} focusRef={crowd.focusRef} />
+              </div>
+
+              <Feed
+                candidates={candidates}
+                turns={live.turns}
+                claimItems={live.claimItems}
+                offset={offsetS}
+                loaded={loaded}
+                liveWho={speakingId}
+                reveal={reveal}
+                assessBySeg={assessBySeg}
+                onSeekMs={seekMs}
+                onJump={jumpTo}
+              >
+                <Spotlight item={latest} loaded={loaded} working={working} paceMs={paceMs} candidates={candidates} offset={offsetS} onSeekMs={seekMs} onOpen={jumpTo} />
+              </Feed>
+
+              <div id="score" className="pv-pane-score">
+                {phase === "ended" && (
+                  <Summary
+                    scores={scores}
+                    headline={headline}
+                    claimItems={live.claimItems}
+                    durationS={elapsedS}
+                    offset={offsetS}
+                    onSeekMs={seekMs}
+                    onOpen={jumpTo}
+                    byTurn={inV2}
+                  />
+                )}
+                <Timeline candidates={candidates} markers={markers} spans={spans} totalS={totalS} getTime={getTime} onSeek={seekS} onPick={jumpTo} />
+                <Metrics scores={scores} loaded={loaded && !v2Loading} onHow={openHow} defs={inV2 ? METRICS_V2 : undefined} />
+              </div>
+
+              {crowd.on && <CrowdPane slug={slug} candidates={candidates} status={status} active={pane === "crowd" && !tv} onHide={hideCrowd} />}
+            </div>
+          </div>
+
+          {tv && <TvTicker item={latest} candidates={candidates} />}
+          {tv && <TvPix slug={slug} />}
+
+          <HowModal open={howOpen} onClose={closeHow} version={inV2 ? "2" : "1"} versions={showVersions} />
+          {showVersions && (
+            <ChangesModal
+              open={changesOpen}
+              onClose={closeChanges}
+              candidates={candidates}
+              v2={v2}
+              scoresV1={scoresV1}
+              scoresV2={scoresV2}
+              segments={segments}
+              claims={claims}
+              speakerMaps={speakerMaps}
+              offset={offsetS}
+              onSeekMs={seekFromChanges}
+              onOpenClaim={openClaimFromChanges}
+            />
+          )}
+          <Toast />
+          <Tour tv={tv} />
+          <ShareNudge slug={slug} title={debate.title} candidates={candidates} tv={tv} />
+        </div>
+      </SeekableContext.Provider>
     </ReviewsContext.Provider>
   );
 }

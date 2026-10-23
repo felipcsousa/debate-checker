@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isG1Page, pickPlayer, watchLabel } from "./player-mode";
+import { pickPlayer, watchLabel } from "./player-mode";
 
 const d = (globo_id: string | null, youtube_id: string | null, player_mode: "auto" | "globo" | "youtube" | "none") => ({
   globo_id,
@@ -35,13 +35,4 @@ test("watchLabel: rótulo pelo domínio", () => {
   assert.equal(watchLabel("https://youtu.be/LfaMVlDaQ24"), "Assistir no YouTube");
   assert.equal(watchLabel("https://exemplo.com/live"), "Assistir a transmissão");
   assert.equal(watchLabel("lixo"), "Assistir a transmissão");
-});
-
-test("isG1Page: só página https do g1", () => {
-  assert.equal(isG1Page("https://g1.globo.com/politica/eleicoes/2026/ao-vivo/debate-globo-segundo-turno.ghtml"), true);
-  assert.equal(isG1Page("http://g1.globo.com/ao-vivo/"), false);
-  assert.equal(isG1Page("https://globoplay.globo.com/v/11072254/"), false);
-  assert.equal(isG1Page("https://g1.globo.com.evil.com/x"), false);
-  assert.equal(isG1Page(null), false);
-  assert.equal(isG1Page("não é url"), false);
 });

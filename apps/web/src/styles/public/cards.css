@@ -44,6 +44,17 @@
   background: var(--pv-sunken);
   color: var(--pv-ink);
 }
+/* Modo segunda tela: horário só como texto, sem vídeo para pular (TimeChip). */
+.pv-time.is-static:hover {
+  border-color: var(--pv-rule-2);
+  background: var(--pv-surface);
+  color: var(--pv-ink-2);
+}
+.pv-time.is-static.is-quiet:hover {
+  border-color: transparent;
+  background: transparent;
+  color: var(--pv-ink-3);
+}
 .pv-time.is-quiet:hover svg {
   opacity: 1;
 }

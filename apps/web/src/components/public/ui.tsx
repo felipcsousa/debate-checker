@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, memo, useContext, useState, type CSSProperties, type ReactNode } from "react";
 import { VERDICT_LABEL, type Candidate, type Verdict } from "@debate/shared";
 import { initials, onColor, readableOn } from "@/lib/color";
 import { validPhotoUrl } from "@/lib/photo";
@@ -253,7 +253,12 @@ export function CandTag({ candidate, name = candidate?.name, dot = true }: { can
   );
 }
 
+/** Falso no modo segunda tela: sem vídeo para pular, os horários viram texto. */
+export const SeekableContext = createContext(true);
+
 export function TimeChip({ label, onClick, quiet = false }: { label: string; onClick: () => void; quiet?: boolean }) {
+  const seekable = useContext(SeekableContext);
+  if (!seekable) return <span className={`pv-time is-static ${quiet ? "is-quiet" : ""}`}>{label}</span>;
   return (
     <button type="button" className={`pv-time ${quiet ? "is-quiet" : ""}`} onClick={onClick} aria-label={`Assistir a partir de ${label}`} title="Assistir este trecho">
       <IconPlay size={quiet ? 8 : 9} />
