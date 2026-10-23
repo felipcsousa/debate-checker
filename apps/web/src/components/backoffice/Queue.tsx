@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FACT_STATUSES, FACT_STATUS_LABELS, PLATFORMS, PLATFORM_LABELS, type FactStatus, type Person } from "@debate/shared";
-import { reachOf, splitHighlight } from "@/lib/factcheck-flow";
+import { engagementOf, splitHighlight } from "@/lib/factcheck-flow";
 import type { QueueCard } from "@/lib/factchecks-editor";
 import type { Stats } from "@/lib/factchecks-editor";
 import { Backoffice, type BackofficeCtx } from "./Backoffice";
@@ -290,7 +290,14 @@ function QueueInner({ api, me }: BackofficeCtx) {
             void loadFull();
             loadStats();
           }}
-          onError={(msg) => toast(msg, "err")}
+          onError={(msg, conflict) => {
+            toast(msg, "err");
+            // 409: a checagem mudou (ou o destino saiu do ar). Fecha e recarrega, para a próxima tentativa partir do hash novo.
+            if (conflict) {
+              setMerging(null);
+              void loadFull();
+            }
+          }}
         />
       )}
     </>
@@ -344,7 +351,7 @@ function CardView({
   onReopen: () => void;
 }) {
   const lead = c.lead;
-  const reach = reachOf(lead?.metrics);
+  const engagement = engagementOf(lead?.metrics);
   const platform = lead?.platform ? (lead.platform === "debate" ? "Debate" : PLATFORM_LABELS[lead.platform as keyof typeof PLATFORM_LABELS] ?? lead.platform) : null;
   const urgent = c.priority >= URGENT && c.status === "triage";
   const mine = c.assignee === me.name;
@@ -395,8 +402,8 @@ function CardView({
           <dd className={c.harm ? `harm-${c.harm}` : ""}>{c.harm ?? "–"}</dd>
         </div>
         <div>
-          <dt>Alcance</dt>
-          <dd>{reach ? fmtCompact(reach) : "–"}</dd>
+          <dt>Engajamento</dt>
+          <dd>{engagement ? fmtCompact(engagement) : "–"}</dd>
         </div>
         <div>
           <dt>Ocorrências</dt>
@@ -481,7 +488,7 @@ function MergeDialog({
   card: QueueCard;
   onCancel: () => void;
   onDone: (msg: string) => void;
-  onError: (msg: string) => void;
+  onError: (msg: string, conflict: boolean) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [q, setQ] = useState("");
@@ -503,9 +510,9 @@ function MergeDialog({
 
   async function merge(target: QueueCard) {
     setBusy(true);
-    const r = await api(`/api/redacao/fact-checks/${card.id}/merge`, { method: "POST", body: { into: target.id } });
+    const r = await api(`/api/redacao/fact-checks/${card.id}/merge`, { method: "POST", body: { into: target.id, base: card.editorial_hash } });
     setBusy(false);
-    if (!r.ok) return onError(r.data.error ?? "Não foi possível juntar.");
+    if (!r.ok) return onError(r.data.error ?? "Não foi possível juntar.", r.status === 409);
     onDone(`Checagem #${card.id} juntada com #${target.id}.`);
   }
 

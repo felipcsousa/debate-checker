@@ -1,7 +1,8 @@
 /**
  * Máquina de estados pura da redação (docs/redes.md, 2.3). Não toca em banco nem em rede:
  * recebe o estado atual da checagem, quem age e o que pediu, e devolve o que gravar (campos + evento)
- * ou o erro. `lib/factchecks-editor.ts` aplica o resultado dentro de uma transação.
+ * ou o erro. `lib/factchecks-editor.ts` aplica o resultado dentro de uma transação (FactCheckStore). As regras que
+ * dependem de leitura do banco (reopen, junção, base) também moram aqui, como funções puras sobre o que foi lido.
  *
  *   triage    → checking (assign) | discarded (discard)
  *   checking  → review (submit) | triage (unassign) | discarded (discard)
@@ -397,6 +398,58 @@ export function transition(state: FlowState, action: FactAction, actor: Actor, i
 }
 
 // ---------------------------------------------------------------------------
+// Base (editorial_hash), reopen e junção
+// ---------------------------------------------------------------------------
+
+/** Recusa de uma regra: o status HTTP e a mensagem para a redação. */
+export interface Rejection {
+  status: 400 | 403 | 404 | 409 | 422;
+  error: string;
+}
+
+export const STALE_BASE: Rejection = {
+  status: 409,
+  error: "Outra pessoa alterou esta checagem antes de você. Nada foi sobrescrito.",
+};
+
+const HASH_RE = /^[0-9a-f]{40}$/;
+
+/** A `base` do corpo: um sha1 em hex. `required`: a ação muda texto, então sem ela é 400. Ausente e não exigida, segue sem. */
+export function parseBase(raw: unknown, required: boolean): { ok: true; base?: string } | { ok: false; error: string } {
+  if (raw !== undefined && raw !== null) {
+    if (typeof raw !== "string" || !HASH_RE.test(raw)) return { ok: false, error: "base inválida." };
+    return { ok: true, base: raw };
+  }
+  if (required) return { ok: false, error: "Informe a base (editorial_hash) da versão que você leu. Recarregue a página se ela estava aberta antes de uma atualização." };
+  return { ok: true };
+}
+
+/** Reabrir uma checagem descartada exige ao menos uma ocorrência: sem ela não há o que checar. */
+export function checkReopen(occurrences: number): Rejection | null {
+  return occurrences === 0 ? { status: 422, error: "Não dá para reabrir: a checagem não tem nenhuma ocorrência." } : null;
+}
+
+/** O que a junção precisa saber de cada ponta. */
+export type MergeSide = Pick<FlowState, "status" | "assignee">;
+
+export function checkMergePair(sourceId: number, targetId: number): Rejection | null {
+  return sourceId === targetId ? { status: 400, error: "Escolha outra checagem para juntar." } : null;
+}
+
+/**
+ * Pode juntar `src` em `tgt`? Origem em triagem ou em checagem (em checagem, só quem assumiu ou o chefe) e destino não descartado.
+ * `baseMatches`: o hash editorial da origem ainda é o que o editor viu.
+ */
+export function checkMerge(src: MergeSide | undefined, tgt: MergeSide | undefined, actor: Actor, baseMatches: boolean): Rejection | null {
+  if (!src || !tgt) return { status: 404, error: "Checagem não encontrada." };
+  if (!baseMatches) return STALE_BASE;
+  if (src.status !== "triage" && src.status !== "checking") return { status: 409, error: "Só dá para juntar checagens em triagem ou em checagem." };
+  if (src.status === "checking" && !ownsCheck(src, actor)) return { status: 403, error: `${src.assignee ?? "Outra pessoa"} está com esta checagem.` };
+  if (tgt.status === "discarded") return { status: 409, error: "A checagem de destino foi descartada." };
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // Slug
 // ---------------------------------------------------------------------------
 
@@ -441,8 +494,8 @@ export function splitHighlight(text: string, quote: string): { text: string; hit
   return parts.filter((p) => p.text.length > 0);
 }
 
-/** Alcance de um post: visualizações se houver; senão curtidas + compartilhamentos + comentários. */
-export function reachOf(metrics: Record<string, unknown> | null | undefined): number {
+/** Engajamento de um post (não é alcance): visualizações se houver; senão curtidas + compartilhamentos + comentários. */
+export function engagementOf(metrics: Record<string, unknown> | null | undefined): number {
   if (!metrics) return 0;
   const num = (k: string) => (typeof metrics[k] === "number" && Number.isFinite(metrics[k]) ? (metrics[k] as number) : 0);
   return num("views") || num("likes") + num("shares") + num("comments");
