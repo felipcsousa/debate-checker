@@ -5,21 +5,12 @@
 .pv-spot {
   position: relative;
   margin: 16px var(--pv-col) 14px;
-  padding: 12px 16px 14px 19px;
+  padding: 11px 16px 14px;
   border: 1px solid var(--pv-rule);
-  border-radius: 12px;
-  background: var(--pv-surface);
-  box-shadow: var(--pv-shadow);
+  border-top: 2px solid var(--v-mk, var(--pv-rule-2));
+  border-radius: var(--pv-r);
+  background: var(--pv-surface-2);
   overflow: hidden;
-}
-.pv-spot::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--v-mk, var(--pv-rule-2));
 }
 .pv-spot.is-waiting {
   display: flex;
@@ -31,8 +22,9 @@
   font-weight: 650;
   color: var(--pv-ink-2);
 }
-.pv-spot.is-waiting::before {
-  display: none;
+.pv-spot.is-waiting {
+  border-top-width: 1px;
+  border-top-color: var(--pv-rule);
 }
 .pv-spot-top {
   display: flex;
@@ -40,11 +32,11 @@
   gap: 8px;
 }
 .pv-spot-eyebrow {
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--pv-ink-3);
+  font-family: var(--pv-display);
+  font-size: 13px;
+  font-weight: var(--pv-head-weight);
+  letter-spacing: var(--pv-head-track);
+  color: var(--pv-ink);
 }
 .pv-spot-working {
   display: inline-flex;
@@ -97,7 +89,8 @@
 .pv-spot-who b {
   min-width: 0;
   font-size: 13.5px;
-  font-weight: 700;
+  font-weight: 800;
+  letter-spacing: -0.01em;
   color: var(--pv-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -130,30 +123,31 @@
 /* ----------------------------- resumo (encerrado) --------------------------- */
 
 .pv-summary {
+  display: flex;
+  flex-direction: column;
   margin: 0 0 28px;
   padding: 18px 16px 16px;
   border: 1px solid var(--pv-rule);
-  border-radius: 14px;
+  border-radius: var(--pv-r);
   background: var(--pv-surface-2);
 }
-.pv-sum-eyebrow {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--pv-ink-3);
-}
-.pv-sum-eyebrow span {
-  letter-spacing: 0.06em;
-}
+/* a manchete vem primeiro; a linha de duração e contagem (era o "eyebrow") fica logo abaixo */
 .pv-sum-title {
-  margin-top: 6px;
-  font-family: var(--serif);
+  order: -2;
+  font-family: var(--pv-display);
   font-size: clamp(22px, 3vw, 30px);
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.018em;
+  font-weight: var(--pv-head-weight);
+  line-height: 1.12;
+  letter-spacing: var(--pv-head-track);
   text-wrap: balance;
+}
+.pv-sum-eyebrow {
+  order: -1;
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pv-ink-3);
+  font-variant-numeric: tabular-nums;
 }
 .pv-sum-cands {
   display: grid;
@@ -168,7 +162,6 @@
   padding: 14px 16px 12px;
   border: 1px solid var(--pv-rule);
   border-top: 3px solid var(--cand);
-  border-radius: 10px;
   background: var(--pv-surface);
 }
 .pv-sum-id {
@@ -182,9 +175,10 @@
   min-width: 0;
 }
 .pv-sum-id b {
-  font-family: var(--serif);
+  font-family: var(--pv-display);
   font-size: 18px;
-  font-weight: 700;
+  font-weight: var(--pv-head-weight);
+  letter-spacing: var(--pv-head-track);
   color: var(--pv-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -201,10 +195,11 @@
   gap: 8px;
 }
 .pv-sum-num b {
-  font-size: 46px;
-  font-weight: 750;
+  font-family: var(--pv-display);
+  font-size: 52px;
+  font-weight: var(--pv-num-weight);
   line-height: 1;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.035em;
   color: var(--pv-ink);
   font-variant-numeric: tabular-nums;
 }
@@ -259,11 +254,10 @@
   margin-top: 20px;
 }
 .pv-sum-hl h3 {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--pv-ink-3);
+  font-family: var(--pv-display);
+  font-size: 15px;
+  font-weight: var(--pv-head-weight);
+  letter-spacing: var(--pv-head-track);
 }
 .pv-sum-hl ol {
   display: grid;
@@ -295,7 +289,8 @@
 .pv-sum-hl-who b {
   min-width: 0;
   font-size: 13.5px;
-  font-weight: 700;
+  font-weight: 800;
+  letter-spacing: -0.01em;
   color: var(--pv-ink);
   overflow: hidden;
   text-overflow: ellipsis;

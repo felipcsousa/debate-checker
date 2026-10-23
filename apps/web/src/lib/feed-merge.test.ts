@@ -22,6 +22,7 @@ const debate = (over: Partial<Debate> = {}): Debate => ({
   live_speaker: null,
   live_audio_ms: 0,
   worker_heartbeat: null,
+  v1_history: false,
   rev: 10,
   ...over,
 });

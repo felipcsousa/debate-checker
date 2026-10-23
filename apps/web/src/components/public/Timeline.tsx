@@ -3,7 +3,7 @@
 import { memo, useEffect, useMemo, useState, type MouseEvent } from "react";
 import type { Candidate, Verdict } from "@debate/shared";
 import { VERDICT_ORDER, fmtTime } from "@/lib/format";
-import { VERDICT_SHORT, candVars } from "./ui";
+import { VERDICT_SHORT, candVars, shortName } from "./ui";
 
 export interface TimelineMarker {
   id: number;
@@ -16,6 +16,13 @@ export interface TimelineMarker {
 }
 
 export interface TimelineSpan {
+  cand: number;
+  s: number;
+  e: number;
+}
+
+/** Bloco do trilho: um turno de fala, em segundos de vídeo. `cand` -1 = mediação/outros (bloco neutro). */
+export interface RailBlock {
   cand: number;
   s: number;
   e: number;
@@ -138,6 +145,100 @@ export const Timeline = memo(function Timeline({
         </div>
       </div>
       <p className="pv-hint">Clique em um marcador para abrir a checagem e ir ao trecho. As faixas claras mostram quem estava com a palavra.</p>
+    </section>
+  );
+});
+
+/**
+ * Trilho do debate (sob o vídeo): cada turno é um bloco com largura proporcional à duração, na cor de quem falou;
+ * as checagens são marcas de veredito sobre o trilho. Clicar no trilho leva o vídeo àquele instante; uma marca também
+ * abre a checagem. Os blocos não entram na ordem de tabulação (a transcrição tem os horários); as marcas sim.
+ */
+export const Rail = memo(function Rail({
+  candidates,
+  blocks,
+  markers,
+  totalS,
+  getTime,
+  onSeek,
+  onPick,
+}: {
+  candidates: Candidate[];
+  blocks: RailBlock[];
+  markers: TimelineMarker[];
+  totalS: number;
+  getTime: () => number | null;
+  onSeek: (s: number) => void;
+  onPick: (claimId: number) => void;
+}) {
+  const ticks = useMemo(() => {
+    const step = STEPS.find((s) => totalS / s <= 8) ?? STEPS[STEPS.length - 1];
+    const out: number[] = [];
+    for (let t = 0; t <= totalS; t += step) out.push(t);
+    return out;
+  }, [totalS]);
+  const pct = (s: number) => `${Math.max(0, Math.min(100, (s / totalS) * 100))}%`;
+
+  const seekFromTrack = (e: MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest("button")) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    if (r.width <= 0) return;
+    onSeek(Math.max(0, Math.min(totalS, ((e.clientX - r.left) / r.width) * totalS)));
+  };
+
+  return (
+    <section className="pv-rail" aria-label="Trilho do debate">
+      <header className="pv-rail-head">
+        <h2>Trilho do debate</h2>
+        <ul className="pv-rail-key" aria-hidden="true">
+          {candidates.map((c) => (
+            <li key={c.id} className="pv-cv" style={candVars(c)}>
+              <i className="pv-dot" />
+              {shortName(c.name)}
+            </li>
+          ))}
+        </ul>
+      </header>
+      <div className="pv-rail-body" onClick={seekFromTrack}>
+        <div className="pv-rail-marks">
+          {markers.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`pv-rail-mk ${m.verdict ? `pv-v-${m.verdict}` : "is-pending"} ${m.dup ? "is-dup" : ""}`}
+              style={{ left: pct(m.s) }}
+              onClick={() => {
+                onSeek(m.s);
+                onPick(m.id);
+              }}
+              title={m.label}
+              aria-label={m.label}
+            >
+              <i aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+        <div className="pv-rail-track" aria-hidden="true">
+          {blocks.map((b, k) => {
+            const c = b.cand >= 0 ? candidates[b.cand] : null;
+            return (
+              <span
+                key={k}
+                className={`pv-rail-blk ${c ? "pv-cv" : "is-host"}`}
+                style={{ ...(c ? candVars(c) : null), left: pct(b.s), width: `max(2px, calc(${pct(b.e)} - ${pct(b.s)}))` }}
+              />
+            );
+          })}
+        </div>
+        <div className="pv-tl-axis" aria-hidden="true">
+          {ticks.map((t) => (
+            <span key={t} style={{ left: pct(t) }} className={t === 0 ? "is-first" : ""}>
+              {fmtTime(t)}
+            </span>
+          ))}
+        </div>
+        <Playhead getTime={getTime} total={totalS} />
+      </div>
     </section>
   );
 });

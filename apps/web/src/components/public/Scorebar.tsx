@@ -1,8 +1,7 @@
 "use client";
 
-import { memo, useEffect, useState, type CSSProperties } from "react";
+import { memo, useEffect, useState } from "react";
 import { fmtTime, orderVerdicts } from "@/lib/format";
-import { initials } from "@/lib/color";
 import { preDebateText } from "@/lib/live";
 import type { CandidateScore, Headline } from "@/lib/score";
 import { Avatar, IconInfo, VERDICT_ICON, VERDICT_SHORT, candVars, fmtPct } from "./ui";
@@ -100,28 +99,25 @@ function HeadlineText({ headline, skewMs }: { headline: Headline; skewMs: number
 
 const TICKS = [0, 25, 50, 75, 100];
 
-/** Régua 0–100: cada candidato é um marcador na sua nota (as notas são independentes, não fatias). */
+/**
+ * Barra de duelo 0–100: uma barra por candidato, na cor dele, até a sua nota (as notas são independentes,
+ * não fatias de um todo). Com 3 ou mais candidatos as barras empilham do mesmo jeito.
+ */
 function Scale({ scores, loaded }: { scores: CandidateScore[]; loaded: boolean }) {
-  const placed = loaded ? scores.filter((s) => s.overall != null) : [];
-  const values = placed.map((s) => s.overall!);
-  const lo = values.length > 1 ? Math.min(...values) : null;
-  const hi = values.length > 1 ? Math.max(...values) : null;
   const label = scores
     .map((s) => `${s.candidate.name}: ${s.overall == null || !loaded ? "sem nota ainda" : `nota ${Math.round(s.overall)} de 100`}`)
     .join("; ");
   return (
     <div className="pv-scale" role="img" aria-label={`Notas do debate numa escala de 0 a 100. ${label}`}>
-      <div className="pv-scale-track">
+      <div className="pv-scale-track" data-n={scores.length}>
         {TICKS.map((t) => (
           <span key={t} className="pv-scale-tick" style={{ left: `${t}%` }} />
         ))}
-        {lo != null && hi != null && hi > lo && <span className="pv-scale-gap" style={{ left: `${lo}%`, width: `${hi - lo}%` }} />}
-        {placed.map((s) => {
-          const v = Math.max(0, Math.min(100, s.overall!));
-          const low = hi != null && lo != null && hi > lo && s.overall === lo;
+        {scores.map((s) => {
+          const v = loaded && s.overall != null ? Math.max(0, Math.min(100, s.overall)) : 0;
           return (
-            <span key={s.candidate.id} className={`pv-scale-mk pv-cv ${low ? "is-low" : ""}`} style={{ ...candVars(s.candidate), left: `${v}%` } as CSSProperties}>
-              <em>{initials(s.candidate.name)}</em>
+            <span key={s.candidate.id} className="pv-scale-row pv-cv" style={candVars(s.candidate)}>
+              <span className="pv-scale-bar" style={{ transform: `scaleX(${v / 100})` }} />
             </span>
           );
         })}
@@ -142,7 +138,7 @@ export const Scorebar = memo(function Scorebar({
   speakingId,
   skewMs,
   onHow,
-  eyebrow = "Placar do debate",
+  eyebrow,
   revised = false,
 }: {
   scores: CandidateScore[];
@@ -153,7 +149,7 @@ export const Scorebar = memo(function Scorebar({
   /** diferença servidor − cliente (ms), para o horário previsto do debate */
   skewMs: number;
   onHow: () => void;
-  /** Título pequeno sobre a manchete (a v2 avisa que é a leitura revisada). */
+  /** Legenda sob a manchete, só onde há as duas versões ("Placar revisado (v2)" / "Placar ao vivo (v1)"). */
   eyebrow?: string;
   /** placar da v2: o título continua visível no modo TV */
   revised?: boolean;
@@ -167,23 +163,28 @@ export const Scorebar = memo(function Scorebar({
       <div className="pv-score-grid">
         {first && <CandBlock score={first} side="a" loaded={loaded} speaking={speakingId === first.candidate.id} />}
         <div className="pv-score-mid">
-          <p className="pv-score-eyebrow" data-v2={revised ? "" : undefined}>{eyebrow}</p>
           <p className="pv-headline" role="status" aria-live="polite">
             {loaded ? <HeadlineText headline={headline} skewMs={skewMs} /> : <span className="pv-dim">Carregando placar…</span>}
           </p>
+          {eyebrow && (
+            <p className="pv-score-eyebrow" data-v2={revised ? "" : undefined}>
+              {eyebrow}
+            </p>
+          )}
           <Scale scores={scores} loaded={loaded} />
           {middle.length > 0 && (
             <p className="pv-score-more">
               {middle.map((s) => (
                 <span key={s.candidate.id} className="pv-cv" style={candVars(s.candidate)}>
-                  {s.candidate.name} <b>{loaded ? fmtPct(s.overall) : "—"}</b>
+                  <i className="pv-dot" aria-hidden="true" />
+                  <em>{s.candidate.name}</em> <b>{loaded ? fmtPct(s.overall) : "—"}</b>
                 </span>
               ))}
             </p>
           )}
           <button type="button" className="pv-link pv-how" onClick={onHow}>
             <IconInfo size={14} />
-            Como calculamos
+            Como calculamos a nota
           </button>
         </div>
         {last && <CandBlock score={last} side="b" loaded={loaded} speaking={speakingId === last.candidate.id} />}

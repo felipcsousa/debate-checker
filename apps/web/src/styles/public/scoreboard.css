@@ -1,4 +1,4 @@
-/* Página pública (scoreboard.css): Placar em duelo (topo da coluna do vídeo). Ordem de import em app/(public)/layout.tsx. */
+/* Página pública (scoreboard.css): o "telão" do debate: placar em duelo no topo da página (nomes e notas em Franklin pesada, barra de duelo). Ordem de import em app/(public)/layout.tsx. */
 
 /* --------------------------------- placar --------------------------------- */
 
@@ -57,11 +57,11 @@
 }
 .pv-cb-name {
   max-width: 100%;
-  font-family: var(--serif);
-  font-size: 21px;
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.012em;
+  font-family: var(--pv-display);
+  font-size: 22px;
+  font-weight: var(--pv-head-weight);
+  line-height: 1.12;
+  letter-spacing: var(--pv-head-track);
   color: var(--pv-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -86,6 +86,7 @@
 }
 .pv-cb-sub {
   font-size: 12.5px;
+  font-weight: 600;
   color: var(--pv-ink-3);
   font-variant-numeric: tabular-nums;
 }
@@ -135,18 +136,17 @@
   justify-items: start;
 }
 .pv-cb-num {
-  font-size: 54px;
-  font-weight: 750;
-  line-height: 0.9;
-  letter-spacing: -0.04em;
+  font-family: var(--pv-display);
+  font-size: 68px;
+  font-weight: var(--pv-num-weight);
+  line-height: 0.88;
+  letter-spacing: -0.035em;
   color: var(--pv-ink);
   font-variant-numeric: tabular-nums lining-nums;
 }
 .pv-cb-score small {
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 700;
   color: var(--pv-ink-3);
 }
 .pv-score-mid {
@@ -157,106 +157,101 @@
   min-width: 0;
   padding: 14px 20px 12px;
   border-inline: 1px solid var(--pv-rule);
-  border-top: 4px solid var(--pv-rule);
+  border-top: 3px solid var(--pv-rule-2);
   text-align: center;
 }
+/* legenda da versão (só onde há v1 e v2), sob a manchete */
 .pv-score-eyebrow {
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 11.5px;
+  font-weight: 650;
   color: var(--pv-ink-3);
 }
 .pv-headline {
-  font-family: var(--serif);
-  font-size: 22px;
-  font-weight: 650;
-  line-height: 1.2;
-  letter-spacing: -0.012em;
+  font-family: var(--pv-display);
+  font-size: 24px;
+  font-weight: var(--pv-head-weight);
+  line-height: 1.12;
+  letter-spacing: var(--pv-head-track);
   text-wrap: balance;
 }
+.pv-headline .pv-num {
+  font-variant-numeric: tabular-nums lining-nums;
+}
 .pv-hl-name {
-  font-weight: 750;
+  color: var(--cand-ink);
 }
 .pv-scale {
   width: 100%;
-  max-width: 360px;
-  margin-top: 4px;
+  max-width: 400px;
+  margin-top: 6px;
 }
+/* barra de duelo: uma barra por candidato até a nota dele; os cortes em 25/50/75 são do fundo da tela */
 .pv-scale-track {
   position: relative;
-  height: 28px;
+  display: grid;
+  gap: 3px;
 }
-.pv-scale-track::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 4px;
-  margin-top: -2px;
-  border-radius: 2px;
+.pv-scale-row {
+  display: block;
+  height: 11px;
   background: var(--pv-sunken);
+}
+.pv-scale-track[data-n="3"] .pv-scale-row,
+.pv-scale-track[data-n="4"] .pv-scale-row {
+  height: 8px;
+}
+.pv-scale-bar {
+  display: block;
+  height: 100%;
+  background: var(--cand);
+  transform-origin: left;
+  transition: transform 0.6s var(--pv-ease);
 }
 .pv-scale-tick {
   position: absolute;
-  top: 50%;
-  width: 1px;
-  height: 10px;
-  margin-top: -5px;
-  background: var(--pv-rule-2);
-}
-.pv-scale-gap {
-  position: absolute;
-  top: 50%;
-  height: 4px;
-  margin-top: -2px;
-  background: var(--pv-ink-3);
-  opacity: 0.45;
-  transition: left 0.6s var(--pv-ease), width 0.6s var(--pv-ease);
-}
-.pv-scale-mk {
-  position: absolute;
-  top: 50%;
+  top: 0;
+  bottom: 0;
   z-index: 1;
-  transform: translate(-50%, -50%);
-  transition: left 0.6s var(--pv-ease);
-}
-.pv-scale-mk em {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 2px solid var(--pv-surface);
-  background: var(--cand);
-  color: var(--cand-on, #fff);
-  font-size: 10.5px;
-  font-style: normal;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
-}
-.pv-scale-mk.is-low {
-  z-index: 0;
+  width: 1px;
+  background: var(--pv-surface);
+  pointer-events: none;
 }
 .pv-scale-axis {
   display: flex;
   justify-content: space-between;
+  margin-top: 3px;
   font-size: 10.5px;
+  font-weight: 600;
   color: var(--pv-ink-3);
   font-variant-numeric: tabular-nums;
 }
+/* candidatos do meio (3 ou mais): nome e nota, mesma voz do placar */
 .pv-score-more {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 4px 14px;
-  font-size: 13px;
-  color: var(--cand-ink);
+  gap: 4px 18px;
+  font-size: 14px;
 }
 .pv-score-more span {
-  color: var(--cand-ink);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--pv-ink);
+}
+.pv-score-more .pv-dot {
+  align-self: center;
+}
+.pv-score-more em {
+  font-style: normal;
+  font-weight: 700;
+}
+.pv-score-more b {
+  font-family: var(--pv-display);
+  font-size: 20px;
+  font-weight: var(--pv-num-weight);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pv-how {
   margin-top: 2px;

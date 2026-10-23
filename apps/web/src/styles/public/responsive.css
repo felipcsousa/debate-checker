@@ -157,7 +157,7 @@
     border: 0;
     border-bottom: 1px solid var(--pv-rule);
     border-radius: 0;
-    box-shadow: 0 6px 14px -12px rgba(0, 0, 0, 0.5);
+    box-shadow: none;
   }
   .pv-now::before {
     left: 0;
@@ -231,14 +231,8 @@
     border-inline: 0;
     border-top: 1px solid var(--pv-rule);
   }
-  .pv[data-cols]:not([data-cols="2"]) .pv-score-grid {
-    grid-template-columns: 1fr;
-    grid-template-areas: none;
-  }
-  .pv[data-cols]:not([data-cols="2"]) .pv-cb,
-  .pv[data-cols]:not([data-cols="2"]) .pv-score-mid {
-    grid-area: auto;
-  }
+  /* 3+ candidatos: só o primeiro e o último têm bloco; os do meio entram no centro (pv-score-more),
+     então a grade "a b / mid" serve para qualquer número de candidatos. */
 }
 
 @media (max-width: 719px) {

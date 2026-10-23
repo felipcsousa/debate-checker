@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import { THEME_COLOR, applyTheme, readTheme, type Theme } from "@/lib/theme";
 
 /**
- * Alterna claro/escuro. Os dois ícones vão no HTML e o CSS mostra o certo pelo
+ * Alterna escuro (padrão) / claro. O rótulo nomeia a ação: no escuro oferece "Tema claro" (e vice-versa).
+ * Os dois ícones vão no HTML e o CSS mostra o certo pelo
  * <html data-theme>, então o servidor (que não sabe o tema) não causa divergência de hidratação.
  */
 export function ThemeToggle({ className = "theme-toggle" }: { className?: string }) {
-  const [theme, setTheme] = useState<Theme>("light");
+  const [theme, setTheme] = useState<Theme>("dark");
 
   useEffect(() => {
     const t = readTheme();
@@ -21,9 +22,8 @@ export function ThemeToggle({ className = "theme-toggle" }: { className?: string
     <button
       type="button"
       className={className}
-      aria-pressed={dark}
-      aria-label="Modo escuro (cinema)"
-      title={dark ? "Sair do modo escuro (cinema)" : "Modo escuro (cinema)"}
+      aria-label={dark ? "Tema claro" : "Tema escuro"}
+      title={dark ? "Mudar para o tema claro" : "Mudar para o tema escuro"}
       onClick={() => {
         const next: Theme = readTheme() === "dark" ? "light" : "dark";
         applyTheme(next);

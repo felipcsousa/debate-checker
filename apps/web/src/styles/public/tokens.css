@@ -1,21 +1,22 @@
 /* ==========================================================================
-   Página pública do debate (/d/[slug]) — "mesa de checagem ao vivo".
-   THESIS: acompanhar o debate segundo a segundo como quem lê uma transcrição de
-     redação: quem fala agora (faixa sob o vídeo), o que acabou de ser dito
-     (transcrição com as checagens presas à frase checada) e quem vai melhor
-     (placar em duelo). Hierarquia: vídeo → falando agora → última checagem →
-     transcrição; placar sempre à vista no topo.
-   OWN-WORLD: papel quente e tinta quase preta no claro; papel noturno no escuro
-     (não é inversão: superfícies, filetes e vereditos têm valores próprios).
-     Source Serif 4 para o que foi dito (falas, citações, manchete); Libre Franklin
-     com números tabulares para dados. Cor dos candidatos só em filetes, avatares,
-     nomes e marcadores. Vereditos como selos (rótulo + glifo); FALSO em selo de
-     tinta cheia para nunca se confundir com o vermelho de um candidato.
-   Tema: claro por padrão; escuro com <html data-theme="dark"> (ver lib/theme.ts).
+   Site público — "painel de apuração".
+   THESIS: o debate como uma noite de apuração: o placar e o que acontece agora
+     mandam na tela; recusa o portal de notícias de cards em fundo creme.
+   OWN-WORLD: painel noturno grafite neutro (sem matiz: o site não pode parecer
+     partidário), módulos em filete de 1px sem respiro de SaaS, números tabulares
+     pesados em Libre Franklin, falas em Source Serif 4. Cor só para candidatos
+     (--cand-*) e vereditos (.pv-v-*); um único sinal de ao vivo (--pv-live).
+     O acento da interface é a própria tinta (--pv-strong): botão primário = tinta
+     sobre fundo. FALSO é selo de tinta cheia para nunca se confundir com o
+     vermelho de um candidato.
+   Tema: ESCURO por padrão (debate é de noite, TV na sala escura, celular como
+     segunda tela); claro ("papel", cinza frio, sem creme) com <html data-theme="light">
+     (ver lib/theme.ts). Os valores deste arquivo são do escuro; o bloco
+     :root[data-theme="light"] troca. Estrutura por filete (borda 1px), não por sombra.
    Tudo sob .pv / classes pv-*; o painel do editor usa styles/editor.css.
    Dividido em arquivos importados em ordem por app/(public)/layout.tsx — a ordem é a
-   da cascata: tokens, base, scoreboard, stage, feed, cards, spotlight-summary,
-   timeline, metrics, chrome, crowd, responsive, tv.
+   da cascata: tokens, base, site, scoreboard, stage, feed, cards, spotlight-summary,
+   timeline, metrics, chrome, crowd, tour, nudge, responsive, tv.
    ========================================================================== */
 
 .pv-fonts {
@@ -29,43 +30,58 @@ html {
    de elemento: no 404 de /d/<slug> o editor.css vem depois e manda no fundo. */
 body {
   margin: 0;
-  background: #f4f3ee;
+  background: #121314;
 }
-:where(:root[data-theme="dark"]) body {
-  background: #0f0f0e;
+:where(:root[data-theme="light"]) body {
+  background: #f2f3f4;
 }
 
+/* ---- Escuro (padrão): grafite neutro, quase sem croma ---------------------------------- */
 .pv {
-  --pv-bg: #f4f3ee;
-  --pv-surface: #ffffff;
-  --pv-surface-2: #faf9f6;
-  --pv-sunken: #ecebe5;
-  --pv-ink: #16150f;
-  --pv-ink-2: #3f3d36;
-  --pv-ink-3: #66645b;
-  --pv-rule: #e3e1d9;
-  --pv-rule-2: #cbc8bd;
-  --pv-strong: #16150f;
-  --pv-live: #c4231a;
-  --pv-pix: #0d7a5f;
-  --pv-pix-bg: rgba(13, 122, 95, 0.09);
-  --pv-pix-ink: #ffffff;
-  --pv-warn-fg: #8a3d00;
-  --pv-warn-bg: #fbe9d7;
-  --pv-mark: #fff0a3;
-  --pv-select: rgba(22, 21, 15, 0.14);
-  --pv-shadow: 0 1px 2px rgba(30, 28, 20, 0.06), 0 4px 16px -6px rgba(30, 28, 20, 0.1);
-  --pv-shadow-lg: 0 2px 4px rgba(30, 28, 20, 0.05), 0 18px 40px -16px rgba(30, 28, 20, 0.22);
+  --pv-bg: #121314;
+  --pv-surface: #191a1c;
+  --pv-surface-2: #1e2022;
+  --pv-sunken: #0d0e0f;
+  --pv-ink: #ecedee;
+  --pv-ink-2: #b9bcc0;
+  --pv-ink-3: #8e9296;
+  --pv-rule: #27292c;
+  --pv-rule-2: #383b3f;
+  /* Acento da interface = a própria tinta: botão primário é tinta sobre fundo, invertido. */
+  --pv-strong: #ecedee;
+  --pv-on-strong: #121314;
+  /* Único sinal de ao vivo; nada mais na interface usa vermelho. */
+  --pv-live: #ff5b4f;
+  /* Apoio por Pix: ciano-petróleo (não é verde: verde+amarelo lê como campo político). */
+  --pv-pix: #4cc3cd;
+  --pv-pix-bg: rgba(76, 195, 205, 0.1);
+  --pv-pix-ink: #04222a;
+  --pv-warn-fg: #f2b072;
+  --pv-warn-bg: #2e2112;
+  /* Destaque de "pular para o trecho": neutro, a cor é dos vereditos. */
+  --pv-mark: rgba(236, 237, 238, 0.16);
+  --pv-select: rgba(236, 237, 238, 0.26);
+  /* Elevação é filete de 1px; a sombra só assenta o módulo (deslocada, curta, sem halo). */
+  --pv-shadow: 0 1px 0 rgba(255, 255, 255, 0.025) inset, 0 2px 6px -2px rgba(0, 0, 0, 0.55);
+  --pv-shadow-lg: 0 1px 0 rgba(255, 255, 255, 0.035) inset, 0 10px 24px -10px rgba(0, 0, 0, 0.7);
   --pv-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --pv-pad: 24px;
   /* Recuo interno da coluna da transcrição: cabeçalho, cartões e falas começam aqui. */
   --pv-col: 20px;
-  --pv-r: 12px;
+  /* Módulos do painel: 8px. Pílula (999px) só em controle pequeno. */
+  --pv-r: 8px;
+  --pv-r-sm: 4px;
   --pv-feed-w: clamp(360px, 34vw, 540px);
   --pv-stick: 0px;
+  /* Números do placar e títulos de módulo: Libre Franklin pesada, trilho apertado. */
+  --pv-num-weight: 800;
+  --pv-head-weight: 800;
+  --pv-head-track: -0.02em;
 
   --serif: var(--font-serif), Georgia, "Times New Roman", serif;
   --sans: var(--font-sans), "Helvetica Neue", Arial, system-ui, sans-serif;
+  /* Título e número são Franklin; Source Serif fica para o que foi DITO (falas, citações, afirmações). */
+  --pv-display: var(--sans);
 
   min-height: 100dvh;
   display: flex;
@@ -80,51 +96,71 @@ body {
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  color-scheme: light;
+  color-scheme: dark;
+  caret-color: var(--pv-strong);
+  accent-color: var(--pv-strong);
   scrollbar-color: var(--pv-rule-2) transparent;
   scrollbar-width: thin;
 }
 
-/* Vereditos: o nome da classe define texto/fundo do selo e a cor do marcador. */
-.pv-v-verdadeiro { --v-fg: #12603a; --v-bg: #def0e4; --v-mk: #23874c; }
-.pv-v-impreciso  { --v-fg: #6e4d00; --v-bg: #f8ecc4; --v-mk: #c48e06; }
-.pv-v-enganoso   { --v-fg: #8f3608; --v-bg: #fbe1cf; --v-mk: #d4621c; }
-.pv-v-falso      { --v-fg: #ffffff; --v-bg: #16150f; --v-mk: #16150f; }
-.pv-v-sem_dados  { --v-fg: #4a4943; --v-bg: #ebeae4; --v-mk: #9a988f; }
+/* ---- Claro ("papel"): cinza frio, nada de creme ---------------------------------------- */
+:root[data-theme="light"] .pv {
+  --pv-bg: #f2f3f4;
+  --pv-surface: #ffffff;
+  --pv-surface-2: #f8f8f9;
+  --pv-sunken: #e8e9eb;
+  --pv-ink: #111213;
+  --pv-ink-2: #3a3d41;
+  --pv-ink-3: #5d6166;
+  --pv-rule: #dfe1e3;
+  --pv-rule-2: #c5c8cc;
+  --pv-strong: #111213;
+  --pv-on-strong: #ffffff;
+  --pv-live: #c4231a;
+  --pv-pix: #0b6f78;
+  --pv-pix-bg: rgba(11, 111, 120, 0.08);
+  --pv-pix-ink: #ffffff;
+  --pv-warn-fg: #8a3d00;
+  --pv-warn-bg: #fbe9d7;
+  --pv-mark: rgba(17, 18, 19, 0.1);
+  --pv-select: rgba(17, 18, 19, 0.16);
+  --pv-shadow: 0 1px 2px rgba(17, 18, 19, 0.05), 0 2px 6px -3px rgba(17, 18, 19, 0.12);
+  --pv-shadow-lg: 0 2px 4px rgba(17, 18, 19, 0.05), 0 12px 24px -12px rgba(17, 18, 19, 0.22);
+  color-scheme: light;
+}
+
+/* Vereditos: o nome da classe define texto/fundo do selo e a cor do marcador (rótulo e glifo
+   sempre acompanham a cor). Escuro é o padrão; o claro troca logo abaixo. */
+.pv-v-verdadeiro { --v-fg: #82dcb8; --v-bg: #10261e; --v-mk: #34b27d; }
+.pv-v-impreciso  { --v-fg: #f0c14e; --v-bg: #2a2210; --v-mk: #d9a21b; }
+.pv-v-enganoso   { --v-fg: #f7a771; --v-bg: #321d10; --v-mk: #e07a35; }
+.pv-v-falso      { --v-fg: #121314; --v-bg: #ecedee; --v-mk: #ecedee; }
+.pv-v-sem_dados  { --v-fg: #b9bcc0; --v-bg: #26282b; --v-mk: #72767b; }
+
+:root[data-theme="light"] .pv-v-verdadeiro { --v-fg: #0d5c43; --v-bg: #d9efe6; --v-mk: #1d8a64; }
+:root[data-theme="light"] .pv-v-impreciso  { --v-fg: #664600; --v-bg: #f6e9c3; --v-mk: #a97a00; }
+:root[data-theme="light"] .pv-v-enganoso   { --v-fg: #8a3407; --v-bg: #fbe0cc; --v-mk: #cc5a16; }
+:root[data-theme="light"] .pv-v-falso      { --v-fg: #ffffff; --v-bg: #111213; --v-mk: #111213; }
+:root[data-theme="light"] .pv-v-sem_dados  { --v-fg: #4a4e53; --v-bg: #e6e7e9; --v-mk: #7f8388; }
 
 /* Cor do candidato como texto: versão legível escolhida pelo tema (ver candVars). */
 .pv-cv {
+  --cand-ink: var(--cand-d, var(--pv-ink));
+}
+:root[data-theme="light"] .pv-cv {
   --cand-ink: var(--cand-l, var(--pv-ink));
 }
 
-:root[data-theme="dark"] .pv {
-  --pv-bg: #0f0f0e;
-  --pv-surface: #181816;
-  --pv-surface-2: #1d1d1b;
-  --pv-sunken: #252522;
-  --pv-ink: #efede6;
-  --pv-ink-2: #c4c2b9;
-  --pv-ink-3: #97958c;
-  --pv-rule: #2a2a26;
-  --pv-rule-2: #3e3e39;
-  --pv-strong: #efede6;
-  --pv-live: #ff5b4f;
-  --pv-pix: #3fcaa6;
-  --pv-pix-bg: rgba(63, 202, 166, 0.12);
-  --pv-pix-ink: #07231b;
-  --pv-warn-fg: #f2b072;
-  --pv-warn-bg: #33210f;
-  --pv-mark: rgba(255, 214, 64, 0.2);
-  --pv-select: rgba(239, 237, 230, 0.22);
-  --pv-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 6px 20px -10px rgba(0, 0, 0, 0.6);
-  --pv-shadow-lg: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 48px -16px rgba(0, 0, 0, 0.75);
-  color-scheme: dark;
+/* ---- Superfícies do navegador, tiradas da paleta --------------------------------------- */
+.pv input,
+.pv textarea {
+  caret-color: var(--pv-strong);
 }
-:root[data-theme="dark"] .pv-v-verdadeiro { --v-fg: #8fd9a9; --v-bg: #13291c; --v-mk: #4cb173; }
-:root[data-theme="dark"] .pv-v-impreciso  { --v-fg: #ecc964; --v-bg: #2b2410; --v-mk: #d4a52a; }
-:root[data-theme="dark"] .pv-v-enganoso   { --v-fg: #f6aa76; --v-bg: #331e10; --v-mk: #e57e3c; }
-:root[data-theme="dark"] .pv-v-falso      { --v-fg: #0f0f0e; --v-bg: #efede6; --v-mk: #efede6; }
-:root[data-theme="dark"] .pv-v-sem_dados  { --v-fg: #c4c2b9; --v-bg: #262623; --v-mk: #77756e; }
-:root[data-theme="dark"] .pv-cv {
-  --cand-ink: var(--cand-d, var(--pv-ink));
+.pv ::placeholder {
+  color: var(--pv-ink-3);
+  opacity: 1;
+}
+.pv-tabular,
+.pv-num {
+  font-variant-numeric: tabular-nums lining-nums;
 }

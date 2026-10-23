@@ -52,7 +52,7 @@ export const Spotlight = memo(function Spotlight({
   const pace =
     paceMs != null ? (
       <p className="pv-spot-pace" title="Mediana das últimas 10 checagens, contada a partir da transcrição da fala">
-        <span aria-hidden="true">⏱ </span>Checagens saindo em {fmtPace(paceMs)} após a fala
+        Checagens saindo em {fmtPace(paceMs)} após a fala
       </p>
     ) : null;
 

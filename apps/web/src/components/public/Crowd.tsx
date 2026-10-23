@@ -175,7 +175,7 @@ function SupportBlock({ slug, candidates, readOnly, active, onHide }: { slug: st
                 aria-pressed={on}
                 onClick={() => (on ? setEditing(null) : pick(o.id))}
               >
-                <span className="pv-sup-fill" style={{ width: `${pcts[i] ?? 0}%` }} aria-hidden="true" />
+                <span className="pv-sup-fill" style={{ transform: `scaleX(${(pcts[i] ?? 0) / 100})` }} aria-hidden="true" />
                 {o.cand ? <Avatar candidate={o.cand} size={24} /> : <span className="pv-sup-q" aria-hidden="true">?</span>}
                 <span className="pv-sup-name">{o.name}</span>
                 {on && <span className="pv-sup-you">seu voto</span>}

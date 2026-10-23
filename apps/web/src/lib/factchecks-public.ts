@@ -290,11 +290,15 @@ const g = globalThis as unknown as {
   __fcList?: TtlCache<ListResult>;
   __fcFacets?: TtlCache<Facets>;
   __fcPerson?: TtlCache<PersonProfile | null>;
+  __fcCounts?: TtlCache<VerdictCounts>;
+  __fcPeople?: TtlCache<PersonProfile[]>;
 };
 const detailCache = (g.__fcDetail ??= new TtlCache<PublicFactCheck | null>(FACTCHECK_TTL_MS, 300));
 const listCache = (g.__fcList ??= new TtlCache<ListResult>(FACTCHECK_TTL_MS, 200));
 const facetsCache = (g.__fcFacets ??= new TtlCache<Facets>(FACTCHECK_TTL_MS, 1));
 const personCache = (g.__fcPerson ??= new TtlCache<PersonProfile | null>(FACTCHECK_TTL_MS, 100));
+const countsCache = (g.__fcCounts ??= new TtlCache<VerdictCounts>(FACTCHECK_TTL_MS, 100));
+const peopleCache = (g.__fcPeople ??= new TtlCache<PersonProfile[]>(FACTCHECK_TTL_MS, 1));
 
 /* ---------------------------------- consultas ---------------------------------- */
 
@@ -310,6 +314,8 @@ export interface FactCheckSummary {
   person: PublicPerson | null;
   published_at: string;
   occurrences: number;
+  /** plataformas das ocorrências (sem repetir; "debate" para falas de debate) */
+  platforms: string[];
 }
 
 export interface ListResult {
@@ -357,6 +363,7 @@ interface ListRow {
   published_at: Date;
   cur: string;
   occ: number;
+  plats: (string | null)[] | null;
   p_id: string | null;
   p_name: string | null;
   p_party: string | null;
@@ -364,15 +371,11 @@ interface ListRow {
   p_photo: string | null;
 }
 
-async function listUncached(f: ListFilters, limit: number): Promise<ListResult> {
-  const params: unknown[] = [];
-  const where: string[] = [PUBLISHED];
-  const add = (v: unknown) => {
-    params.push(v);
-    return `$${params.length}`;
-  };
+/** Condições SQL dos filtros (sem o cursor). `semVeredito` ignora o filtro de veredito: é a base da barra de resumo. */
+function filterClauses(f: ListFilters, add: (v: unknown) => string, semVeredito = false): string[] {
+  const where: string[] = [];
   if (f.pessoa) where.push(`f.person_id = ${add(f.pessoa)}`);
-  if (f.veredito) where.push(`f.verdict = ${add(f.veredito)}`);
+  if (f.veredito && !semVeredito) where.push(`f.verdict = ${add(f.veredito)}`);
   if (f.tema) where.push(`lower(btrim(f.topic)) = lower(btrim(${add(f.tema)}::text))`);
   if (f.plataforma === "debate") {
     where.push(`EXISTS (SELECT 1 FROM claim_occurrences o WHERE o.fact_check_id = f.id AND o.debate_claim_id IS NOT NULL)`);
@@ -381,6 +384,16 @@ async function listUncached(f: ListFilters, limit: number): Promise<ListResult> 
       `EXISTS (SELECT 1 FROM claim_occurrences o JOIN social_posts sp ON sp.id = o.post_id WHERE o.fact_check_id = f.id AND sp.platform = ${add(f.plataforma)})`,
     );
   }
+  return where;
+}
+
+async function listUncached(f: ListFilters, limit: number): Promise<ListResult> {
+  const params: unknown[] = [];
+  const add = (v: unknown) => {
+    params.push(v);
+    return `$${params.length}`;
+  };
+  const where: string[] = [PUBLISHED, ...filterClauses(f, add)];
   const cursor = f.depois ? parseCursor(f.depois) : null;
   if (cursor) where.push(`(f.published_at, f.id) < (${add(cursor.ts)}::timestamptz, ${add(cursor.id)}::int)`);
   const lim = add(limit + 1);
@@ -388,6 +401,8 @@ async function listUncached(f: ListFilters, limit: number): Promise<ListResult> 
     `SELECT f.id, f.slug, f.claim, f.headline, f.verdict, f.topic, f.published_at,
             to_char(f.published_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cur,
             (SELECT count(*) FROM claim_occurrences o WHERE o.fact_check_id = f.id) AS occ,
+            (SELECT array_agg(DISTINCT CASE WHEN o.debate_claim_id IS NOT NULL THEN 'debate' ELSE sp.platform END)
+               FROM claim_occurrences o LEFT JOIN social_posts sp ON sp.id = o.post_id WHERE o.fact_check_id = f.id) AS plats,
             p.id AS p_id, p.name AS p_name, p.party AS p_party, p.color AS p_color, p.photo_url AS p_photo
        FROM fact_checks f LEFT JOIN people p ON p.id = f.person_id
       WHERE ${where.join(" AND ")}
@@ -408,6 +423,7 @@ async function listUncached(f: ListFilters, limit: number): Promise<ListResult> 
       person: toPerson(r),
       published_at: iso(r.published_at),
       occurrences: Number(r.occ),
+      platforms: (r.plats ?? []).filter((x): x is string => Boolean(x)),
     })),
     next: rows.length > limit && last ? `${last.cur}~${last.id}` : null,
   };
@@ -458,6 +474,78 @@ export function getFacets(): Promise<Facets> {
       topics: topics.map((t) => ({ topic: t.topic, count: Number(t.n) })),
       platforms: platforms.map((p) => p.platform).filter((p) => known.has(p)) as (Platform | "debate")[],
     };
+  });
+}
+
+/** Contagem de checagens publicadas por veredito. */
+export interface VerdictCounts {
+  counts: Record<Verdict, number>;
+  total: number;
+}
+
+function emptyCounts(): Record<Verdict, number> {
+  return Object.fromEntries(VERDICTS.map((v) => [v, 0])) as Record<Verdict, number>;
+}
+
+/** Contagem por veredito dentro dos filtros (o de veredito e o cursor ficam de fora: a barra mostra o todo e serve de atalho para filtrar). */
+export function getVerdictCounts(filters: ListFilters = {}): Promise<VerdictCounts> {
+  const f: ListFilters = {};
+  if (filters.pessoa) f.pessoa = filters.pessoa;
+  if (filters.plataforma) f.plataforma = filters.plataforma;
+  if (filters.tema) f.tema = filters.tema;
+  return countsCache.get(JSON.stringify([f.pessoa, f.plataforma, f.tema]), async () => {
+    const params: unknown[] = [];
+    const add = (v: unknown) => {
+      params.push(v);
+      return `$${params.length}`;
+    };
+    const where = [PUBLISHED, ...filterClauses(f, add, true)];
+    const rows = await query<{ verdict: Verdict; n: number }>(
+      `SELECT f.verdict, count(*) AS n FROM fact_checks f WHERE ${where.join(" AND ")} GROUP BY f.verdict`,
+      params,
+    );
+    const counts = emptyCounts();
+    for (const r of rows) if (isVerdict(r.verdict)) counts[r.verdict] = Number(r.n);
+    return { counts, total: VERDICTS.reduce((s, v) => s + counts[v], 0) };
+  });
+}
+
+/** Pessoas com página pública (mesma regra de getPersonProfile), com a contagem por veredito; em ordem alfabética (a ordem não sugere ranking). */
+export function listPersonProfiles(): Promise<PersonProfile[]> {
+  return peopleCache.get("people", async () => {
+    const [people, counts] = await Promise.all([
+      query<Pick<Person, "id" | "name" | "party" | "role" | "color" | "photo_url" | "active">>(
+        `SELECT id, name, party, role, color, photo_url, active FROM people`,
+      ),
+      query<{ person_id: string; verdict: Verdict; n: number }>(
+        `SELECT f.person_id, f.verdict, count(*) AS n FROM fact_checks f WHERE ${PUBLISHED} AND f.person_id IS NOT NULL GROUP BY f.person_id, f.verdict`,
+      ),
+    ]);
+    const byPerson = new Map<string, Record<Verdict, number>>();
+    for (const c of counts) {
+      if (!isVerdict(c.verdict)) continue;
+      const m = byPerson.get(c.person_id) ?? emptyCounts();
+      m[c.verdict] = Number(c.n);
+      byPerson.set(c.person_id, m);
+    }
+    const out: PersonProfile[] = [];
+    for (const p of people) {
+      if (!SLUG_RE.test(p.id)) continue;
+      const byVerdict = byPerson.get(p.id) ?? emptyCounts();
+      const total = VERDICTS.reduce((s, v) => s + byVerdict[v], 0);
+      if (total === 0 && !p.active) continue;
+      out.push({
+        id: p.id,
+        name: p.name,
+        party: p.party,
+        role: p.role,
+        color: p.color,
+        photo_url: p.photo_url && validPhotoUrl(p.photo_url) ? p.photo_url : null,
+        counts: byVerdict,
+        total,
+      });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   });
 }
 

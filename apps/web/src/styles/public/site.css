@@ -1,0 +1,362 @@
+/* Página pública (site.css): cabeçalho e rodapé únicos do site (components/site). Prefixo st-.
+   Painel de apuração: filetes de 1px, tinta como acento, Franklin pesada. Ordem de import em app/(public)/layout.tsx. */
+
+.pv {
+  /* Largura máxima do conteúdo e recuo lateral (16px no celular, 24px a partir de 720px). */
+  --st-max: 1240px;
+  --st-gutter: 16px;
+  --st-head-h: 56px;
+}
+@media (min-width: 720px) {
+  .pv {
+    --st-gutter: 24px;
+  }
+}
+
+/* --------------------------------- cabeçalho ---------------------------------- */
+
+.st-head {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  flex: none;
+  border-bottom: 1px solid var(--pv-rule);
+  background: var(--pv-bg);
+}
+.st-head-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  width: 100%;
+  max-width: calc(var(--st-max) + 2 * var(--st-gutter));
+  margin-inline: auto;
+  padding-inline: var(--st-gutter);
+}
+.pv .st-brand {
+  order: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex: none;
+  min-height: 48px;
+  margin-right: auto;
+  text-decoration: none;
+  font-family: var(--pv-display);
+  font-size: 16px;
+  font-weight: var(--pv-head-weight);
+  letter-spacing: var(--pv-head-track);
+  white-space: nowrap;
+}
+.st-live {
+  order: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: 999px;
+  background: var(--pv-surface);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.pv .st-live:hover {
+  border-color: var(--pv-ink-3);
+  text-decoration: none;
+}
+.st-live-lbl {
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.st-live-title {
+  display: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--pv-ink-2);
+  font-weight: 600;
+}
+.st-theme {
+  order: 3;
+}
+
+/* Seções: no celular é uma tira de segmentos na segunda linha (rola sozinha se faltar largura). */
+.st-nav {
+  order: 4;
+  flex: 1 0 100%;
+  display: flex;
+  margin: 0 calc(-1 * var(--st-gutter));
+  padding: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  border-top: 1px solid var(--pv-rule);
+}
+.st-nav::-webkit-scrollbar {
+  display: none;
+}
+.pv .st-nav a {
+  flex: 1 0 auto;
+  display: grid;
+  place-items: center;
+  height: 40px;
+  padding: 0 8px;
+  border-right: 1px solid var(--pv-rule);
+  color: var(--pv-ink-2);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.pv .st-nav a:last-child {
+  border-right: 0;
+}
+.pv .st-nav a:hover {
+  background: var(--pv-surface-2);
+  color: var(--pv-ink);
+}
+.pv .st-nav a[aria-current="page"] {
+  background: var(--pv-strong);
+  color: var(--pv-on-strong);
+}
+.pv .st-nav a:focus-visible {
+  outline-offset: -3px;
+  border-radius: 0;
+}
+
+@media (min-width: 720px) {
+  .st-head-in {
+    flex-wrap: nowrap;
+    gap: 16px;
+    min-height: var(--st-head-h);
+  }
+  .pv .st-brand {
+    order: 1;
+    margin-right: 0;
+    min-height: var(--st-head-h);
+    font-size: 17px;
+  }
+  .st-nav {
+    order: 2;
+    flex: 1 1 auto;
+    align-self: stretch;
+    margin: 0 0 0 8px;
+    padding: 0;
+    border-top: 0;
+    overflow: visible;
+  }
+  .pv .st-nav a {
+    flex: none;
+    height: auto;
+    padding: 0 14px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    font-size: 14px;
+  }
+  .pv .st-nav a:hover {
+    background: none;
+    border-bottom-color: var(--pv-rule-2);
+  }
+  .pv .st-nav a[aria-current="page"] {
+    background: none;
+    color: var(--pv-ink);
+    border-bottom-color: var(--pv-strong);
+  }
+  .pv .st-nav a:focus-visible {
+    outline-offset: -4px;
+    border-radius: var(--pv-r-sm);
+  }
+  .st-live {
+    order: 3;
+    max-width: 340px;
+  }
+  .st-live-title {
+    display: inline;
+  }
+  .st-theme {
+    order: 4;
+  }
+}
+
+/* ---------------------------------- rodapé ------------------------------------ */
+
+.st-foot {
+  flex: none;
+  margin-top: auto;
+  border-top: 1px solid var(--pv-rule);
+  background: var(--pv-sunken);
+  color: var(--pv-ink-2);
+}
+.st-foot-in {
+  width: 100%;
+  max-width: calc(var(--st-max) + 2 * var(--st-gutter));
+  margin-inline: auto;
+  padding: 28px var(--st-gutter) 32px;
+}
+.st-foot-top {
+  display: grid;
+  gap: 24px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--pv-rule);
+}
+.st-foot-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--pv-ink);
+  font-family: var(--pv-display);
+  font-size: 16px;
+  font-weight: var(--pv-head-weight);
+  letter-spacing: var(--pv-head-track);
+}
+.st-foot-nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.st-foot-h {
+  margin: 0 0 8px;
+  color: var(--pv-ink-3);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.st-foot-col ul {
+  display: grid;
+  gap: 2px;
+}
+.pv .st-foot-col a {
+  display: inline-block;
+  padding: 6px 0;
+  color: var(--pv-ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.pv .st-foot-col a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.st-foot-ai {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 68ch;
+  margin-top: 20px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.st-ai-tag {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: var(--pv-r-sm);
+  color: var(--pv-ink);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.5;
+}
+.st-foot-fine {
+  margin-top: 16px;
+  color: var(--pv-ink-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 720px) {
+  .st-foot-top {
+    grid-template-columns: 1fr auto;
+    align-items: start;
+    gap: 48px;
+  }
+  .st-foot-nav {
+    grid-template-columns: repeat(2, minmax(150px, auto));
+    gap: 56px;
+  }
+}
+
+/* ------------------------------ botões e página 404 ------------------------------ */
+
+.pv .st-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--pv-rule-2);
+  border-radius: var(--pv-r);
+  background: var(--pv-surface);
+  color: var(--pv-ink);
+  font-size: 14.5px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.pv .st-btn:hover {
+  border-color: var(--pv-ink-3);
+  background: var(--pv-surface-2);
+  text-decoration: none;
+}
+/* Primário = tinta sobre fundo, invertido (o acento da interface é a própria tinta). */
+.pv .st-btn-primary {
+  border-color: var(--pv-strong);
+  background: var(--pv-strong);
+  color: var(--pv-on-strong);
+}
+.pv .st-btn-primary:hover {
+  border-color: var(--pv-strong);
+  background: var(--pv-strong);
+  filter: brightness(0.92);
+}
+
+.st-nf {
+  min-height: 100dvh;
+}
+.st-nf-main {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: calc(var(--st-max) + 2 * var(--st-gutter));
+  margin-inline: auto;
+  padding: 56px var(--st-gutter) 72px;
+}
+.st-nf-code {
+  font-family: var(--pv-display);
+  font-size: clamp(72px, 22vw, 168px);
+  font-weight: var(--pv-num-weight);
+  letter-spacing: -0.04em;
+  line-height: 0.9;
+  color: var(--pv-rule-2);
+  font-variant-numeric: tabular-nums;
+}
+.st-nf-title {
+  max-width: 20ch;
+  margin-top: 20px;
+  font-family: var(--pv-display);
+  font-size: clamp(26px, 5vw, 40px);
+  font-weight: var(--pv-head-weight);
+  letter-spacing: var(--pv-head-track);
+  line-height: 1.1;
+  text-wrap: balance;
+}
+.st-nf-text {
+  max-width: 52ch;
+  margin-top: 12px;
+  color: var(--pv-ink-2);
+  font-size: 16px;
+  line-height: 1.55;
+}
+.st-nf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 28px;
+}

@@ -1,13 +1,14 @@
 "use client";
 
 import { memo } from "react";
+import type { Version } from "@/lib/version";
 import { IconInfo } from "./ui";
 
-export type Version = "1" | "2";
+export type { Version } from "@/lib/version";
 
 /**
- * Faixa sob o placar quando a análise v2 existe: alterna entre "Ao vivo (v1)" e "Revisada (v2)" e abre
- * "O que mudou". A escolha vai para a URL (?v=2), então o link leva quem abrir para a mesma versão.
+ * Faixa sob o placar nos debates com histórico v1 (e na prévia do editor): alterna entre "Revisada (v2)", o padrão,
+ * e "Ao vivo (v1)" e abre "O que mudou". A escolha vai para a URL (?v=2), então o link leva quem abrir para a mesma versão.
  */
 export const VersionBar = memo(function VersionBar({
   version,
@@ -31,11 +32,11 @@ export const VersionBar = memo(function VersionBar({
           Análise
         </span>
         <div className="pv-seg" role="group" aria-labelledby="pv-ver-label">
-          <button type="button" aria-pressed={version === "1"} onClick={() => onChange("1")}>
-            Ao vivo (v1)
-          </button>
           <button type="button" aria-pressed={version === "2"} onClick={() => onChange("2")}>
             Revisada (v2)
+          </button>
+          <button type="button" aria-pressed={version === "1"} onClick={() => onChange("1")}>
+            Ao vivo (v1)
           </button>
         </div>
         <button type="button" className="pv-link pv-ver-changes" onClick={onChanges}>
@@ -45,7 +46,7 @@ export const VersionBar = memo(function VersionBar({
       </div>
       {version === "2" && (loading || failed) && (
         <p className="pv-ver-note" role="status">
-          {failed ? "Não foi possível carregar a versão revisada agora. O placar continua na versão ao vivo." : "Carregando a versão revisada…"}
+          {failed ? "Não foi possível carregar a versão revisada agora. O placar continua na versão ao vivo (v1)." : "Carregando a versão revisada…"}
         </p>
       )}
     </div>
