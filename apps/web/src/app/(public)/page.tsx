@@ -4,6 +4,7 @@ import { isRunning, type Candidate, type DebateStatus } from "@debate/shared";
 import { getHomeRowsCached, type HomeRow } from "@/lib/feed";
 import { getRecentFactChecks, type FactCheckSummary } from "@/lib/factchecks-public";
 import { METRICS } from "@/lib/score";
+import { hourLabel, parseTitle } from "@/lib/debate-labels";
 import { VERDICT_HELP, VERDICT_ORDER } from "@/lib/format";
 import { AI_NOTICE } from "@/components/Shared";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -60,20 +61,6 @@ interface Entry {
 
 function dayKey(d: Date): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-}
-
-function hourLabel(d: Date): string {
-  const p = new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d);
-  const h = Number(p.find((x) => x.type === "hour")?.value ?? 0);
-  const m = p.find((x) => x.type === "minute")?.value ?? "00";
-  return m === "00" ? `${h}h` : `${h}h${m}`;
-}
-
-/** "Debate Band — Lula × Flávio Bolsonaro (2º turno)" → emissora, confronto e turno. */
-function parseTitle(title: string): { broadcaster: string; matchup: string; round: string | null } {
-  const m = title.match(/^(?:Debate\s+)?(.+?)\s+[—–-]\s+(.+?)(?:\s*\(([^)]+)\))?$/);
-  if (!m) return { broadcaster: "Debate", matchup: title, round: null };
-  return { broadcaster: m[1]!, matchup: m[2]!, round: m[3] ?? null };
 }
 
 function fromRow(r: Row): Entry {

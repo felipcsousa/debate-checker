@@ -51,7 +51,7 @@
   min-width: 0;
   padding: 18px var(--pv-col) 28px;
 }
-/* Segunda tela: o selo da contagem regressiva sai de cima do vídeo e entra no fluxo, logo abaixo do aviso. */
+/* Segunda tela: o selo da contagem regressiva sai de cima da arte (cobriria o rótulo e as fotos) e entra no fluxo, logo abaixo. */
 .pv[data-player="none"] .pv-cdo {
   position: static;
   padding: 0 12px 12px;

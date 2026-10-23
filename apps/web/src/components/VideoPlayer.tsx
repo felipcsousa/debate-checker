@@ -2,7 +2,9 @@
 
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { Debate } from "@debate/shared";
+import { dayMonthLabel, hourLabel, parseTitle } from "@/lib/debate-labels";
 import { pickPlayer, watchLabel, type EffectivePlayer } from "@/lib/player-mode";
+import { Avatar } from "./public/ui";
 import { GloboPlayer } from "./GloboPlayer";
 import type { PlayerHandle } from "./player";
 import { YouTubePlayer } from "./YouTubePlayer";
@@ -11,7 +13,17 @@ import "@/styles/player.css";
 export type { EffectivePlayer };
 
 type Choice = EffectivePlayer;
-type PlayerDebate = Pick<Debate, "slug" | "globo_id" | "youtube_id" | "player_mode" | "watch_url">;
+type PlayerDebate = Pick<Debate, "slug" | "globo_id" | "youtube_id" | "player_mode" | "watch_url" | "title" | "starts_at" | "candidates">;
+
+/** "23/10 · 21h30" (rótulo) e "23/10 às 21h30" (leitor de tela), ou null sem horário válido. */
+function fmtStart(iso: string | null): { label: string; spoken: string } | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const day = dayMonthLabel(d);
+  const hm = hourLabel(d);
+  return { label: `${day} · ${hm}`, spoken: `${day} às ${hm}` };
+}
 
 const storeKey = (slug: string) => `player-source:${slug}`;
 
@@ -137,18 +149,44 @@ export function VideoPlayer({
     );
   }
 
+  const when = fmtStart(debate.starts_at);
+  const [a, b] = debate.candidates;
+  const duel = a && b ? `${a.name} × ${b.name}` : debate.title;
+  const { broadcaster } = parseTitle(debate.title);
+  const eyebrow = broadcaster === "Debate" ? "Debate" : `Debate ${broadcaster}`;
+  const card = (c: (typeof debate.candidates)[number]) => (
+    <div className="player-second-cand">
+      <Avatar candidate={c} size={160} />
+      <b>{c.name}</b>
+      {c.party && <small>{c.party}</small>}
+    </div>
+  );
+
   return (
-    <div className="player-second" role="note">
-      <p className="player-second-text">
-        <b>Modo segunda tela</b>
-        Assista na TV ou no g1 e acompanhe a checagem aqui.
-      </p>
-      {watch_url && (
-        <a className="player-second-btn" href={watch_url} target="_blank" rel="noopener noreferrer">
-          {watchLabel(watch_url)} <span aria-hidden="true">↗</span>
-        </a>
-      )}
-      {switcher}
+    <div className="player-second">
+      <div className="player-second-art" role="img" aria-label={`${duel} — ${eyebrow}${when ? `, ${when.spoken}` : ""}`}>
+        <p className="player-second-eyebrow">
+          {eyebrow}{when && <> <i aria-hidden="true" /> <span>{when.label}</span></>}
+        </p>
+        {a && b ? (
+          <div className="player-second-duel">
+            {card(a)}
+            <span className="player-second-x" aria-hidden="true">×</span>
+            {card(b)}
+          </div>
+        ) : (
+          <p className="player-second-title">{debate.title}</p>
+        )}
+        <p className="player-second-cap">Modo segunda tela — assista na TV e acompanhe a checagem aqui</p>
+      </div>
+      <div className="player-second-bar">
+        {watch_url && (
+          <a className="player-second-btn" href={watch_url} target="_blank" rel="noopener noreferrer">
+            {watchLabel(watch_url)} <span aria-hidden="true">↗</span>
+          </a>
+        )}
+        {switcher}
+      </div>
     </div>
   );
 }

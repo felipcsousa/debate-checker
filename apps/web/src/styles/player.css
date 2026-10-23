@@ -33,30 +33,108 @@
   height: 100%;
 }
 
-/* Modo segunda tela (components/VideoPlayer.tsx): sem vídeo, só um aviso e o link para assistir. */
+/* Modo segunda tela (components/VideoPlayer.tsx): sem vídeo, arte 16:9 no lugar do player + link para assistir. */
 .player-second {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
-  padding: 14px 16px;
+  width: 100%;
   background: var(--pv-surface, #16181b);
   color: var(--pv-ink, #e5e5e0);
   border: 1px solid var(--pv-rule, #2a2a26);
   border-radius: var(--pv-r, 12px) var(--pv-r, 12px) 0 0;
+  overflow: hidden;
 }
-.player-second-text {
-  flex: 1 1 240px;
-  min-width: 0;
+/* Sempre escura, como um vídeo, em qualquer tema. */
+.player-second-art {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3cqw;
+  padding: 3cqw 4cqw;
+  box-sizing: border-box;
+  color: #f4f3ee;
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, 0.07), transparent 60%),
+    radial-gradient(100% 100% at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.55)),
+    #101110;
+  text-align: center;
+}
+.player-second-eyebrow {
   margin: 0;
-  font-size: 0.9rem;
-  line-height: 1.45;
-  color: var(--pv-ink-2, #c4c2b9);
+  display: flex;
+  align-items: center;
+  gap: 1.6cqw;
+  font-size: clamp(10px, 2.4cqw, 18px);
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #c4c2b9;
 }
-.player-second-text b {
-  display: block;
-  font-size: 0.95rem;
-  color: var(--pv-ink, #fff);
+.player-second-eyebrow i {
+  width: 6cqw;
+  height: 1px;
+  background: rgba(244, 243, 238, 0.35);
+}
+.player-second-duel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5cqw;
+  min-width: 0;
+}
+.player-second-cand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6cqw;
+  min-width: 0;
+}
+/* Avatar do site (iniciais quando não há foto), ampliado na escala da arte. */
+.player-second-cand .pv-avatar {
+  --av: 20cqw;
+  --av-fs: 7cqw;
+  margin-bottom: 1cqw;
+}
+.player-second-cand .pv-avatar.has-photo {
+  box-shadow: 0 0 0 max(2px, 0.5cqw) var(--cand);
+}
+.player-second-cand .pv-avatar img {
+  object-position: center 20%;
+}
+.player-second-cand b {
+  font-size: clamp(12px, 3.2cqw, 26px);
+  line-height: 1.2;
+}
+.player-second-cand small {
+  font-size: clamp(10px, 2.3cqw, 18px);
+  color: #c4c2b9;
+}
+.player-second-x {
+  font-size: clamp(20px, 7cqw, 56px);
+  line-height: 1;
+  font-weight: 300;
+  color: #97958c;
+}
+.player-second-title {
+  margin: 0;
+  font-size: clamp(14px, 4cqw, 32px);
+  font-weight: 650;
+}
+.player-second-cap {
+  margin: 0;
+  max-width: 90%;
+  font-size: clamp(10px, 2.1cqw, 16px);
+  line-height: 1.35;
+  color: #97958c;
+}
+.player-second-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 8px 12px;
 }
 .player-second-btn {
   flex: none;
@@ -90,7 +168,7 @@
   font-size: 12.5px;
 }
 .player-second .player-switch {
-  flex: 1 1 100%;
+  flex: 1 1 auto;
   min-height: 0;
   padding: 0;
   background: none;

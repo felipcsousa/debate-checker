@@ -112,6 +112,16 @@ function run(cmd: string, args: string[], timeoutMs = 60_000): Promise<{ stdout:
   });
 }
 
+/**
+ * Quem baixa a mídia: o yt-dlp (pipe para o ffmpeg) ou o próprio ffmpeg pela URL resolvida.
+ * Gravado fora do YouTube também vai pelo yt-dlp: com -re o ffmpeg lê cada segmento HLS devagar,
+ * o CDN da Globo derruba a conexão no meio e o áudio perdido encurta a linha do tempo (~40 s a cada 150 s).
+ * Live fora do YouTube fica no ffmpeg direto (sem -re, lê no ritmo da rede).
+ */
+export function pipeViaYtdlp(isYoutube: boolean, isLive: boolean): boolean {
+  return isYoutube || !isLive;
+}
+
 export function ytDlpBaseArgs(): string[] {
   const args = ["--no-playlist", "--no-warnings"];
   if (process.env.YTDLP_COOKIES_FILE) args.push("--cookies", process.env.YTDLP_COOKIES_FILE);
@@ -151,14 +161,15 @@ export async function resolveSource(source: string): Promise<AudioSourceInfo> {
           if (isLive) log("audio", "yt-dlp não marcou ao vivo, mas a playlist HLS não tem ENDLIST: tratando como AO VIVO");
         }
       }
+      const pipe = pipeViaYtdlp(isYoutube, isLive);
       return {
         isLive,
-        headers: isYoutube ? undefined : info.http_headers,
+        headers: pipe ? undefined : info.http_headers,
         input: url,
         isUrl: true,
         title: info.title,
         ytdlpExtra: extra,
-        pipeViaYtdlp: isYoutube,
+        pipeViaYtdlp: pipe,
       };
     });
   } catch (lastErr) {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hlsIsLive, firstVariantUri, ffmpegHeaders } from "./audio.ts";
+import { hlsIsLive, firstVariantUri, ffmpegHeaders, pipeViaYtdlp } from "./audio.ts";
 
 const master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nvariant/low.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000\nvariant/high.m3u8\n";
 const vod = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\na.ts\n#EXTINF:6.0,\nb.ts\n#EXT-X-ENDLIST\n";
@@ -28,4 +28,11 @@ test("ffmpegHeaders: só cabeçalhos relevantes, CRLF", () => {
   assert.equal(ffmpegHeaders({ "User-Agent": "UA", Referer: "https://g/", "Accept-Encoding": "gzip" }), "User-Agent: UA\r\nReferer: https://g/\r\n");
   assert.equal(ffmpegHeaders({ "Accept-Encoding": "gzip" }), null);
   assert.equal(ffmpegHeaders(undefined), null);
+});
+
+test("pipeViaYtdlp: gravado fora do YouTube vai pelo yt-dlp; live fora do YouTube, ffmpeg direto", () => {
+  assert.equal(pipeViaYtdlp(false, false), true); // Globo gravado: ffmpeg -re perdia áudio no HLS
+  assert.equal(pipeViaYtdlp(false, true), false);
+  assert.equal(pipeViaYtdlp(true, false), true);
+  assert.equal(pipeViaYtdlp(true, true), true);
 });
