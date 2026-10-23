@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { Candidate, Debate } from "@debate/shared";
+import { parseGloboId } from "@/lib/validate";
 import { EditorGate, type EditorApi } from "./EditorAuth";
 import { StatusBadge } from "./Shared";
 import { ThemeToggle } from "./ThemeToggle";
@@ -75,6 +76,7 @@ function CreateForm({ api, onCreated }: { api: EditorApi; onCreated: () => void 
   const [slugTouched, setSlugTouched] = useState(false);
   const [title, setTitle] = useState("");
   const [youtube, setYoutube] = useState("");
+  const [globo, setGlobo] = useState("");
   const [source, setSource] = useState("");
   const [start, setStart] = useState("0");
   const [cands, setCands] = useState<Candidate[]>([
@@ -94,13 +96,17 @@ function CreateForm({ api, onCreated }: { api: EditorApi; onCreated: () => void 
     setError(null);
     setDone(null);
     const candidates = cands.filter((c) => c.name.trim()).map((c) => ({ ...c, id: c.id || slugify(c.name) }));
+    // Sem fonte informada, o link do YouTube serve de fonte; na falta dele, o do vídeo da Globo.
+    const globoId = globo.trim() ? parseGloboId(globo) : null;
+    const defaultSource = youtube.startsWith("http") ? youtube : globoId ? `https://globoplay.globo.com/v/${globoId}/` : "";
     const r = await api("/api/debates", {
       method: "POST",
       body: {
         slug,
         title,
         youtube_id: youtube,
-        source_url: source || (youtube.startsWith("http") ? youtube : ""),
+        globo_id: globo,
+        source_url: source || defaultSource,
         source_start_s: Number(start) || 0,
         candidates,
       },
@@ -111,6 +117,7 @@ function CreateForm({ api, onCreated }: { api: EditorApi; onCreated: () => void 
     setSlug("");
     setTitle("");
     setYoutube("");
+    setGlobo("");
     setSource("");
     onCreated();
   }
@@ -147,6 +154,10 @@ function CreateForm({ api, onCreated }: { api: EditorApi; onCreated: () => void 
         <label className="field">
           <span>Vídeo do YouTube (URL ou ID)</span>
           <input value={youtube} onChange={(e) => setYoutube(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" />
+        </label>
+        <label className="field">
+          <span>Vídeo da Globo (ID ou URL)</span>
+          <input value={globo} onChange={(e) => setGlobo(e.target.value)} placeholder="11072254 ou https://globoplay.globo.com/v/11072254/" />
         </label>
         <label className="field">
           <span>Fonte do áudio para o worker (URL do YouTube ou caminho de arquivo)</span>

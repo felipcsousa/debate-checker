@@ -1,8 +1,8 @@
-import { isDebateStatus } from "@debate/shared";
+import { isDebateStatus, isPlayerMode } from "@debate/shared";
 import { query } from "@/lib/db";
 import { DEBATE_COLS, getDebateRowBySlug, toDebate } from "@/lib/feed";
 import { fail, json, readBody, requireEditor } from "@/lib/http";
-import { optString, parseCandidates, parseYoutubeId } from "@/lib/validate";
+import { optString, parseCandidates, parseGloboId, parseYoutubeId, validWatchUrl } from "@/lib/validate";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +40,29 @@ export async function PATCH(req: Request, { params }: Ctx) {
       if (!id) return fail(400, "youtube_id não parece um ID ou URL do YouTube.");
       add("youtube_id", id);
     }
+  }
+  if (body.globo_id !== undefined) {
+    const raw = optString(body.globo_id, 300);
+    if (raw === "invalid") return fail(400, "globo_id inválido.");
+    if (raw === null || raw === undefined) add("globo_id", null);
+    else {
+      const id = parseGloboId(raw);
+      if (!id) return fail(400, "globo_id não parece um ID ou URL da Globo.");
+      add("globo_id", id);
+    }
+  }
+  if (body.player_mode !== undefined) {
+    if (!isPlayerMode(body.player_mode)) return fail(400, "player_mode deve ser auto, globo, youtube ou none.");
+    add("player_mode", body.player_mode);
+  }
+  if (body.watch_url !== undefined) {
+    const raw = optString(body.watch_url, 500);
+    if (raw === "invalid") return fail(400, "watch_url deve ter até 500 caracteres.");
+    // Só valida valor novo: o formulário reenvia o watch_url atual a cada salvamento.
+    if (typeof raw === "string" && raw !== current.watch_url && !validWatchUrl(raw)) {
+      return fail(400, "watch_url deve ser uma URL https.");
+    }
+    add("watch_url", raw ?? null);
   }
   if (body.source_url !== undefined) {
     const raw = optString(body.source_url, 2000);

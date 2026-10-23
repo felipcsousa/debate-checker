@@ -1,16 +1,10 @@
 "use client";
 
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import type { PlayerHandle } from "./player";
 import "@/styles/player.css";
 
-export interface PlayerHandle {
-  seekTo(seconds: number): void;
-  /** null enquanto o player não está pronto. */
-  getCurrentTime(): number | null;
-  /** Em live, a ponta ao vivo em segundos desde o início da transmissão (0 até o vídeo carregar). */
-  getDuration(): number | null;
-  isLive(): boolean;
-}
+export type { PlayerHandle };
 
 interface YTPlayer {
   seekTo(s: number, allowSeekAhead: boolean): void;

@@ -22,6 +22,84 @@ export interface AudioSourceInfo {
    *  porque a URL do googlevideo aberta direto pelo ffmpeg costuma dar 403. */
   ytdlpExtra?: string[];
   pipeViaYtdlp?: boolean;
+  /** cabeçalhos HTTP que o yt-dlp usou (User-Agent, Referer…), repassados ao ffmpeg fora do YouTube */
+  headers?: Record<string, string>;
+}
+
+/** Playlist HLS ao vivo = media playlist sem #EXT-X-ENDLIST. */
+export function hlsIsLive(text: string): boolean {
+  if (!text.includes("#EXTM3U")) return false;
+  if (text.includes("#EXT-X-STREAM-INF")) return false; // master: não decide
+  if (!text.includes("#EXTINF")) return false;
+  return !/^#EXT-X-ENDLIST/m.test(text);
+}
+
+/** Primeira variante (URI da linha logo após #EXT-X-STREAM-INF) de uma master playlist, ou null. */
+export function firstVariantUri(text: string): string | null {
+  const lines = text.split(/\r?\n/).map((l) => l.trim());
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i]?.startsWith("#EXT-X-STREAM-INF")) continue;
+    for (let j = i + 1; j < lines.length; j++) {
+      const l = lines[j];
+      if (l && !l.startsWith("#")) return l;
+    }
+  }
+  return null;
+}
+
+const FFMPEG_HEADER_KEYS = ["user-agent", "referer", "origin", "cookie"];
+
+/** Cabeçalhos relevantes para o ffmpeg, no formato CRLF de `-headers`. */
+export function ffmpegHeaders(h?: Record<string, string>): string | null {
+  if (!h) return null;
+  const out = Object.entries(h)
+    .filter(([k, v]) => FFMPEG_HEADER_KEYS.includes(k.toLowerCase()) && typeof v === "string" && v && !/[\r\n]/.test(v))
+    .map(([k, v]) => `${k}: ${v}\r\n`);
+  return out.length ? out.join("") : null;
+}
+
+/** Só os cabeçalhos da lista do ffmpeg (UA, referer, origin, cookie): o resto do yt-dlp (accept-encoding etc.) não vai para o fetch. */
+function allowedHeaders(h?: Record<string, string>): Record<string, string> | undefined {
+  if (!h) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(h)) {
+    if (FFMPEG_HEADER_KEYS.includes(k.toLowerCase()) && typeof v === "string" && v && !/[\r\n]/.test(v)) out[k] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+async function fetchText(url: string, headers?: Record<string, string>): Promise<string> {
+  const res = await fetch(url, { headers: allowedHeaders(headers), signal: AbortSignal.timeout(10_000), redirect: "follow" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.text();
+}
+
+/** Fora do YouTube, o yt-dlp pode não marcar lives HLS (ex.: Globo). Olha a playlist: sem ENDLIST = ao vivo. */
+async function probeHlsLive(mediaUrl: string, headers?: Record<string, string>): Promise<boolean> {
+  const once = async (): Promise<boolean> => {
+    let url = mediaUrl;
+    let text = await fetchText(url, headers);
+    if (text.includes("#EXT-X-STREAM-INF")) {
+      const variant = firstVariantUri(text);
+      if (!variant) throw new Error("master sem variantes");
+      url = new URL(variant, url).toString();
+      text = await fetchText(url, headers);
+    }
+    return hlsIsLive(text);
+  };
+  try {
+    return await once();
+  } catch (e) {
+    // Uma falha passageira da CDN não pode virar "gravado": tenta de novo depois de 1 s.
+    log("audio", `sonda HLS falhou (${errMsg(e)}); tentando de novo em 1 s`);
+    await new Promise((r) => setTimeout(r, 1000));
+    try {
+      return await once();
+    } catch (e2) {
+      log("audio", `sonda HLS falhou (${errMsg(e2)}); tratando como gravado`);
+      return false;
+    }
+  }
 }
 
 function run(cmd: string, args: string[], timeoutMs = 60_000): Promise<{ stdout: string; stderr: string }> {
@@ -63,18 +141,28 @@ export async function resolveSource(source: string): Promise<AudioSourceInfo> {
   for (const extra of attempts) {
     try {
       const { stdout } = await run("yt-dlp", ["-f", "bestaudio/best", "-J", ...ytDlpBaseArgs(), ...(extra ?? []), source], 90_000);
-      const info = JSON.parse(stdout) as { url?: string; is_live?: boolean; live_status?: string; title?: string; requested_formats?: { url?: string }[] };
+      const info = JSON.parse(stdout) as { url?: string; is_live?: boolean; live_status?: string; title?: string; protocol?: string; http_headers?: Record<string, string>; requested_formats?: { url?: string; protocol?: string }[] };
       const url = info.url ?? info.requested_formats?.[0]?.url;
       if (info.live_status === "is_upcoming") throw new Error("a transmissão ainda não começou (is_upcoming)");
       if (!url) throw new Error("yt-dlp não retornou uma URL de mídia");
       if (extra) log("audio", `yt-dlp funcionou com ${extra[1]}`);
+      const isYoutube = /youtube\.com|youtu\.be/i.test(source);
+      let isLive = info.is_live === true || info.live_status === "is_live";
+      if (!isLive && !isYoutube) {
+        const proto = `${info.protocol ?? ""} ${info.requested_formats?.[0]?.protocol ?? ""}`;
+        if (/m3u8/i.test(proto) || /\.m3u8$/i.test(new URL(url).pathname)) {
+          isLive = await probeHlsLive(url, info.http_headers);
+          if (isLive) log("audio", "yt-dlp não marcou ao vivo, mas a playlist HLS não tem ENDLIST: tratando como AO VIVO");
+        }
+      }
       return {
-        isLive: info.is_live === true || info.live_status === "is_live",
+        isLive,
+        headers: isYoutube ? undefined : info.http_headers,
         input: url,
         isUrl: true,
         title: info.title,
         ytdlpExtra: extra ?? [],
-        pipeViaYtdlp: /youtube\.com|youtu\.be/i.test(source),
+        pipeViaYtdlp: isYoutube,
       };
     } catch (e) {
       lastErr = e;
@@ -210,6 +298,8 @@ export class AudioCapture extends EventEmitter {
         args.push("-nostdin");
         if (!info.isLive && startAt > 0) args.push("-ss", String(startAt));
         if (info.isUrl) args.push("-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5");
+        const hdrs = info.isUrl ? ffmpegHeaders(info.headers) : null;
+        if (hdrs) args.push("-headers", hdrs);
         args.push("-i", info.input);
       }
       args.push("-vn", "-ac", "1", "-ar", String(SAMPLE_RATE), "-f", "s16le", "pipe:1");

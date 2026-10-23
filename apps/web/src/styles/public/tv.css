@@ -121,10 +121,23 @@
   background: var(--pv-bg);
 }
 .pv[data-mode="tv"] .pv-player {
+  --sw-h: clamp(26px, calc(var(--tv-u) * 2.2), 52px);
   width: 100%;
-  width: min(100cqw, calc(100cqh * 16 / 9));
+  /* a linha de troca de fonte (player-switch) divide a altura com o vídeo */
+  width: min(100cqw, calc((100cqh - var(--sw-h)) * 16 / 9));
 }
-.pv[data-mode="tv"] .pv-player .player-frame {
+.pv[data-mode="tv"] .pv-player > .player-switch {
+  background: none;
+  border: 0;
+  padding-inline: 0;
+  font-size: clamp(12px, calc(var(--tv-u) * 0.95), 24px);
+}
+.pv[data-mode="tv"] .pv-player .player-second .player-switch {
+  --sw-h: 0px;
+  font-size: inherit;
+}
+.pv[data-mode="tv"] .pv-player .player-frame,
+.pv[data-mode="tv"] .pv-player .player-second {
   border-radius: var(--pv-r);
 }
 .pv[data-mode="tv"] .pv-spot-pace,

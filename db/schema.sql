@@ -108,6 +108,19 @@ ALTER TABLE debates ADD COLUMN IF NOT EXISTS v2_live boolean NOT NULL DEFAULT fa
 -- Formato do debate em texto livre (blocos, regras), escrito pelo editor; vai como dica para a rubrica.
 ALTER TABLE debates ADD COLUMN IF NOT EXISTS format_hint text;
 
+-- Player da Globo (g1/Globoplay): ID numérico do vídeo ou da live. Quando a transmissão não está no YouTube.
+ALTER TABLE debates ADD COLUMN IF NOT EXISTS globo_id text;
+-- Qual player a página usa: auto (Globo → YouTube → segunda tela), globo, youtube ou none (segunda tela, sem vídeo).
+ALTER TABLE debates ADD COLUMN IF NOT EXISTS player_mode text NOT NULL DEFAULT 'auto';
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'debates_player_mode_check') THEN
+    ALTER TABLE debates ADD CONSTRAINT debates_player_mode_check CHECK (player_mode IN ('auto', 'globo', 'youtube', 'none'));
+  END IF;
+END $$;
+-- Link "Assistir em…" mostrado no modo segunda tela (https).
+ALTER TABLE debates ADD COLUMN IF NOT EXISTS watch_url text;
+
 -- "Pergunta atual" marcada pelo editor: vale para os turnos que terminam a partir de at_ms (tempo da mídia),
 -- até a próxima marca. question null = volta ao automático (o modelo identifica a pergunta).
 CREATE TABLE IF NOT EXISTS question_marks (

@@ -35,13 +35,25 @@ db/schema.sql    schema (idempotente: `pnpm db:migrate`)
 
 ## Roteiro do dia do debate
 
-Debate de hoje: **Band, 18/10/2026, 20h** (horário de Brasília), Lula × Flávio Bolsonaro.
-- Slug: `band-2turno-2026`
-- Vídeo: [`Gqc1rQtzWUk`](https://www.youtube.com/watch?v=Gqc1rQtzWUk), live agendada no canal Band Jornalismo.
-- Página pública: https://www.debates.cc/d/band-2turno-2026
-- Editor: https://www.debates.cc/editor/band-2turno-2026
+Debate de hoje: **TV Globo, 23/10/2026, logo após o Jornal Nacional (~21h30)** (horário de Brasília),
+Lula × Flávio Bolsonaro, mediação de César Tralli.
+- Slug: `globo-2turno-2026`
+- Transmissão fora do YouTube: [página ao vivo do g1](https://g1.globo.com/politica/eleicoes/2026/ao-vivo/debate-globo-segundo-turno.ghtml).
+  O ID do vídeo da Globo só aparece quando a live começa (antes disso a página tem `VIDEO_ID = 0`).
+- Página pública: https://www.debates.cc/d/globo-2turno-2026
+- Editor: https://www.debates.cc/editor/globo-2turno-2026
 
-### 1. Até 19h
+**Player.** "Vídeo da Globo" (ID ou URL do Globoplay/g1) usa o player oficial da Globo embutido; se ele falhar,
+cai para o YouTube (quando houver vídeo) e por fim para o **modo segunda tela** (sem vídeo, com o "Link para
+assistir"). O seletor "Player" no editor força Globo, YouTube ou segunda tela para todos; o espectador também
+pode trocar a fonte na linha sob o vídeo. No player da Globo não há calibração pela ponta ao vivo: use
+"Calibrar aqui" numa frase conhecida.
+
+**Fonte do áudio.** Use `https://globoplay.globo.com/v/<id>/` (a página do g1 não serve: ela lista vários vídeos).
+O yt-dlp não marca a live da Globo como ao vivo; o worker detecta pela playlist HLS (sem `#EXT-X-ENDLIST`) e
+o log mostra "tratando como AO VIVO". Se aparecer "fonte resolvida: vídeo gravado" numa live, pare e troque a fonte.
+
+### 1. Até 20h30
 
 1. Deixe o Mac na tomada, com a tampa aberta e uma internet estável.
 2. Abra o túnel até o Postgres e deixe esse terminal aberto. Se cair, rode de novo.
@@ -52,11 +64,12 @@ Debate de hoje: **Band, 18/10/2026, 20h** (horário de Brasília), Lula × Fláv
    outros workers ligados.
 3. Teste a captura de áudio (não usa banco nem chaves):
    ```bash
-   pnpm --filter worker dry-run -- --source "https://www.youtube.com/watch?v=Gqc1rQtzWUk" --seconds 15
+   pnpm --filter worker dry-run -- --source "https://globoplay.globo.com/v/11072254/" --seconds 15
    ```
-   Antes da live começar, o teste falha com "This live event will begin in…". Isso é normal.
+   Esse é um bloco gravado do debate da Globo de 2022; serve para testar o caminho Globo antes da live.
+   Quando a live começar, repita com o ID dela: o dry-run deve dizer "AO VIVO".
 4. No editor, confira as configurações do debate:
-   - vídeo e fonte do áudio;
+   - vídeo da Globo, fonte do áudio, player e link para assistir;
    - candidatos (Lula PT 13, Flávio Bolsonaro PL 22);
    - **Início previsto**, que alimenta a contagem regressiva da página pública.
 

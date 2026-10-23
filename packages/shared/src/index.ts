@@ -48,11 +48,25 @@ export interface Candidate {
   photo_url?: string;
 }
 
+/** Qual player a página usa: auto = Globo → YouTube → segunda tela. */
+export type PlayerMode = "auto" | "globo" | "youtube" | "none";
+
+export const PLAYER_MODES: readonly PlayerMode[] = ["auto", "globo", "youtube", "none"];
+
+export function isPlayerMode(v: unknown): v is PlayerMode {
+  return typeof v === "string" && (PLAYER_MODES as readonly string[]).includes(v);
+}
+
 export interface Debate {
   id: number;
   slug: string;
   title: string;
   youtube_id: string | null;
+  /** ID numérico do vídeo/live no player da Globo (g1/Globoplay); null = sem player da Globo. */
+  globo_id: string | null;
+  player_mode: PlayerMode;
+  /** Link "Assistir em…" do modo segunda tela (https); null = sem link. */
+  watch_url: string | null;
   source_url: string | null;
   source_start_s: number;
   offset_s: number;

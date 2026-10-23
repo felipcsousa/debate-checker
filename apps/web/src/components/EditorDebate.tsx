@@ -15,6 +15,7 @@ import {
   type Candidate,
   type Claim,
   type Debate,
+  type PlayerMode,
   type QuestionMark,
   type Segment,
   type SpeakerMapEntry,
@@ -24,7 +25,8 @@ import {
 import { useFeed } from "@/lib/useFeed";
 import { VERDICT_ORDER, fmtTime, personColor, personName } from "@/lib/format";
 import { EditorGate, type EditorApi } from "./EditorAuth";
-import { YouTubePlayer, type PlayerHandle } from "./YouTubePlayer";
+import type { PlayerHandle } from "./player";
+import { VideoPlayer } from "./VideoPlayer";
 import { PersonTag, StatusBadge, VerdictBadge } from "./Shared";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -405,7 +407,7 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
           {/* Player e offset */}
           <section className="box">
             <h2 className="h3">Calibração do vídeo</h2>
-            <YouTubePlayer videoId={debate.youtube_id} ref={player} />
+            <VideoPlayer debate={debate} ref={player} />
             <p className="hint">
               Posição do player: <strong>{fmtTime(playerPos)}</strong> · offset atual: <strong>{debate.offset_s.toLocaleString("pt-BR")} s</strong>
             </p>
@@ -664,8 +666,8 @@ function toLocalInput(iso: string | null): string {
  * Valor de um campo do formulário que acompanha o debate do servidor: se outra aba (ou o worker) o mudou e o
  * usuário não mexeu nele, atualiza; se ele está no meio de uma edição, a digitação fica.
  */
-function useSynced(server: string): [string, (v: string) => void] {
-  const [value, setValue] = useState(server);
+function useSynced<T extends string = string>(server: T): [T, (v: T) => void] {
+  const [value, setValue] = useState<T>(server);
   const last = useRef(server);
   useEffect(() => {
     if (server === last.current) return;
@@ -678,6 +680,9 @@ function useSynced(server: string): [string, (v: string) => void] {
 function SettingsForm({ debate, onSave }: { debate: Debate; onSave: (b: Record<string, unknown>, okMsg?: string) => Promise<boolean> }) {
   const [title, setTitle] = useSynced(debate.title);
   const [yt, setYt] = useSynced(debate.youtube_id ?? "");
+  const [globo, setGlobo] = useSynced(debate.globo_id ?? "");
+  const [mode, setMode] = useSynced<PlayerMode>(debate.player_mode ?? "auto");
+  const [watch, setWatch] = useSynced(debate.watch_url ?? "");
   const [src, setSrc] = useSynced(debate.source_url ?? "");
   const [start, setStart] = useSynced(String(debate.source_start_s));
   const [startsAt, setStartsAt] = useSynced(toLocalInput(debate.starts_at));
@@ -712,6 +717,9 @@ function SettingsForm({ debate, onSave }: { debate: Debate; onSave: (b: Record<s
           const body: Record<string, unknown> = {};
           if (title !== debate.title) body.title = title;
           if (yt !== (debate.youtube_id ?? "")) body.youtube_id = yt;
+          if (globo !== (debate.globo_id ?? "")) body.globo_id = globo;
+          if (mode !== (debate.player_mode ?? "auto")) body.player_mode = mode;
+          if (watch !== (debate.watch_url ?? "")) body.watch_url = watch;
           if (src !== (debate.source_url ?? "")) body.source_url = src;
           if ((Number(start) || 0) !== debate.source_start_s) body.source_start_s = Number(start) || 0;
           if (startsAt !== toLocalInput(debate.starts_at)) body.starts_at = startsAt ? new Date(startsAt).toISOString() : null;
@@ -729,6 +737,23 @@ function SettingsForm({ debate, onSave }: { debate: Debate; onSave: (b: Record<s
         <label className="field">
           <span>Vídeo do YouTube (ID ou URL)</span>
           <input value={yt} onChange={(e) => setYt(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Vídeo da Globo (ID ou URL)</span>
+          <input value={globo} onChange={(e) => setGlobo(e.target.value)} placeholder="11072254 ou https://globoplay.globo.com/v/11072254/" />
+        </label>
+        <label className="field">
+          <span>Player</span>
+          <select value={mode} onChange={(e) => setMode(e.target.value as PlayerMode)}>
+            <option value="auto">Automático: Globo → YouTube → segunda tela</option>
+            <option value="globo">Globo</option>
+            <option value="youtube">YouTube</option>
+            <option value="none">Segunda tela (sem vídeo)</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>Link para assistir (segunda tela)</span>
+          <input value={watch} onChange={(e) => setWatch(e.target.value)} placeholder="https://g1.globo.com/…" />
         </label>
         <label className="field">
           <span>Fonte do áudio (URL ou arquivo)</span>

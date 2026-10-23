@@ -144,8 +144,13 @@
     background: var(--pv-bg);
   }
 
-  .pv-player .player-frame {
+  .pv-player .player-frame,
+  .pv-player .player-second {
     border-radius: 0;
+  }
+  .pv-player > .player-switch {
+    border-inline: 0;
+    padding-inline: var(--pv-pad);
   }
   .pv-now {
     padding: 8px var(--pv-pad) 9px;

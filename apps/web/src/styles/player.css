@@ -26,3 +26,89 @@
   background: #16181b;
   color: #e5e5e0;
 }
+
+/* O player da Globo monta o próprio contêiner dentro do host: faz ele preencher a caixa 16:9. */
+.player-host-globo > * {
+  width: 100%;
+  height: 100%;
+}
+
+/* Modo segunda tela (components/VideoPlayer.tsx): sem vídeo, só um aviso e o link para assistir. */
+.player-second {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 14px 16px;
+  background: var(--pv-surface, #16181b);
+  color: var(--pv-ink, #e5e5e0);
+  border: 1px solid var(--pv-rule, #2a2a26);
+  border-radius: var(--pv-r, 12px) var(--pv-r, 12px) 0 0;
+}
+.player-second-text {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--pv-ink-2, #c4c2b9);
+}
+.player-second-text b {
+  display: block;
+  font-size: 0.95rem;
+  color: var(--pv-ink, #fff);
+}
+.player-second-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--pv-strong, #efede6);
+  color: var(--pv-bg, #16181b);
+  font-size: 0.85rem;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.player-second-btn:hover {
+  opacity: 0.88;
+}
+
+/* Troca de fonte do espectador (components/VideoPlayer.tsx): texto discreto sob o vídeo ou dentro do aviso. */
+.player-switch {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 16px;
+  min-height: var(--sw-h, 30px);
+  padding: 5px 12px;
+  box-sizing: border-box;
+  background: var(--pv-surface, transparent);
+  border-inline: 1px solid var(--pv-rule, transparent);
+  font-size: 12.5px;
+}
+.player-second .player-switch {
+  flex: 1 1 100%;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.player-switch-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--pv-ink-3, #97958c);
+  text-decoration: underline;
+  text-decoration-color: var(--pv-rule-2, currentColor);
+  text-underline-offset: 0.25em;
+  cursor: pointer;
+}
+.player-switch-btn:hover {
+  color: var(--pv-ink, #fff);
+  text-decoration-color: currentColor;
+}

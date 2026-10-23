@@ -51,6 +51,17 @@
   min-width: 0;
   padding: 18px var(--pv-col) 28px;
 }
+/* Segunda tela: o selo da contagem regressiva sai de cima do vídeo e entra no fluxo, logo abaixo do aviso. */
+.pv[data-player="none"] .pv-cdo {
+  position: static;
+  padding: 0 12px 12px;
+  background: var(--pv-surface);
+  border: 1px solid var(--pv-rule);
+  border-top: 0;
+}
+.pv[data-player="none"] .player-second:has(+ .pv-cdo) {
+  border-bottom: 0;
+}
 .pv-notice {
   display: flex;
   align-items: flex-start;

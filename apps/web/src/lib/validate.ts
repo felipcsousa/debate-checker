@@ -30,6 +30,42 @@ export function parseYoutubeId(input: string): string | null {
   return null;
 }
 
+const GLOBO_ID_RE = /^\d{5,12}$/;
+
+/**
+ * Aceita o ID numérico do vídeo/live da Globo (5 a 12 dígitos), "globo:<id>", uma URL do Globoplay
+ * (/v/<id>/) ou de vídeo do g1 (termina em -<id>.ghtml); devolve o ID ou null.
+ */
+export function parseGloboId(input: string): string | null {
+  const s = input.trim();
+  if (GLOBO_ID_RE.test(s)) return s;
+  const pref = s.match(/^globo:(\d{5,12})$/i);
+  if (pref) return pref[1];
+  try {
+    const u = new URL(s);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const host = u.hostname.toLowerCase();
+    if (host !== "globo.com" && !host.endsWith(".globo.com")) return null;
+    const play = u.pathname.match(/\/v\/(\d{5,12})(?:\/|$)/);
+    if (play) return play[1];
+    const g1 = u.pathname.match(/-(\d{5,12})\.ghtml$/);
+    if (g1) return g1[1];
+  } catch {
+    /* não é URL */
+  }
+  return null;
+}
+
+/** Link "Assistir em…" (segunda tela): só https e sem espaços (evita javascript:/data: e conteúdo misto). */
+export function validWatchUrl(url: string): boolean {
+  if (url.length > 500 || !/^https:\/\/[^\s]+$/i.test(url)) return false;
+  try {
+    return new URL(url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 /** Foto do candidato: só https:// (evita conteúdo misto e esquemas como javascript:/data:). */
 export function parseCandidates(input: unknown): Candidate[] | string {
   if (!Array.isArray(input)) return "candidates deve ser uma lista.";

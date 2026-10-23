@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BREAK, VERDICT_LABEL, isRunning, videoSeconds, type Claim, type Debate } from "@debate/shared";
+import { pickPlayer } from "@/lib/player-mode";
 import { useFeed } from "@/lib/useFeed";
 import { useAudience } from "@/lib/useAudience";
 import { useGaHeartbeat } from "@/lib/useGaHeartbeat";
@@ -12,7 +13,8 @@ import { checkPace } from "@/lib/pace";
 import { computeHeadline, computeScoreboard } from "@/lib/score";
 import { METRICS_V2, applyReviews, computeScoreboardV2 } from "@/lib/score-v2";
 import { editorToken, hasEditorToken, useV2 } from "@/lib/useV2";
-import { YouTubePlayer, type PlayerHandle } from "./YouTubePlayer";
+import type { PlayerHandle } from "./player";
+import { VideoPlayer, type EffectivePlayer } from "./VideoPlayer";
 import { AI_NOTICE } from "./Shared";
 import { TopBar } from "./public/TopBar";
 import { Scorebar } from "./public/Scorebar";
@@ -50,6 +52,8 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
     editorToken: previewToken || undefined,
   });
   const player = useRef<PlayerHandle>(null);
+  // Qual player está ativo (a Globo pode falhar e cair para o YouTube ou a segunda tela); "none" encolhe a caixa do vídeo.
+  const [playerKind, setPlayerKind] = useState<EffectivePlayer>(() => pickPlayer(initialDebate, false));
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const playerBoxRef = useRef<HTMLDivElement>(null);
@@ -385,12 +389,12 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
     };
   }, [phase, pinned, pane, tv]);
 
-  const playerEl = <YouTubePlayer videoId={debate.youtube_id} ref={player} />;
+  const playerEl = <VideoPlayer debate={debate} ref={player} onModeChange={setPlayerKind} />;
   const cols = candidates.length;
 
   return (
     <ReviewsContext.Provider value={reviewMap}>
-      <div ref={rootRef} className="pv pv-room" data-phase={phase} data-pane={pane} data-pin={pinned ? "on" : "off"} data-cols={cols} data-mode={tv ? "tv" : undefined}>
+      <div ref={rootRef} className="pv pv-room" data-phase={phase} data-pane={pane} data-pin={pinned ? "on" : "off"} data-cols={cols} data-mode={tv ? "tv" : undefined} data-player={playerKind === "none" ? "none" : undefined}>
         <TopBar
           title={debate.title}
           candidates={candidates}
