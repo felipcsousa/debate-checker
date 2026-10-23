@@ -20,12 +20,14 @@ import { CHECK_CONCURRENCY, runCheckQueueOnce } from "./check.ts";
 import { buildCollectors } from "./collectors/index.ts";
 import { pollMs, runPollOnce } from "./collect.ts";
 import { verifyPublishedPosts } from "./deleted.ts";
-import { cleanAudio, defaultDeps, runQueueOnce } from "./process.ts";
-import { resetStaleChecks } from "./store.ts";
+import { cleanAudio, createPostQueue, DEFAULT_AUDIO_DIR, defaultQueueDeps } from "./process.ts";
 
 
 process.on("unhandledRejection", (e) => log("redes", `unhandledRejection: ${errMsg(e)}`));
 process.on("uncaughtException", (e) => log("redes", `uncaughtException: ${errMsg(e)}`));
+
+/** A fila de posts do processo (Postgres, yt-dlp, AssemblyAI e a memória de checagens): uma só, dona da espera por transmissões. */
+const queue = createPostQueue(defaultQueueDeps());
 
 const QUEUE_EVERY_MS = 10_000;
 const DELETED_EVERY_MS = 30 * 60_000;
@@ -68,7 +70,7 @@ async function once(collectors: ReturnType<typeof buildCollectors>): Promise<voi
   // cada volta avança um passo de cada post (new → fetching → ... → done); 12 voltas cobrem o caminho mais longo
   let steps = 0;
   for (let i = 0; i < 12; i++) {
-    const n = await runQueueOnce(POST_CONCURRENCY, defaultDeps, shutdown.signal);
+    const n = await queue.runOnce(POST_CONCURRENCY, shutdown.signal);
     steps += n;
     if (!n) break;
   }
@@ -97,9 +99,7 @@ async function main(): Promise<void> {
     if (!process.env[k]) log("redes", `aviso: ${k} não definida — ${why}${k === "ASSEMBLYAI_API_KEY" ? "" : "; os posts afetados vão para error com a explicação"}`);
   }
 
-  await cleanAudio(defaultDeps.audioDir); // sobras de um processo que caiu no meio de um download
-  const reset = await resetStaleChecks();
-  if (reset) log("redes", `${reset} checagem(ns) presa(s) em 'checking' voltaram a 'pending'`);
+  await cleanAudio(DEFAULT_AUDIO_DIR); // sobras de um processo que caiu no meio de um download
 
   if (process.argv.includes("--once")) {
     await once(collectors);
@@ -126,9 +126,8 @@ async function main(): Promise<void> {
 
   await Promise.all([
     loop("coleta", Math.min(pollMs(), 10_000), () => runPollOnce(collectors, process.env, shutdown.signal)),
-    loop("fila de posts", QUEUE_EVERY_MS, () => runQueueOnce(POST_CONCURRENCY, defaultDeps, shutdown.signal)),
+    loop("fila de posts", QUEUE_EVERY_MS, () => queue.runOnce(POST_CONCURRENCY, shutdown.signal)),
     loop("checagens", QUEUE_EVERY_MS, () => runCheckQueueOnce(CHECK_CONCURRENCY, undefined, shutdown.signal)),
-    loop("checagens presas", 5 * 60_000, () => resetStaleChecks(), 5 * 60_000),
     loop("rearquivamento", REARCHIVE_EVERY_MS, () => runRearchiveOnce(shutdown.signal), 60_000),
     loop("apagamento", DELETED_EVERY_MS, () => verifyPublishedPosts(), 60_000),
   ]);

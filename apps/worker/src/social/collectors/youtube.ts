@@ -67,7 +67,6 @@ export const youtubeCollector: Collector = {
   async poll(account): Promise<PollResult> {
     const channelId = await resolveChannelId(account);
     const posts = parseYoutubeFeed(await getText(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`));
-    const newest = posts.map((p) => p.posted_at).filter((x): x is string => !!x).sort().pop() ?? null;
-    return { posts, cursor: newest, externalId: channelId };
+    return { posts, externalId: channelId };
   },
 };

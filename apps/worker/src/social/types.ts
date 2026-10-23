@@ -13,9 +13,8 @@ export interface RawPost {
 }
 
 export interface PollResult {
+  /** a deduplicação é pelo upsert: cada coleta devolve os posts recentes, já vistos ou não */
   posts: RawPost[];
-  /** último item visto (informativo; a deduplicação é pelo upsert) */
-  cursor: string | null;
   followers?: number | null;
   /** id resolvido pelo coletor (did do Bluesky, channel_id do YouTube) para gravar em social_accounts.external_id */
   externalId?: string | null;
@@ -31,7 +30,6 @@ export interface AccountRow {
   external_id: string | null;
   mode: AccountMode;
   followers: number | null;
-  cursor: string | null;
   last_polled_at: Date | null;
   last_error: string | null;
 }
@@ -40,7 +38,7 @@ export interface Collector {
   platform: Platform;
   /** intervalo mínimo entre coletas desta plataforma (o padrão é SOCIAL_POLL_MS) */
   minIntervalMs?: number;
-  poll(account: AccountRow, cursor: string | null): Promise<PollResult>;
+  poll(account: AccountRow): Promise<PollResult>;
 }
 
 /** Linha de social_posts como o worker a usa. */

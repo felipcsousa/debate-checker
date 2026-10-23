@@ -114,8 +114,7 @@ export function apifyCollectors(env: NodeJS.ProcessEnv = process.env): Collector
         if (!res.ok) throw new Error(`Apify HTTP ${res.status}: ${body.slice(0, 200)}`);
         const items: unknown = JSON.parse(body);
         const posts = (Array.isArray(items) ? items : []).map((i) => mapApifyItem(platform, i)).filter((p): p is RawPost => p !== null);
-        const newest = posts.map((p) => p.posted_at).filter((x): x is string => !!x).sort().pop() ?? null;
-        return { posts, cursor: newest };
+        return { posts };
       },
     });
   }

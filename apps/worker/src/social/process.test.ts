@@ -10,7 +10,6 @@ import {
   hasPlayableMedia,
   llmConfigError,
   mergeEnrichment,
-  statusAfterDownload,
   statusAfterPrepare,
   stepFor,
 } from "./process.ts";
@@ -27,8 +26,9 @@ const image = [{ type: "image" as const, url: "https://i/x.jpg" }];
 // ---------- transições de status ----------
 test("stepFor: cada status em andamento tem um passo; done/error/ignored não", () => {
   assert.equal(stepFor("new"), "prepare");
-  assert.equal(stepFor("fetching"), "download");
-  assert.equal(stepFor("transcribing"), "transcribe");
+  // baixar e transcrever são um passo só; `transcribing` (só exibição) volta a ele depois de um reinício
+  assert.equal(stepFor("fetching"), "media");
+  assert.equal(stepFor("transcribing"), "media");
   assert.equal(stepFor("extracting"), "extract");
   for (const s of ["done", "error", "ignored"] as PostStatus[]) assert.equal(stepFor(s), null);
 });
@@ -42,28 +42,12 @@ test("statusAfterPrepare: vídeo sem transcrição e com chave vai buscar o áud
   assert.equal(hasPlayableMedia([{ type: "audio", url: "a" }]), true);
 });
 
-test("statusAfterDownload: sem arquivo (longo demais ou ao vivo) segue só com o texto", () => {
-  assert.equal(statusAfterDownload("/tmp/post-1.m4a"), "transcribing");
-  assert.equal(statusAfterDownload(null), "extracting");
-});
-
 test("failureOutcome: tenta de novo até MAX_ATTEMPTS; erro fatal vai direto para error", () => {
   assert.equal(MAX_ATTEMPTS, 3);
   assert.deepEqual(failureOutcome(0, false), { attempts: 1, status: "retry" });
   assert.deepEqual(failureOutcome(1, false), { attempts: 2, status: "retry" });
   assert.deepEqual(failureOutcome(2, false), { attempts: 3, status: "error" });
   assert.deepEqual(failureOutcome(0, true), { attempts: 1, status: "error" });
-});
-
-test("transcribe: sem o arquivo, a volta fetching → transcribing conta a tentativa (statusAfterDownload não zera attempts)", () => {
-  // o laço só termina porque `attempts` cresce a cada volta: 0 → 1 → 2 → 3 (degrada para texto ou erro)
-  let attempts = 0;
-  let laps = 0;
-  while (failureOutcome(attempts, false).status === "retry") {
-    attempts = failureOutcome(attempts, false).attempts;
-    laps++;
-  }
-  assert.equal(laps, MAX_ATTEMPTS - 1);
 });
 
 test("emptyContentOutcome: texto suficiente segue; sem nada, ignora (ou erra se havia vídeo sem transcrição)", () => {

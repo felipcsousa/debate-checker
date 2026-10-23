@@ -29,13 +29,13 @@ export async function pollAccount(account: AccountRow, collector: Collector, bac
   let inserted = 0;
   let edited = 0;
   try {
-    const r = await collector.poll(account, account.cursor);
+    const r = await collector.poll(account);
     for (const raw of r.posts) {
       const res = await store.upsertPost(account, raw, { backfillCutoff });
       if (res === "inserted") inserted++;
       else if (res === "edited") edited++;
     }
-    await store.finishPoll(account.id, { cursor: r.cursor, followers: r.followers, externalId: r.externalId, error: null });
+    await store.finishPoll(account.id, { followers: r.followers, externalId: r.externalId, error: null });
     if (inserted || edited) log("redes", `${account.platform}/${account.handle}: ${inserted} post(s) novo(s), ${edited} editado(s)`);
   } catch (e) {
     log("redes", `${account.platform}/${account.handle}: falha na coleta: ${errMsg(e)}`);

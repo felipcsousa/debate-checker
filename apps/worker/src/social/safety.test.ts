@@ -6,7 +6,8 @@ import { maxHarm } from "./priority.ts";
 import { Mutex } from "./mutex.ts";
 import { GoneTracker, isGone, isYoutubeGone, urlIsGone } from "./deleted.ts";
 import { archiveInBackground, archiveLocation, archiveWithRetry } from "./archive.ts";
-import { audioArgs, isPartialFile, ytClientAttempts, withClientFallback } from "./ytdlp.ts";
+import { audioArgs, isPartialFile } from "./ytdlp.ts";
+import { ytClientAttempts, withClientFallback } from "../ytClients.ts";
 
 const lookupTo = (...addresses: string[]): LookupFn => async () => addresses.map((address) => ({ address }));
 

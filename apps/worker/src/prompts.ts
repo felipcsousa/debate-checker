@@ -166,7 +166,8 @@ Formato: {"claims": [{"sentence_index": <n>, "quote": "...", "claim": "...", "du
   ];
 }
 
-export function factcheckPrompt(who: string, claim: string, quote: string): ChatMessage[] {
+/** `where`: onde a fala aconteceu (a checagem de redes passa "em publicação nas redes sociais"). */
+export function factcheckPrompt(who: string, claim: string, quote: string, where = "em debate"): ChatMessage[] {
   return [
     {
       role: "system",
@@ -174,7 +175,7 @@ export function factcheckPrompt(who: string, claim: string, quote: string): Chat
     },
     {
       role: "user",
-      content: `AFIRMAÇÃO A CHECAR (feita por ${who} em debate):
+      content: `AFIRMAÇÃO A CHECAR (feita por ${who} ${where}):
 "${claim}"
 Trecho literal falado: "${quote}"
 
