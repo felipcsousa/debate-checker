@@ -17,6 +17,8 @@ test("parseGloboId: URLs do Globoplay e do g1", () => {
   assert.equal(parseGloboId("https://globoplay.globo.com/v/11072254/"), "11072254");
   assert.equal(parseGloboId("https://globoplay.globo.com/v/11072254/?origem=g1"), "11072254");
   assert.equal(parseGloboId("https://globoplay.globo.com/v/11072254"), "11072254");
+  assert.equal(parseGloboId("https://globoplay.globo.com/tv-globo/ao-vivo/6120663/"), "6120663");
+  assert.equal(parseGloboId("https://globoplay.globo.com/ao-vivo/globonews/"), null);
   assert.equal(
     parseGloboId("https://g1.globo.com/politica/eleicoes/2022/video/debate-na-globo-lula-e-bolsonaro-debatem-sobre-aborto-11072155.ghtml"),
     "11072155",

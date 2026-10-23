@@ -16,6 +16,17 @@ export function pickPlayer(d: PlayerFields, globoFailed: boolean): EffectivePlay
   return "none";
 }
 
+/** Página do g1 (https) que pode ir num iframe no lugar do SDK da Globo, que recusa outros domínios. */
+export function isG1Page(url: string | null): url is string {
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && u.hostname.toLowerCase() === "g1.globo.com";
+  } catch {
+    return false;
+  }
+}
+
 /** Rótulo do botão "Assistir…" pelo domínio do link. */
 export function watchLabel(url: string): string {
   let host = "";

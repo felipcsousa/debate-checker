@@ -132,6 +132,15 @@ export function ytDlpBaseArgs(): string[] {
 }
 
 /**
+ * O yt-dlp não reconhece a página ao vivo do Globoplay (/tv-globo/ao-vivo/<id>/); a mesma live abre como /v/<id>/.
+ * Outras URLs passam sem mudança.
+ */
+export function ytdlpUrl(source: string): string {
+  const m = source.match(/^https?:\/\/globoplay\.globo\.com\/(?:[^/?#]+\/)*ao-vivo\/(\d{5,12})(?:[/?#]|$)/i);
+  return m ? `https://globoplay.globo.com/v/${m[1]}/` : source;
+}
+
+/**
  * Ao vivo ou não, pela sonda HLS. Se ela respondeu, vale a resposta (ENDLIST = gravado, ou a live acabou). Se falhou (null):
  * numa reconexão de uma fonte que já estava AO VIVO, continua ao vivo (uma CDN instável não pode virar "gravado" e encerrar
  * o debate); na 1ª resolução não adivinha: lança, e o início é tentado de novo.
@@ -157,7 +166,7 @@ export async function resolveSource(source: string, knownLive = false): Promise<
 
   try {
     return await withClientFallback(source, async (extra) => {
-      const { stdout } = await run("yt-dlp", ["-f", "bestaudio/best", "-J", ...ytDlpBaseArgs(), ...extra, source], 90_000);
+      const { stdout } = await run("yt-dlp", ["-f", "bestaudio/best", "-J", ...ytDlpBaseArgs(), ...extra, ytdlpUrl(source)], 90_000);
       const info = JSON.parse(stdout) as { url?: string; is_live?: boolean; live_status?: string; title?: string; protocol?: string; http_headers?: Record<string, string>; requested_formats?: { url?: string; protocol?: string }[] };
       const url = info.url ?? info.requested_formats?.[0]?.url;
       if (info.live_status === "is_upcoming") throw new Error("a transmissão ainda não começou (is_upcoming)");
@@ -313,7 +322,7 @@ export class AudioCapture extends EventEmitter {
         // pelo yt-dlp, para não decodificar e descartar o começo no ritmo do -re.
         const yargs = ["-q", "-f", "bestaudio/best", ...ytDlpBaseArgs(), ...(info.ytdlpExtra ?? [])];
         if (!info.isLive && startAt > 0) yargs.push("--download-sections", `*${startAt}-inf`);
-        yargs.push("-o", "-", this.opts.source);
+        yargs.push("-o", "-", ytdlpUrl(this.opts.source));
         ytdlp = spawn("yt-dlp", yargs, { stdio: ["ignore", "pipe", "pipe"] });
         ytdlp.stderr!.on("data", (d: Buffer) => {
           stderr = (stderr + "[yt-dlp] " + d.toString()).slice(-600);

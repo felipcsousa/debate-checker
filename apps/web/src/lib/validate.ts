@@ -34,7 +34,7 @@ const GLOBO_ID_RE = /^\d{5,12}$/;
 
 /**
  * Aceita o ID numérico do vídeo/live da Globo (5 a 12 dígitos), "globo:<id>", uma URL do Globoplay
- * (/v/<id>/) ou de vídeo do g1 (termina em -<id>.ghtml); devolve o ID ou null.
+ * (/v/<id>/ ou a página ao vivo …/ao-vivo/<id>/) ou de vídeo do g1 (termina em -<id>.ghtml); devolve o ID ou null.
  */
 export function parseGloboId(input: string): string | null {
   const s = input.trim();
@@ -46,7 +46,7 @@ export function parseGloboId(input: string): string | null {
     if (u.protocol !== "https:" && u.protocol !== "http:") return null;
     const host = u.hostname.toLowerCase();
     if (host !== "globo.com" && !host.endsWith(".globo.com")) return null;
-    const play = u.pathname.match(/\/v\/(\d{5,12})(?:\/|$)/);
+    const play = u.pathname.match(/\/(?:v|ao-vivo)\/(\d{5,12})(?:\/|$)/);
     if (play) return play[1];
     const g1 = u.pathname.match(/-(\d{5,12})\.ghtml$/);
     if (g1) return g1[1];

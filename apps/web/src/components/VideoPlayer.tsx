@@ -3,8 +3,9 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { Debate } from "@debate/shared";
 import { dayMonthLabel, hourLabel, parseTitle } from "@/lib/debate-labels";
-import { pickPlayer, watchLabel, type EffectivePlayer } from "@/lib/player-mode";
+import { isG1Page, pickPlayer, watchLabel, type EffectivePlayer } from "@/lib/player-mode";
 import { Avatar } from "./public/ui";
+import { G1FramePlayer } from "./G1FramePlayer";
 import { GloboPlayer } from "./GloboPlayer";
 import type { PlayerHandle } from "./player";
 import { YouTubePlayer } from "./YouTubePlayer";
@@ -133,6 +134,15 @@ export function VideoPlayer({
     ) : null;
 
   if (mode === "globo" && globo_id) {
+    // Com o link do g1, a página dele num iframe: o SDK da Globo não toca fora dos domínios dela.
+    if (isG1Page(watch_url)) {
+      return (
+        <>
+          <G1FramePlayer key={watch_url} url={watch_url} />
+          {switcher}
+        </>
+      );
+    }
     return (
       <>
         <GloboPlayer key={globo_id} videoId={globo_id} ref={inner} onFail={() => setFailedKey(failKey)} />
