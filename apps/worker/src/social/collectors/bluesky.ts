@@ -81,7 +81,6 @@ export const blueskyCollector: Collector = {
     } catch {
       /* seguidores são um extra; a falta deles não derruba a coleta */
     }
-    const newest = posts.map((p) => p.posted_at).filter((x): x is string => !!x).sort().pop() ?? null;
-    return { posts, cursor: newest, followers: profile.followers, externalId: profile.did };
+    return { posts, followers: profile.followers, externalId: profile.did };
   },
 };

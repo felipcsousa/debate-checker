@@ -36,7 +36,7 @@ se cair, o debate não sente. Usa o mesmo `db.ts` e o mesmo `llm.ts`, com pool d
 
 ### 1.1 Coletores (`collectors/*.ts`)
 Interface:
-`interface Collector { platform; poll(account, cursor): Promise<{ posts: RawPost[]; cursor: string | null; followers?: number }> }`.
+`interface Collector { platform; poll(account): Promise<{ posts: RawPost[]; followers?: number; externalId?: string }> }`.
 `RawPost` traz `external_id`, `url`, `posted_at`, `text`, `media[]` e `metrics`.
 
 | Plataforma | Como | Chave |
@@ -49,7 +49,7 @@ Interface:
 - **Ciclo:**
   - O laço lê as contas `active` com `mode = 'auto'` e faz o `poll` de cada uma no máximo a cada `SOCIAL_POLL_MS` (padrão 120 s),
     com concorrência 3.
-  - O resultado é gravado em `last_polled_at`, `last_error` e `cursor`.
+  - O resultado é gravado em `last_polled_at` e `last_error`.
   - Posts novos entram por upsert em `(platform, external_id)`.
 - **Repetição de um post já visto:**
   - Atualiza `metrics`.
@@ -66,7 +66,9 @@ Interface:
 
 ### 1.3 Processamento de um post (`process.ts`)
 Fila por `status`, varrida a cada 10 s:
-- **Mídia** (`fetching` e `transcribing`): se houver vídeo ou áudio, lê os metadados (`yt-dlp --dump-json`), decide e baixa só o áudio
+- **Mídia** (`fetching` e `transcribing`, um passo só: baixa e transcreve na mesma chamada, numa pasta temporária apagada no fim;
+  `transcribing` só mostra à redação que o áudio já foi baixado, e depois de um reinício o passo recomeça do download): se houver
+  vídeo ou áudio, lê os metadados (`yt-dlp --dump-json`, reaproveitando os que a preparação já leu), decide e baixa só o áudio
   (`-x`, formato `bestaudio[abr<=96]/bestaudio/worst`) para transcrever pela API REST assíncrona da AssemblyAI (upload,
   `POST /v2/transcript` com `language_code: "pt"` e espera). Grava `transcript`. Sem `ASSEMBLYAI_API_KEY`, pula a transcrição e usa só o texto.
   - **Duração:** o limite é `SOCIAL_MAX_VIDEO_MIN` (minutos, padrão 180), com a duração dos metadados também no YouTube. Acima do limite
@@ -78,7 +80,7 @@ Fila por `status`, varrida a cada 10 s:
     é na hora). Passadas 12 h esperando, segue só com o texto.
   - **Transcrição:** o caminho assíncrono aguenta 3 h (upload em stream, prazo de upload de 5 min ou o tempo de enviar a 200 KB/s). O
     prazo de espera é `0,5 × duração + 10 min` (3 h = 100 min; sem duração, 15 min), com consultas a cada 3 s (10 s acima de 30 min) e
-    tolerância a 3 falhas de consulta seguidas. A duração vem do `meta.json` gravado ao lado do áudio, ou é estimada pelo tamanho.
+    tolerância a 3 falhas de consulta seguidas. A duração vem dos metadados do download.
   YouTube: o yt-dlp usa `YTDLP_COOKIES_FILE`/`YTDLP_COOKIES_FROM_BROWSER`/`YTDLP_EXTRA_ARGS` (`ytDlpBaseArgs`) e, em erro "not a bot"/"Sign in", tenta de novo com os clientes `web_embedded`, `tv_embedded` e `mweb`, nos metadados e no áudio.
   Com `web_embedded`/`mweb` o YouTube pode não listar áudio separado; sobra o formato muxed de vídeo, que estoura o teto de tamanho.
   - **Legendas automáticas do YouTube (fallback):** se o áudio não está disponível, estoura o teto ou falha por bot/login depois dos
@@ -156,6 +158,13 @@ Fila por `status`, varrida a cada 10 s:
   - Só roda contra banco local, com a mesma guarda de `load-dump.ts`, a menos que receba `--prod` explícito.
 - Os testes cobrem as funções puras: parse de cada coletor com fixtures, normalização de URL e plataforma, Jaccard e candidatas,
   prioridade, transições de status do post e mapeamento da extração.
+- A fila de posts (`createPostQueue` em `process.ts`) recebe um **PostStore** (`postStore.ts`) e a memória de checagens
+  (`memory.ts`) como dependências:
+  - `queue.test.ts` roda os passos com o adapter em memória (`postStore.memory.ts`) e uma memória falsa.
+  - `postStore.test.ts` é o teste de contrato: o mesmo conjunto roda nos dois adapters.
+  - O Postgres só roda com `TEST_DATABASE_URL`. `pnpm --filter worker test:db` usa `debate_test_local` em 127.0.0.1:5432 e
+    recria o banco a cada execução (DROP/CREATE + `db/schema.sql`), por isso exige host local e `_test` no nome.
+  - Sem a variável, `pnpm --filter worker test` pula essa parte e não precisa de banco.
 
 ## 2. Backoffice (`apps/web`, área do editor)
 
