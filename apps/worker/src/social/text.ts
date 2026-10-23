@@ -43,7 +43,3 @@ export function parseCount(s: string | null | undefined): number | null {
   if (!Number.isFinite(n)) return null;
   return Math.round(n * (suffix === "k" ? 1e3 : suffix === "m" ? 1e6 : suffix === "b" ? 1e9 : 1));
 }
-
-export function sleepMs(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}

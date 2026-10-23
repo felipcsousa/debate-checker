@@ -139,6 +139,30 @@ export function reconcileSources(modelSources: Source[], citations: UrlCitation[
   return out.slice(0, 6);
 }
 
+export interface SourcedVerdict {
+  verdict: Verdict;
+  explanation: string;
+  sources: Source[];
+  confidence: number | null;
+  /** o veredito virou sem_dados por falta de fonte verificável */
+  noSource: boolean;
+}
+
+/** Só valem fontes devolvidas pela busca; sem nenhuma, o veredito vira sem_dados (com confiança de no máximo 0,3). */
+export function applySourceRule(data: { verdict: Verdict; explanation: string; sources: Source[]; confidence?: number | null }, citations: UrlCitation[]): SourcedVerdict {
+  const sources = reconcileSources(data.sources, citations);
+  const explanation = data.explanation.trim();
+  const confidence = data.confidence ?? null;
+  if (sources.length || data.verdict === "sem_dados") return { verdict: data.verdict, explanation, sources, confidence, noSource: false };
+  return {
+    verdict: "sem_dados",
+    explanation: `Não foi possível confirmar fontes confiáveis para esta afirmação. ${explanation}`,
+    sources,
+    confidence: Math.min(confidence ?? 0.3, 0.3),
+    noSource: true,
+  };
+}
+
 function squash(s: string): string {
   return s.toLowerCase().replace(/\s+/g, " ").trim();
 }
@@ -737,16 +761,8 @@ export class Analyzer {
         label: `checagem #${claimId}`,
       });
       if (signal.aborted) throw new Error("prazo estourou");
-      const sources = reconcileSources(data.sources, citations);
-      let verdict: Verdict = data.verdict;
-      let explanation = data.explanation.trim();
-      let confidence = data.confidence ?? null;
-      if (!sources.length && verdict !== "sem_dados") {
-        log("claims", `afirmação ${claimId}: veredito "${verdict}" sem fonte verificável na busca → sem_dados`);
-        verdict = "sem_dados";
-        explanation = `Não foi possível confirmar fontes confiáveis para esta afirmação. ${explanation}`;
-        confidence = Math.min(confidence ?? 0.3, 0.3);
-      }
+      const { verdict, explanation, sources, confidence, noSource } = applySourceRule(data, citations);
+      if (noSource) log("claims", `afirmação ${claimId}: veredito "${data.verdict}" sem fonte verificável na busca → sem_dados`);
       const ok = await db.finishClaim(claimId, { verdict, explanation, sources, confidence });
       const took = Math.round((Date.now() - t0) / 1000);
       log("claims", `afirmação ${claimId}: ${verdict} (${sources.length} fonte(s); ${provider ?? "provedor ?"}, ${took}s)${ok ? "" : " [ignorado: editada/oculta]"}`);

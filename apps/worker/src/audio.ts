@@ -5,6 +5,7 @@ import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { errMsg, log, sleep } from "./log.ts";
+import { withClientFallback } from "./ytClients.ts";
 
 export const SAMPLE_RATE = 16_000;
 /** bytes por ms de PCM s16le mono 16 kHz */
@@ -133,19 +134,14 @@ export async function resolveSource(source: string): Promise<AudioSourceInfo> {
     return { isLive: false, input: path.resolve(found), isUrl: false, title: path.basename(found) };
   }
 
-  const attempts: (string[] | null)[] = [null];
-  if (/youtube\.com|youtu\.be/i.test(source) && !process.env.YTDLP_EXTRA_ARGS?.includes("player_client")) {
-    for (const c of ["web_embedded", "tv_embedded", "mweb"]) attempts.push(["--extractor-args", `youtube:player_client=${c}`]);
-  }
-  let lastErr: unknown;
-  for (const extra of attempts) {
-    try {
-      const { stdout } = await run("yt-dlp", ["-f", "bestaudio/best", "-J", ...ytDlpBaseArgs(), ...(extra ?? []), source], 90_000);
+  try {
+    return await withClientFallback(source, async (extra) => {
+      const { stdout } = await run("yt-dlp", ["-f", "bestaudio/best", "-J", ...ytDlpBaseArgs(), ...extra, source], 90_000);
       const info = JSON.parse(stdout) as { url?: string; is_live?: boolean; live_status?: string; title?: string; protocol?: string; http_headers?: Record<string, string>; requested_formats?: { url?: string; protocol?: string }[] };
       const url = info.url ?? info.requested_formats?.[0]?.url;
       if (info.live_status === "is_upcoming") throw new Error("a transmissão ainda não começou (is_upcoming)");
       if (!url) throw new Error("yt-dlp não retornou uma URL de mídia");
-      if (extra) log("audio", `yt-dlp funcionou com ${extra[1]}`);
+      if (extra.length) log("audio", `yt-dlp funcionou com ${extra[1]}`);
       const isYoutube = /youtube\.com|youtu\.be/i.test(source);
       let isLive = info.is_live === true || info.live_status === "is_live";
       if (!isLive && !isYoutube) {
@@ -161,18 +157,15 @@ export async function resolveSource(source: string): Promise<AudioSourceInfo> {
         input: url,
         isUrl: true,
         title: info.title,
-        ytdlpExtra: extra ?? [],
+        ytdlpExtra: extra,
         pipeViaYtdlp: isYoutube,
       };
-    } catch (e) {
-      lastErr = e;
-      const msg = errMsg(e);
-      if (!/not a bot|Sign in|page needs to be reloaded|Requested format is not available/i.test(msg)) break;
-    }
+    });
+  } catch (lastErr) {
+    throw new Error(
+      `${errMsg(lastErr)}\n  Dica: o YouTube pode exigir cookies (YTDLP_COOKIES_FILE=/caminho/cookies.txt ou YTDLP_COOKIES_FROM_BROWSER=chrome) ou outro client (YTDLP_EXTRA_ARGS="--extractor-args youtube:player_client=web_embedded").`,
+    );
   }
-  throw new Error(
-    `${errMsg(lastErr)}\n  Dica: o YouTube pode exigir cookies (YTDLP_COOKIES_FILE=/caminho/cookies.txt ou YTDLP_COOKIES_FROM_BROWSER=chrome) ou outro client (YTDLP_EXTRA_ARGS="--extractor-args youtube:player_client=web_embedded").`,
-  );
 }
 
 export interface CaptureOptions {

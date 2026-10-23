@@ -51,7 +51,6 @@ export const telegramCollector: Collector = {
   async poll(account): Promise<PollResult> {
     const channel = telegramChannel(account.handle);
     const { posts, followers } = parseTelegramChannel(await getText(`https://t.me/s/${encodeURIComponent(channel)}`), channel);
-    const last = posts.map((p) => Number(p.url.split("/").pop())).filter(Number.isFinite).sort((a, b) => a - b).pop();
-    return { posts, cursor: last !== undefined ? String(last) : null, followers };
+    return { posts, followers };
   },
 };

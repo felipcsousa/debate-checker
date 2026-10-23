@@ -3,34 +3,34 @@ import assert from "node:assert/strict";
 import type { z } from "zod";
 import type { chatJson } from "../llm.ts";
 import type { reviewWithModel } from "../v2/review.ts";
-import { factSchema } from "../analysis.ts";
+import { applySourceRule, factSchema } from "../analysis.ts";
 import { factcheckPrompt } from "../prompts.ts";
-import { finalizeFirstPass, postFactcheckPrompt, runAiCheck, withAttempts } from "./check.ts";
+import { POST_CONTEXT, runAiCheck, withAttempts } from "./check.ts";
 
 const SRC = { title: "IBGE", url: "https://www.ibge.gov.br/pnad" };
 const CIT = [{ url: "https://www.ibge.gov.br/pnad", title: "PNAD" }];
 
-test("finalizeFirstPass: mantém só fontes que a busca devolveu", () => {
-  const r = finalizeFirstPass({ verdict: "verdadeiro", explanation: " Confirmado. ", sources: [SRC, { title: "inventada", url: "https://inventado.example/x" }], confidence: 0.8 }, CIT);
+test("applySourceRule: mantém só fontes que a busca devolveu", () => {
+  const r = applySourceRule({ verdict: "verdadeiro", explanation: " Confirmado. ", sources: [SRC, { title: "inventada", url: "https://inventado.example/x" }], confidence: 0.8 }, CIT);
   assert.deepEqual(r.sources, [{ title: "IBGE", url: "https://www.ibge.gov.br/pnad" }]);
   assert.equal(r.verdict, "verdadeiro");
   assert.equal(r.explanation, "Confirmado.");
   assert.equal(r.noSource, false);
 });
 
-test("finalizeFirstPass: sem fonte verificável, qualquer veredito vira sem_dados com confiança limitada", () => {
-  const r = finalizeFirstPass({ verdict: "falso", explanation: "Não é verdade.", sources: [SRC], confidence: 0.9 }, []);
+test("applySourceRule: sem fonte verificável, qualquer veredito vira sem_dados com confiança limitada", () => {
+  const r = applySourceRule({ verdict: "falso", explanation: "Não é verdade.", sources: [SRC], confidence: 0.9 }, []);
   assert.equal(r.verdict, "sem_dados");
   assert.equal(r.noSource, true);
   assert.equal(r.confidence, 0.3);
   assert.match(r.explanation, /^Não foi possível confirmar fontes confiáveis para esta afirmação\. Não é verdade\./);
   // sem_dados sem fonte continua sem_dados e não é marcado como regra aplicada
-  assert.equal(finalizeFirstPass({ verdict: "sem_dados", explanation: "x", sources: [], confidence: null }, []).noSource, false);
+  assert.equal(applySourceRule({ verdict: "sem_dados", explanation: "x", sources: [], confidence: null }, []).noSource, false);
 });
 
-test("postFactcheckPrompt: é o factcheckPrompt da v1, só com 'em debate' trocado por publicação", () => {
+test("factcheckPrompt com POST_CONTEXT: é o prompt da v1, só com 'em debate' trocado por publicação", () => {
   const v1 = factcheckPrompt("Fulano", "O PIB cresceu 3%", "PIB cresceu 3");
-  const post = postFactcheckPrompt("Fulano", "O PIB cresceu 3%", "PIB cresceu 3");
+  const post = factcheckPrompt("Fulano", "O PIB cresceu 3%", "PIB cresceu 3", POST_CONTEXT);
   assert.match(v1[1]!.content, /feita por Fulano em debate\)/);
   assert.match(post[1]!.content, /feita por Fulano em publicação nas redes sociais\)/);
   assert.equal(post[0]!.content, v1[0]!.content);

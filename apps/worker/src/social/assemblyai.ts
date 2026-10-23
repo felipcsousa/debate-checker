@@ -3,7 +3,7 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { sleepMs } from "./text.ts";
+import { sleep } from "../log.ts";
 
 const BASE = () => process.env.ASSEMBLYAI_BASE_URL ?? "https://api.assemblyai.com";
 
@@ -77,7 +77,7 @@ export async function transcribeFile(file: string, apiKey: string, o: Transcribe
       if (e instanceof PermanentTranscriptError || o.signal?.aborted || ++pollErrors >= MAX_POLL_ERRORS) throw e;
     }
     if (Date.now() > deadline) throw new Error("AssemblyAI: a transcrição demorou demais");
-    await sleepMs(o.pollMs ?? pollIntervalMs(o.durationS));
+    await sleep(o.pollMs ?? pollIntervalMs(o.durationS));
   }
 }
 
