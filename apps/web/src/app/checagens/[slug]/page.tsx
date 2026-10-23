@@ -51,7 +51,7 @@ export default async function FactCheckPage({ params }: Props) {
   if (!fc) notFound();
   const base = await getBaseUrl();
   return (
-    <FactCheckShell>
+    <FactCheckShell current="checagens">
       <JsonLd data={buildClaimReviewJsonLd(fc, base)} />
       <div className="hm-wrap fc-wrap">
         <FactCheckArticle fc={fc} />

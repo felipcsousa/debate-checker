@@ -67,6 +67,18 @@ test("decideSpeaker: candidato por id ou nome, mediador/outro; incerto e confian
   assert.equal(d("lula", 0.59).reason, "r");
 });
 
+test("speakerPrompt: genérico para qualquer debate eleitoral; usa o título quando vem", () => {
+  const base = { label: "C", labelHistory: "", context: [], target: "Boa noite." };
+  const sem = speakerPrompt(cands, base)[0]!.content;
+  assert.match(sem, /de um debate eleitoral transcrito automaticamente/);
+  assert.ok(!/presidencial/.test(sem));
+  const com = speakerPrompt(cands, { ...base, debateTitle: "Debate para governador de SP" })[0]!.content;
+  assert.match(com, /de um debate eleitoral \(Debate para governador de SP\) transcrito/);
+  const { state } = speakerDecision(cands, { ...base, debateTitle: "Debate para governador de SP" });
+  assert.match(state[0]!, /^Debate eleitoral transcrito automaticamente: Debate para governador de SP\./);
+  assert.ok(!/presidencial|os dois candidatos/.test(speakerPrompt(cands, base).map((m) => m.content).join("\n")));
+});
+
 test("formatLabelHistory e speakerPrompt", () => {
   assert.equal(formatLabelHistory([], cands), "");
   assert.equal(formatLabelHistory([{ person: "lula", n: 4 }, { person: "mediador", n: 1 }], cands), "Lula (4 falas), Mediador (1 fala)");
@@ -247,9 +259,9 @@ test("jornalista e eleitor: nomes legíveis, histórico do rótulo e escolha do 
   const user = speakerPrompt(cands, { label: "C", labelHistory: "", context: [], target: "Boa noite, candidato." })[1]!.content;
   assert.match(user, /- "jornalista":/);
   assert.match(user, /- "eleitor":/);
-  // só quando a pessoa é apresentada assim; candidato perguntando ao adversário é o candidato (chat e Jev)
+  // só quando a pessoa é apresentada assim; candidato perguntando a outro candidato é o candidato (chat e Jev)
   assert.match(user, /Só use "jornalista" ou "eleitor" quando a pessoa é apresentada ou se apresenta assim/);
-  assert.match(user, /candidato que pergunta ao adversário continua sendo o candidato/);
+  assert.match(user, /candidato que pergunta a outro candidato continua sendo o candidato/);
   const { questions } = speakerDecision(cands, { label: "C", labelHistory: "", context: [], target: "Boa noite." });
   assert.match(questions.speaker!.instructions, /Só use "jornalista" ou "eleitor" quando a pessoa é apresentada ou se apresenta assim/);
 });

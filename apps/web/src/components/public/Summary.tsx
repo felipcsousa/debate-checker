@@ -38,6 +38,7 @@ export const Summary = memo(function Summary({
   offset,
   onSeekMs,
   onOpen,
+  byTurn = false,
 }: {
   scores: CandidateScore[];
   headline: Headline;
@@ -46,6 +47,8 @@ export const Summary = memo(function Summary({
   offset: number;
   onSeekMs: (ms: number) => void;
   onOpen: (claimId: number) => void;
+  /** v2: a nota vem de turnos, não de falas */
+  byTurn?: boolean;
 }) {
   const totalSpeak = scores.reduce((a, s) => a + s.speakMs, 0);
   const checked = scores.reduce((a, s) => a + s.checked, 0);
@@ -98,7 +101,7 @@ export const Summary = memo(function Summary({
                 </dd>
               </div>
               <div>
-                <dt>Falas avaliadas</dt>
+                <dt>{byTurn ? "Turnos avaliados" : "Falas avaliadas"}</dt>
                 <dd>{s.evaluated}</dd>
               </div>
               <div className="is-tally">

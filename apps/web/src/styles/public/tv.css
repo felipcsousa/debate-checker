@@ -45,7 +45,13 @@
   padding-block: clamp(4px, calc(var(--tv-u) * 0.4), 14px);
 }
 .pv[data-mode="tv"] .pv-top .pv-share,
-.pv[data-mode="tv"] .pv-top .pv-theme {
+.pv[data-mode="tv"] .pv-top .pv-theme,
+.pv[data-mode="tv"] .pv-top .pv-sections,
+.pv[data-mode="tv"] .pv-top .pv-sections-menu {
+  display: none;
+}
+/* o trilho vive na coluna do vídeo, que no modo TV some (o palco vira linha da raiz) */
+.pv[data-mode="tv"] .pv-rail {
   display: none;
 }
 .pv[data-mode="tv"] .pv-brand {
@@ -154,7 +160,7 @@
   grid-row: 3;
   border-top: 1px solid var(--pv-rule);
 }
-/* [data-cols] iguala a especificidade da regra do celular para 3+ candidatos */
+/* [data-cols] mantém a especificidade acima das regras do celular */
 .pv[data-mode="tv"][data-cols] .pv-score-grid {
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1.3fr);
   grid-template-areas: none;
@@ -248,17 +254,10 @@
   max-width: clamp(220px, calc(var(--tv-u) * 22), 640px);
 }
 .pv[data-mode="tv"] .pv-scale-track {
-  height: clamp(24px, calc(var(--tv-u) * 2.2), 60px);
+  gap: clamp(2px, calc(var(--tv-u) * 0.2), 6px);
 }
-.pv[data-mode="tv"] .pv-scale-track::before,
-.pv[data-mode="tv"] .pv-scale-gap {
-  height: clamp(4px, calc(var(--tv-u) * 0.35), 10px);
-  margin-top: calc(clamp(4px, calc(var(--tv-u) * 0.35), 10px) / -2);
-}
-.pv[data-mode="tv"] .pv-scale-mk em {
-  width: clamp(24px, calc(var(--tv-u) * 2.2), 60px);
-  height: clamp(24px, calc(var(--tv-u) * 2.2), 60px);
-  font-size: clamp(10px, calc(var(--tv-u) * 0.8), 22px);
+.pv[data-mode="tv"] .pv-scale-row {
+  height: clamp(10px, calc(var(--tv-u) * 1.1), 30px);
 }
 .pv[data-mode="tv"] .pv-score-more {
   font-size: clamp(12px, calc(var(--tv-u) * 1), 28px);

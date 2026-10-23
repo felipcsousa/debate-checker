@@ -36,7 +36,7 @@ function Half({ value, side }: { value: number | null; side: "l" | "r" }) {
   );
 }
 
-function DuelRow({ metric, a, b }: { metric: DefLike; a: ScoreLike; b: ScoreLike }) {
+function DuelRow({ metric, a, b, maxW }: { metric: DefLike; a: ScoreLike; b: ScoreLike; maxW: number }) {
   const va = a.metrics[metric.key];
   const vb = b.metrics[metric.key];
   const lead = va.value != null && vb.value != null && Math.round(va.value) !== Math.round(vb.value) ? (va.value > vb.value ? "a" : "b") : null;
@@ -48,7 +48,9 @@ function DuelRow({ metric, a, b }: { metric: DefLike; a: ScoreLike; b: ScoreLike
       </div>
       <div className="pv-mlabel">
         <span title={metric.help}>{metric.label}</span>
-        <small>peso {metric.weight}</small>
+        <small className="pv-weight" style={{ "--w": `${(metric.weight / maxW) * 100}%` } as CSSProperties}>
+          peso <b>{metric.weight}</b>
+        </small>
       </div>
       <div className={`pv-mval is-r pv-cv ${lead === "b" ? "is-lead" : ""}`} style={candVars(b.candidate)}>
         <b>{fmtPct(vb.value)}</b>
@@ -66,12 +68,14 @@ function DuelRow({ metric, a, b }: { metric: DefLike; a: ScoreLike; b: ScoreLike
   );
 }
 
-function MultiRow({ metric, scores }: { metric: DefLike; scores: ScoreLike[] }) {
+function MultiRow({ metric, scores, maxW }: { metric: DefLike; scores: ScoreLike[]; maxW: number }) {
   return (
     <div className="pv-mrow-multi">
       <div className="pv-mlabel is-row">
         <span title={metric.help}>{metric.label}</span>
-        <small>peso {metric.weight}</small>
+        <small className="pv-weight" style={{ "--w": `${(metric.weight / maxW) * 100}%` } as CSSProperties}>
+          peso <b>{metric.weight}</b>
+        </small>
       </div>
       {scores.map((s) => {
         const v = s.metrics[metric.key];
@@ -90,28 +94,30 @@ function MultiRow({ metric, scores }: { metric: DefLike; scores: ScoreLike[] }) 
   );
 }
 
+/** Tempo de fala por candidato: nome, fatia proporcional do tempo e mm:ss alinhado à direita (tabular). */
 function SpeakRow({ scores }: { scores: ScoreLike[] }) {
   const total = scores.reduce((a, s) => a + s.speakMs, 0);
-  const pct = (s: ScoreLike) => (total > 0 ? (s.speakMs / total) * 100 : 100 / scores.length);
   return (
-    <div className="pv-mrow pv-speak" role="group" aria-label="Tempo de fala">
-      <div className="pv-mval is-l">
-        <b>{scores[0] ? fmtTime(scores[0].speakMs / 1000) : "—"}</b>
-        <small>{scores[0] && total > 0 ? `${Math.round(pct(scores[0]))}% do tempo` : "sem falas ainda"}</small>
-      </div>
-      <div className="pv-mlabel">
+    <div className="pv-speak" role="group" aria-label="Tempo de fala">
+      <div className="pv-speak-head">
         <span>Tempo de fala</span>
-        <small>todas as falas</small>
+        <small>{total > 0 ? "todas as falas" : "sem falas ainda"}</small>
       </div>
-      <div className="pv-mval is-r">
-        <b>{scores.length > 1 ? fmtTime(scores[scores.length - 1].speakMs / 1000) : "—"}</b>
-        <small>{scores.length > 1 && total > 0 ? `${Math.round(pct(scores[scores.length - 1]))}% do tempo` : "sem falas ainda"}</small>
-      </div>
-      <div className="pv-speakbar" aria-hidden="true">
-        {scores.map((s) => (
-          <span key={s.candidate.id} className="pv-cv" style={{ ...candVars(s.candidate), flexGrow: pct(s) || 1 } as CSSProperties} />
-        ))}
-      </div>
+      {scores.map((s) => {
+        const pct = total > 0 ? (s.speakMs / total) * 100 : 0;
+        return (
+          <div key={s.candidate.id} className="pv-speak-row pv-cv" style={candVars(s.candidate)}>
+            <span className="pv-speak-name" title={s.candidate.name}>
+              {s.candidate.name}
+            </span>
+            <span className="pv-speak-track" aria-hidden="true">
+              <span style={{ transform: `scaleX(${pct / 100})` }} />
+            </span>
+            <small className="pv-speak-pct">{total > 0 ? `${Math.round(pct)}%` : "—"}</small>
+            <b className="pv-speak-time">{fmtTime(s.speakMs / 1000)}</b>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -129,10 +135,11 @@ export const Metrics = memo(function Metrics({
   defs?: DefLike[];
 }) {
   const duel = scores.length === 2;
+  const maxW = Math.max(1, ...defs.map((m) => m.weight));
   return (
-    <section className="pv-metrics" aria-label="Métricas em duelo">
+    <section className="pv-metrics" aria-label="Métricas">
       <header className="pv-sec-head">
-        <h2>Métricas do duelo</h2>
+        <h2>{duel ? "Métricas do duelo" : "Métricas"}</h2>
         <button type="button" className="pv-link" onClick={onHow}>
           <IconInfo size={14} />
           Como calculamos
@@ -144,7 +151,7 @@ export const Metrics = memo(function Metrics({
         <>
           <div className="pv-mlist">
             {defs.map((m) =>
-              duel ? <DuelRow key={m.key} metric={m} a={scores[0]} b={scores[1]} /> : <MultiRow key={m.key} metric={m} scores={scores} />,
+              duel ? <DuelRow key={m.key} metric={m} a={scores[0]} b={scores[1]} maxW={maxW} /> : <MultiRow key={m.key} metric={m} scores={scores} maxW={maxW} />,
             )}
           </div>
           <SpeakRow scores={scores} />

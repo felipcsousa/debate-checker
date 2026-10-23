@@ -1,11 +1,11 @@
 "use client";
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { JOURNALIST, MEDIATOR, OTHER, VOTER, videoSeconds, type Candidate, type Claim, type Segment } from "@debate/shared";
+import { JOURNALIST, MEDIATOR, OTHER, VOTER, videoSeconds, type Candidate, type Claim, type Segment, type Turn as TurnV2 } from "@debate/shared";
 import { fmtTime } from "@/lib/format";
 import { isEvaluated } from "@/lib/score";
 import { splitByQuotes, type ClaimItem, type Turn } from "@/lib/live";
-import { Assessment, ClaimCard, isWorking } from "./Cards";
+import { Assessment, ClaimCard, TurnAssessment, isWorking } from "./Cards";
 import { IconArrowUp, TimeChip, candVars, shortName } from "./ui";
 
 export type FeedView = "all" | "claims";
@@ -37,6 +37,8 @@ const Para = memo(function Para({
   claims,
   cand,
   first,
+  v2,
+  turnQ,
   offset,
   arrival,
   claimIds,
@@ -47,6 +49,9 @@ const Para = memo(function Para({
   claims: Claim[];
   cand: Candidate | null;
   first: boolean;
+  /** v2: a avaliação vem do turno (no último trecho dele), não da fala */
+  v2: boolean;
+  turnQ: TurnV2 | null;
   offset: number;
   arrival: Arrival;
   claimIds: ReadonlySet<number>;
@@ -90,7 +95,7 @@ const Para = memo(function Para({
             onJump={onJump}
           />
         ))}
-      {cand && isEvaluated(seg) && <Assessment q={seg.quality} />}
+      {cand && (v2 ? turnQ && <TurnAssessment turn={turnQ} /> : isEvaluated(seg) && <Assessment q={seg.quality} />)}
     </div>
   );
 });
@@ -98,14 +103,14 @@ const Para = memo(function Para({
 /* ------------------------------------ turno ------------------------------------ */
 
 function sameTurn(a: TurnProps, b: TurnProps): boolean {
-  if (a.cand !== b.cand || a.live !== b.live || a.offset !== b.offset || a.claimIds !== b.claimIds) return false;
+  if (a.cand !== b.cand || a.live !== b.live || a.offset !== b.offset || a.claimIds !== b.claimIds || a.v2 !== b.v2) return false;
   if (a.onSeekMs !== b.onSeekMs || a.onJump !== b.onJump) return false;
   const ta = a.turn;
   const tb = b.turn;
   if (ta === tb) return true;
   if (ta.who !== tb.who || ta.segs.length !== tb.segs.length) return false;
   for (let i = 0; i < ta.segs.length; i++) {
-    if (ta.segs[i] !== tb.segs[i]) return false;
+    if (ta.segs[i] !== tb.segs[i] || a.assess[i] !== b.assess[i]) return false;
     const ca = ta.claims[i];
     const cb = tb.claims[i];
     if (ca.length !== cb.length) return false;
@@ -118,6 +123,9 @@ interface TurnProps {
   turn: Turn;
   cand: Candidate | null;
   live: boolean;
+  /** v2: avaliação por turno (`assess`, na ordem de `turn.segs`) no lugar da avaliação por fala */
+  v2: boolean;
+  assess: (TurnV2 | null)[];
   offset: number;
   arrival: Arrival;
   claimIds: ReadonlySet<number>;
@@ -133,7 +141,7 @@ function turnLabel(who: string | null): string {
   return "Identificando quem fala…";
 }
 
-const TurnBlock = memo(function TurnBlock({ turn, cand, live, offset, arrival, claimIds, onSeekMs, onJump }: TurnProps) {
+const TurnBlock = memo(function TurnBlock({ turn, cand, live, v2, assess, offset, arrival, claimIds, onSeekMs, onJump }: TurnProps) {
   const kind = cand ? "is-cand" : turn.who === MEDIATOR || turn.who === JOURNALIST || turn.who === VOTER || turn.who === OTHER ? "is-host" : "is-unknown";
   const fresh = isFresh(arrival, `s${turn.segs[0].id}`);
   return (
@@ -156,6 +164,8 @@ const TurnBlock = memo(function TurnBlock({ turn, cand, live, offset, arrival, c
           claims={turn.claims[i]}
           cand={cand}
           first={i === 0}
+          v2={v2}
+          turnQ={assess[i] ?? null}
           offset={offset}
           arrival={arrival}
           claimIds={claimIds}
@@ -177,6 +187,7 @@ export const Feed = memo(function Feed({
   loaded,
   liveWho,
   reveal,
+  assessBySeg,
   onSeekMs,
   onJump,
   children,
@@ -188,6 +199,8 @@ export const Feed = memo(function Feed({
   loaded: boolean;
   liveWho: string | null;
   reveal: RevealRequest | null;
+  /** v2: turno avaliado por id do último trecho dele (null na v1: vale a avaliação de cada fala) */
+  assessBySeg: ReadonlyMap<number, TurnV2> | null;
   onSeekMs: (ms: number) => void;
   onJump: (id: number) => void;
   /** destaque fixo acima da lista (última checagem) */
@@ -421,6 +434,8 @@ export const Feed = memo(function Feed({
                   turn={t}
                   cand={t.cand >= 0 ? candidates[t.cand] : null}
                   live={t.key === liveKey}
+                  v2={assessBySeg != null}
+                  assess={t.segs.map((s) => assessBySeg?.get(s.id) ?? null)}
                   offset={offset}
                   arrival={arrival}
                   claimIds={claimIds}

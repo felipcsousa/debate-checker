@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LIMITS, MAX_PROPOSALS, reviewSchema, turnSchema } from "./schemas.ts";
-import { turnPrompt } from "./prompts.ts";
+import { reviewPrompt, turnPrompt } from "./prompts.ts";
 
 const base = {
   question: "Qual a sua proposta para segurança e maioridade penal?",
@@ -164,12 +164,24 @@ test("turnPrompt: traz a rubrica literal, as falas de quem pergunta com o papel 
   assert.match(user, /"question_source": "mediador\|jornalista\|eleitor\|adversario\|nenhuma"/);
   assert.match(user, /consideracoes_finais/);
   assert.match(user, /direito_de_resposta/);
-  // regras de confronto direto mantidas, com "um adversário"
-  assert.match(user, /Em confronto direto entre candidatos, a pergunta é a de um adversário no turno anterior/);
+  // regras de confronto direto mantidas, em termos de "outro candidato" (vale com 3 ou mais candidatos)
+  assert.match(user, /Em confronto direto entre candidatos, a pergunta é a de outro candidato no turno anterior/);
   assert.match(user, /Só há pergunta a responder quando um ADVERSÁRIO perguntou ou acusou/);
   // sem marca nem formato, essas seções não aparecem
   assert.ok(!user.includes("PERGUNTA EM VIGOR"));
   assert.ok(!user.includes("Formato do debate"));
+});
+
+test("turnPrompt e reviewPrompt: genéricos (debate eleitoral, não só presidencial) e com o título do debate", () => {
+  const sys = turnPrompt("Candidato Lula", promptCtx)[0]!.content;
+  assert.match(sys, /em debate eleitoral/);
+  assert.ok(!/presidencial/.test(sys));
+  const user = turnPrompt("Candidato Lula", { ...promptCtx, debateTitle: "Debate para governador de SP", candidateNames: ["Ana", "Bia", "Caio"] })[1]!.content;
+  assert.match(user, /^Debate: Debate para governador de SP\nCandidatos do debate: Ana; Bia; Caio/);
+  assert.ok(!/ao adversário|do adversário/.test(user));
+  const rev = reviewPrompt("Candidato Lula", { claim: "x", quote: "x", verdict: "falso", explanation: null, sources: [] }, [])[0]!.content;
+  assert.match(rev, /de um debate eleitoral\./);
+  assert.ok(!/presidencial/.test(rev));
 });
 
 test("turnPrompt: papéis jornalista e eleitor; PERGUNTA EM VIGOR e formato do debate do editor", () => {

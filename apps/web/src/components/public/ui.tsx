@@ -156,6 +156,11 @@ export const IconLive = (p: IconProps) => (
     <path d="M5 12h9M10 7l5 5-5 5M19 6v12" />
   </Svg>
 );
+export const IconMenu = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 7h16M4 12h16M4 17h16" />
+  </Svg>
+);
 export const IconPause = (p: IconProps) => (
   <Svg {...p}>
     <path d="M9 6v12M15 6v12" />
@@ -173,11 +178,11 @@ export const VERDICT_ICON: Record<Verdict, (p: IconProps) => ReactNode> = {
 /* ------------------------------- componentes -------------------------------- */
 
 /**
- * Fundos de referência dos dois temas, os de menor contraste com o texto colorido:
- * o papel (--pv-bg) no claro e a superfície dos cartões (--pv-surface) no escuro.
+ * Fundos de referência dos dois temas, os de menor contraste com o texto colorido (tokens.css):
+ * o fundo (--pv-bg) no claro e o módulo elevado (--pv-surface-2) no escuro.
  */
-export const BG_LIGHT = "#f4f3ee";
-export const BG_DARK = "#1b1b19";
+export const BG_LIGHT = "#f2f3f4";
+export const BG_DARK = "#1e2022";
 
 /**
  * Variáveis de cor de um candidato: a cor original (filetes, marcadores) e versões

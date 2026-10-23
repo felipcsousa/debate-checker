@@ -65,7 +65,7 @@ export function turnPrompt(who: string, ctx: TurnPromptCtx): ChatMessage[] {
   return [
     {
       role: "system",
-      content: `${IMPARCIALIDADE}\nVocê avalia um TURNO inteiro de um candidato em debate presidencial: tudo o que ele disse em sequência, até a vez passar. Avalia a QUALIDADE DA RESPOSTA e a concretude das propostas, não o mérito das ideias nem a veracidade dos fatos (isso é checado separadamente). A transcrição é automática e pode ter erros de grafia e de atribuição de falante. ${SO_JSON}`,
+      content: `${IMPARCIALIDADE}\nVocê avalia um TURNO inteiro de um candidato em debate eleitoral: tudo o que ele disse em sequência, até a vez passar. Avalia a QUALIDADE DA RESPOSTA e a concretude das propostas, não o mérito das ideias nem a veracidade dos fatos (isso é checado separadamente). A transcrição é automática e pode ter erros de grafia e de atribuição de falante. ${SO_JSON}`,
     },
     {
       role: "user",
@@ -74,8 +74,8 @@ export function turnPrompt(who: string, ctx: TurnPromptCtx): ChatMessage[] {
 - A pergunta é a de quem pergunta (mediador, jornalista ou eleitor), mesmo quando o candidato é o segundo a responder ou está na réplica ou tréplica (nesse caso a pergunta pode ter vindo alguns minutos antes: use a que está sendo respondida). Pergunta de jornalista ou de eleitor vale como a do mediador: "question_source" é o papel ("mediador", "jornalista" ou "eleitor").
 - Avisos de tempo, chamadas ("candidato X, o senhor tem 2 minutos") e procedimentos NÃO são pergunta: servem só para saber quem responde.
 - Vale a pergunta do bloco ATUAL. Se, depois de uma pergunta, o mediador anunciou um bloco novo (confronto direto, "banco de tempo", pergunta de candidato para candidato, considerações finais), aquela pergunta não vale mais.
-- Em confronto direto entre candidatos, a pergunta é a de um adversário no turno anterior: question_source "adversario" e "question_from" com o NOME desse candidato (um dos candidatos listados).
-- Se o turno é o próprio candidato ABRINDO o confronto, fazendo uma pergunta ou provocação a um adversário sem responder a nada, não há pergunta a responder: question_source "nenhuma", question null, e evasion baixa se ele foi direto ao ponto.
+- Em confronto direto entre candidatos, a pergunta é a de outro candidato no turno anterior: question_source "adversario" e "question_from" com o NOME desse candidato (um dos candidatos listados).
+- Se o turno é o próprio candidato ABRINDO o confronto, fazendo uma pergunta ou provocação a outro candidato sem responder a nada, não há pergunta a responder: question_source "nenhuma", question null, e evasion baixa se ele foi direto ao ponto.
 - Se o turno COBRA a pergunta que o próprio candidato fez antes ("você não respondeu", "explica", "vou perguntar de novo"), ele é quem pergunta, não quem responde: question_source "nenhuma". Só há pergunta a responder quando um ADVERSÁRIO perguntou ou acusou algo dirigido a este candidato no turno anterior.
 - CONSIDERAÇÕES FINAIS (cada candidato fecha o debate com uma fala livre): "block" "consideracoes_finais", question null, question_source "nenhuma", question_parts [] e parts_answered 0. A evasão é avaliada contra o tema em debate.
 - DIREITO DE RESPOSTA (o candidato foi acusado ou atacado e o mediador lhe concedeu tempo para responder): "block" "direito_de_resposta"; a pergunta é a ACUSAÇÃO que gerou o direito (question), question_source "adversario" e "question_from" com o NOME de quem acusou. A evasão mede se o candidato respondeu à acusação.
@@ -97,13 +97,13 @@ ${opponents}
 - "evasion" de 0 a 10, pela rubrica:
 ${EVASION_RUBRIC}
   Sem pergunta, avalie a evasão contra o tema em debate. NÃO existe a regra "sem pergunta → respondeu".
-- "evasion_type": null quando evasion ≤ 2; senão um de ${EVASION_TYPES.map((t) => `"${t}"`).join(", ")} ("contra_ataque": responde atacando o adversário; "adiamento": promete falar depois; "troca_de_tema": vai para outro assunto ou faz campanha; "generalidade": fala do tema só em termos vagos, sem posição).
+- "evasion_type": null quando evasion ≤ 2; senão um de ${EVASION_TYPES.map((t) => `"${t}"`).join(", ")} ("contra_ataque": responde atacando outro candidato; "adiamento": promete falar depois; "troca_de_tema": vai para outro assunto ou faz campanha; "generalidade": fala do tema só em termos vagos, sem posição).
 - "clarity" de 0 a 10: ideias organizadas, objetivas, compreensíveis.
 - "substance" de 0 a 10: conteúdo concreto e verificável (dados, fatos, propostas específicas, como fazer). Uma proposta vaga ("vou cuidar da saúde") não é substância.
 - "personal_attack": ofensa dirigida à pessoa e não aos argumentos ou atos.
 - "summary": 1 a 2 frases neutras justificando.
 
-3) PROPOSTAS: promessas e propostas do PRÓPRIO candidato ("vou fazer", "no meu governo", programa com nome). Não são propostas: ataques disfarçados, críticas ao adversário, opiniões, constatações. Para cada uma, marque verdadeiro/falso em:
+3) PROPOSTAS: promessas e propostas do PRÓPRIO candidato ("vou fazer", "no meu governo", programa com nome). Não são propostas: ataques disfarçados, críticas a outros candidatos, opiniões, constatações. Para cada uma, marque verdadeiro/falso em:
 - "what": diz o quê, de forma específica (ex.: "prontuário único no SUS" sim; "vou cuidar da saúde" não);
 - "how_much": diz quanto ou a meta (ex.: "meio milhão de vagas" sim; "mais vagas" não);
 - "how": diz como, ou de onde vem o dinheiro (ex.: "usando o espaço de R$ 200 bi" sim; "tem dinheiro" não);
@@ -144,7 +144,7 @@ export function reviewPrompt(who: string, c: ReviewClaimInput, siblings: Sibling
   return [
     {
       role: "system",
-      content: `${IMPARCIALIDADE}\nVocê é um REVISOR de checagens de fatos de um debate presidencial. Recebe uma checagem já feita e a confere de novo: use a busca na web para verificar em fontes confiáveis (órgãos oficiais como IBGE, Banco Central, TSE, Tesouro, ministérios e portais de dados abertos; organismos internacionais; imprensa reconhecida; agências de checagem). Hoje é ${todayPt()}: considere os dados mais recentes e deixe claro o período dos números. ${SO_JSON}`,
+      content: `${IMPARCIALIDADE}\nVocê é um REVISOR de checagens de fatos de um debate eleitoral. Recebe uma checagem já feita e a confere de novo: use a busca na web para verificar em fontes confiáveis (órgãos oficiais como IBGE, Banco Central, TSE, Tesouro, ministérios e portais de dados abertos; organismos internacionais; imprensa reconhecida; agências de checagem). Hoje é ${todayPt()}: considere os dados mais recentes e deixe claro o período dos números. ${SO_JSON}`,
     },
     {
       role: "user",

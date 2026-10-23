@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BREAK, VERDICT_LABEL, isRunning, videoSeconds, type Claim, type Debate } from "@debate/shared";
+import { BREAK, VERDICT_LABEL, isRunning, videoSeconds, type Claim, type Debate, type Turn as TurnV2 } from "@debate/shared";
 import { pickPlayer } from "@/lib/player-mode";
 import { useFeed } from "@/lib/useFeed";
 import { useAudience } from "@/lib/useAudience";
@@ -13,15 +13,16 @@ import { checkPace } from "@/lib/pace";
 import { computeHeadline, computeScoreboard } from "@/lib/score";
 import { METRICS_V2, applyReviews, computeScoreboardV2 } from "@/lib/score-v2";
 import { editorToken, hasEditorToken, useV2 } from "@/lib/useV2";
+import { initialVersion, resolveVersion, versionsAvailable, type Version } from "@/lib/version";
 import type { PlayerHandle } from "./player";
 import { VideoPlayer, type EffectivePlayer } from "./VideoPlayer";
 import { AI_NOTICE } from "./Shared";
 import { TopBar } from "./public/TopBar";
 import { Scorebar } from "./public/Scorebar";
 import { Metrics } from "./public/Metrics";
-import { VersionBar, type Version } from "./public/VersionBar";
+import { VersionBar } from "./public/VersionBar";
 import { ChangesModal } from "./public/ChangesModal";
-import { Timeline, type TimelineMarker, type TimelineSpan } from "./public/Timeline";
+import { Rail, Timeline, type RailBlock, type TimelineMarker, type TimelineSpan } from "./public/Timeline";
 import { Feed, type RevealRequest } from "./public/Feed";
 import { Spotlight } from "./public/Spotlight";
 import { NowBar } from "./public/NowBar";
@@ -61,9 +62,9 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   const [pane, setPane] = useState<Pane>(() => (initialDebate.status === "ended" ? "score" : "feed"));
   const [howOpen, setHowOpen] = useState(false);
   const [changesOpen, setChangesOpen] = useState(false);
-  // Versão da análise: v1 (ao vivo) é o padrão; ?v=2 no endereço abre a revisada (lido depois de montar,
-  // porque o HTML vem de CDN e é igual para todos).
-  const [version, setVersion] = useState<Version>("1");
+  // Versão da análise: a v2 é o padrão (ver lib/version.ts). O primeiro render só depende dos dados do servidor
+  // (o HTML vem de CDN e é igual para todos); a escolha do visitante (?v=1 / ?v=2, seletor) entra depois de montar.
+  const [asked, setAsked] = useState<Version | null>(null);
   const [previewAsked, setPreviewAsked] = useState(false);
   const [reveal, setReveal] = useState<RevealRequest | null>(null);
   const [pinned, setPinned] = useState(true);
@@ -138,9 +139,10 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
 
   /* ----------------------------------- dados ----------------------------------- */
 
-  // Análise v2: baixada uma vez, só quando alguém a pede (?v=2, escolha no seletor ou "O que mudou").
-  // Antes de publicada, só a prévia do editor (?v=2 com o token neste navegador) consegue baixá-la.
-  const v2 = useV2(slug, (version === "2" || changesOpen) && (!!debate.v2_published || previewAsked), {
+  // Análise v2: com ela publicada, o feed já a entrega (nada a baixar). Antes de publicada, só a prévia do editor
+  // (?v=2 com o token neste navegador) a baixa; ela segue ligada depois de pedida, para o seletor não sumir ao voltar à v1.
+  const wantV2 = (asked ?? initialVersion(debate)) === "2";
+  const v2 = useV2(slug, (wantV2 || changesOpen || previewAsked) && (!!debate.v2_published || previewAsked), {
     published: debate.v2_published === true,
     loaded,
     turns,
@@ -153,9 +155,12 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
     else if (previewAsked && v2.status === "ready") setPreviewToken(editorToken());
   }, [debate.v2_published, previewAsked, v2.status]);
   const v2Ready = v2.status === "ready" && v2.data != null;
-  const showVersions = !!debate.v2_published || (previewAsked && v2Ready);
-  const inV2 = showVersions && version === "2" && v2Ready;
-  const v2Loading = showVersions && version === "2" && (v2.status === "idle" || v2.status === "loading");
+  // v2 disponível, seletor (só em debate com histórico v1 ou na prévia do editor) e a versão em uso. Se a v2 sair do
+  // ar (editor despublicou) ou nunca existiu, cai para a v1 em silêncio.
+  const { v2: v2Avail, selector: showVersions } = versionsAvailable(debate, v2Ready);
+  const version = resolveVersion(debate, asked, v2Ready);
+  const inV2 = version === "2" && v2Ready;
+  const v2Loading = v2Avail && version === "2" && (v2.status === "idle" || v2.status === "loading");
   const v2Failed = showVersions && version === "2" && (v2.status === "error" || v2.status === "unavailable");
   const reviews = v2.data?.claim_reviews;
   // Só as revisões que de fato valem: a do editor vence (checagem editada fica como está) e veredito desconhecido é ignorado.
@@ -176,6 +181,20 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   );
   const scores = inV2 && scoresV2 ? scoresV2 : scoresV1;
   const paceMs = useMemo(() => checkPace(claims), [claims]);
+  // v2: a avaliação é do turno e aparece no último trecho dele que está na transcrição (null na v1: vale a de cada fala).
+  const assessBySeg = useMemo(() => {
+    if (!inV2) return null;
+    const shown = new Set<number>();
+    for (const t of live.turns) for (const s of t.segs) shown.add(s.id);
+    const m = new Map<number, TurnV2>();
+    for (const t of turns) {
+      if (t.status !== "done" || !t.quality || !Array.isArray(t.segment_ids)) continue;
+      let last = -1;
+      for (const id of t.segment_ids) if (shown.has(id) && id > last) last = id;
+      if (last >= 0) m.set(last, t);
+    }
+    return m;
+  }, [inV2, turns, live.turns]);
   const headline = useMemo(() => computeHeadline(scores, status, debate.starts_at), [scores, status, debate.starts_at]);
 
   const { latest, working } = useMemo(() => {
@@ -191,8 +210,14 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
   }, [live]);
 
   // Linha do tempo: faixas de fala e marcadores de checagem, só de candidatos (nunca intervalo).
-  const { markers, spans, totalS, elapsedS } = useMemo(() => {
+  const { markers, spans, blocks, totalS, elapsedS } = useMemo(() => {
     const spans: TimelineSpan[] = [];
+    // Trilho: um bloco por turno de fala (candidatos na cor deles; mediação e outros, neutros).
+    const blocks: RailBlock[] = [];
+    for (const t of live.turns) {
+      if (t.who == null) continue;
+      blocks.push({ cand: t.cand, s: videoSeconds(t.startMs, { offset_s: offsetS }), e: videoSeconds(t.endMs, { offset_s: offsetS }) });
+    }
     let lastEndMs = 0;
     for (const t of live.turns) {
       if (t.cand < 0) continue;
@@ -218,7 +243,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
     const liveS = status === "live" ? videoSeconds(debate.live_audio_ms, { offset_s: offsetS }) : 0;
     const lastS = lastEndMs > 0 ? videoSeconds(lastEndMs, { offset_s: offsetS }) : 0;
     const elapsed = Math.max(liveS, lastS);
-    return { markers, spans, totalS: Math.max(60, elapsed, maxS) * 1.02, elapsedS: elapsed };
+    return { markers, spans, blocks, totalS: Math.max(60, elapsed, maxS) * 1.02, elapsedS: elapsed };
   }, [candidates, segments, live, offsetS, status, debate.live_audio_ms]);
 
   // Quem fala agora: mapa do rótulo ao vivo; se o rótulo ainda não tem mapa e é o mesmo do
@@ -267,29 +292,37 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
     },
     [openClaim],
   );
-  // ?v=2 na abertura: pede a versão revisada (se ela existir para este visitante, o seletor aparece).
+  // ?v=1 / ?v=2 na abertura: escolhem a versão (só valem onde há seletor; senão a v2, ou a v1 sem v2).
+  const defaultVersion = initialVersion(debate);
   useEffect(() => {
     try {
-      if (new URLSearchParams(window.location.search).get("v") === "2") {
+      const v = new URLSearchParams(window.location.search).get("v");
+      if (v === "2") {
         // Antes de publicada, só o editor (com token neste navegador) pede a v2; visitante comum nem consulta.
         if (hasEditorToken()) setPreviewAsked(true);
-        setVersion("2");
+        setAsked("2");
+      } else if (v === "1") {
+        setAsked("1");
       }
     } catch {
       /* sem query */
     }
   }, []);
-  const changeVersion = useCallback((v: Version) => {
-    setVersion(v);
-    try {
-      const u = new URL(window.location.href);
-      if (v === "2") u.searchParams.set("v", "2");
-      else u.searchParams.delete("v");
-      window.history.replaceState(null, "", `${u.pathname}${u.search}${u.hash}`);
-    } catch {
-      /* sem history: o link continua sendo o do debate */
-    }
-  }, []);
+  const changeVersion = useCallback(
+    (v: Version) => {
+      setAsked(v);
+      try {
+        const u = new URL(window.location.href);
+        // O endereço guarda só o que foge do padrão do debate.
+        if (v !== defaultVersion) u.searchParams.set("v", v);
+        else u.searchParams.delete("v");
+        window.history.replaceState(null, "", `${u.pathname}${u.search}${u.hash}`);
+      } catch {
+        /* sem history: o link continua sendo o do debate */
+      }
+    },
+    [defaultVersion],
+  );
   // "O que mudou" leva ao vídeo ou a uma checagem: fecha o modal para a página aparecer.
   const seekFromChanges = useCallback(
     (ms: number) => {
@@ -419,8 +452,8 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
           speakingId={speakingId}
           skewMs={skewMs}
           onHow={openHow}
-          eyebrow={inV2 ? "Placar revisado (v2)" : "Placar do debate"}
-        revised={inV2}
+          eyebrow={showVersions ? (inV2 ? "Placar revisado (v2)" : "Placar ao vivo (v1)") : undefined}
+          revised={inV2}
         />
         {showVersions && <VersionBar version={version} onChange={changeVersion} onChanges={openChanges} loading={v2Loading} failed={v2Failed} />}
 
@@ -446,6 +479,8 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
                 onTogglePin={togglePin}
               />
             </div>
+
+            <Rail candidates={candidates} blocks={blocks} markers={markers} totalS={totalS} getTime={getTime} onSeek={seekS} onPick={jumpTo} />
 
             <p className="pv-notice" role="note">
               <IconInfo size={14} />
@@ -478,6 +513,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
               loaded={loaded}
               liveWho={speakingId}
               reveal={reveal}
+              assessBySeg={assessBySeg}
               onSeekMs={seekMs}
               onJump={jumpTo}
             >
@@ -494,6 +530,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
                   offset={offsetS}
                   onSeekMs={seekMs}
                   onOpen={jumpTo}
+                  byTurn={inV2}
                 />
               )}
               <Timeline candidates={candidates} markers={markers} spans={spans} totalS={totalS} getTime={getTime} onSeek={seekS} onPick={jumpTo} />
@@ -507,7 +544,7 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
         {tv && <TvTicker item={latest} candidates={candidates} />}
         {tv && <TvPix slug={slug} />}
 
-        <HowModal open={howOpen} onClose={closeHow} version={inV2 ? "2" : "1"} />
+        <HowModal open={howOpen} onClose={closeHow} version={inV2 ? "2" : "1"} versions={showVersions} />
         {showVersions && (
           <ChangesModal
             open={changesOpen}

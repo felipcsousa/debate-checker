@@ -62,7 +62,7 @@
   flex: none;
   height: 26px;
   padding: 0 9px 0 8px;
-  border-radius: 5px;
+  border-radius: var(--pv-r-sm);
   background: var(--v-bg, var(--pv-sunken));
   color: var(--v-fg, var(--pv-ink-2));
   font-size: 11.5px;
@@ -103,25 +103,17 @@
   position: relative;
   scroll-margin-top: 132px;
   margin: 12px 0 4px;
-  padding: 11px 14px 12px 16px;
+  padding: 10px 14px 12px;
   border: 1px solid var(--pv-rule);
-  border-radius: 10px;
+  /* o veredito marca o cartão no topo (1px de filete em volta, 2px na cor do veredito) */
+  border-top: 2px solid var(--v-mk, var(--pv-rule-2));
+  border-radius: var(--pv-r);
   background: var(--pv-surface-2);
   overflow: hidden;
-}
-.pv-claim::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--v-mk, var(--pv-rule-2));
 }
 .pv-feed.is-claims .pv-claim {
   margin: 0;
   background: var(--pv-surface);
-  box-shadow: var(--pv-shadow);
 }
 .pv-claim-top {
   display: flex;
@@ -139,7 +131,8 @@
 .pv-claim-who b {
   min-width: 0;
   font-size: 13.5px;
-  font-weight: 700;
+  font-weight: 800;
+  letter-spacing: -0.01em;
   color: var(--pv-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -319,7 +312,7 @@ details[open] > summary .pv-chev {
   gap: 6px;
   margin-top: 8px;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--pv-r);
   background: var(--pv-surface-2);
   border: 1px solid var(--pv-rule);
   font-size: 13.5px;
@@ -330,11 +323,23 @@ details[open] > summary .pv-chev {
   color: var(--pv-ink-3);
 }
 .pv-question span {
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   margin-right: 4px;
+  color: var(--pv-ink-2);
+}
+/* v2: a avaliação é da resposta inteira (turno) */
+.pv-assess-tag {
+  margin-right: 2px;
+  font-weight: 800;
+  color: var(--pv-ink-2);
+}
+.pv-assess-quote {
+  padding-top: 2px;
+  font-family: var(--serif);
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--pv-ink);
 }
 
 /* revisão da análise v2: selo "revisado" e motivo/fatos no cartão */
