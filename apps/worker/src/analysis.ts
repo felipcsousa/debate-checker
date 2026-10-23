@@ -75,6 +75,40 @@ export const extractionSchema = z.object({
     }),
   ),
 });
+export type ExtractedClaim = z.infer<typeof extractionSchema>["claims"][number];
+
+/**
+ * Das afirmações devolvidas pelo modelo às linhas a gravar: acha a frase de cada uma (pelo índice ou, se ele não existe,
+ * pela citação), descarta as repetidas no próprio trecho e resolve a duplicata entre as já registradas do falante (pelo
+ * id que o modelo marcou ou, se ele não marcou, pelo mesmo texto). `missing`: índices de frase inexistentes (ignoradas).
+ */
+export function planClaimRows(
+  found: ExtractedClaim[],
+  sentences: { i: number; start_ms: number; text: string }[],
+  known: { id: number; claim: string }[],
+  maxClaims: number,
+): { rows: db.NewClaim[]; missing: number[] } {
+  const knownIds = new Set(known.map((k) => k.id));
+  const knownByText = new Map<string, number>();
+  for (const k of known) if (!knownByText.has(squash(k.claim))) knownByText.set(squash(k.claim), k.id);
+  const seen = new Set<string>();
+  const rows: db.NewClaim[] = [];
+  const missing: number[] = [];
+  for (const c of found.slice(0, maxClaims)) {
+    const sentence = sentences.find((s) => s.i === c.sentence_index) ?? sentences.find((s) => squash(s.text).includes(squash(c.quote)));
+    if (!sentence) {
+      missing.push(c.sentence_index);
+      continue;
+    }
+    const key = squash(c.claim);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const quote = squash(sentence.text).includes(squash(c.quote)) && c.quote.trim() ? c.quote.trim() : sentence.text;
+    const duplicateOf = c.duplicate_of !== null && knownIds.has(c.duplicate_of) ? c.duplicate_of : (knownByText.get(key) ?? null);
+    rows.push({ startMs: sentence.start_ms, quote, claim: c.claim.trim(), duplicateOf });
+  }
+  return { rows, missing };
+}
 export const factSchema = z.object({
   verdict: z.preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase().replace(/\s+/g, "_") : v), z.enum(VERDICTS)),
   explanation: z.string().min(1),
@@ -348,7 +382,7 @@ export async function attributeSegment(inp: AttributeInput): Promise<SpeakerDeci
 
 /** Análise rápida (qualidade + extração) e checagem (web) têm limitadores separados. */
 export const FAST_CONCURRENCY = 4;
-export const CHECK_CONCURRENCY = 4;
+export const CHECK_CONCURRENCY = 6;
 /** Prazo total por afirmação (da fila até o veredito); estourou → status 'error'. */
 export const CLAIM_DEADLINE_MS = 240_000;
 export const FAST_TIMEOUT_MS = 45_000;
@@ -620,7 +654,7 @@ export class Analyzer {
     // nota de uma tentativa anterior já gravada não é refeita; afirmações já gravadas também não (guarda em extract)
     const [qr, er] = await Promise.allSettled([
       seg.quality ? Promise.resolve(seg.quality) : this.quality(who, lines, lastQuestion, seg.text),
-      this.extract(seg, who, person, maps),
+      this.extract(seg, who, person, maps, lastQuestion, lines),
     ]);
     if (qr.status === "rejected") log("analysis", `seg ${segmentId}: qualidade falhou: ${errMsg(qr.reason)}`);
     if (er.status === "rejected") log("analysis", `seg ${segmentId}: extração falhou: ${errMsg(er.reason)}`);
@@ -646,7 +680,7 @@ export class Analyzer {
     return data;
   }
 
-  private async extract(seg: db.SegmentRow, who: string, person: string | null, maps: SpeakerMaps): Promise<void> {
+  private async extract(seg: db.SegmentRow, who: string, person: string | null, maps: SpeakerMaps, lastQuestion: string | null, lines: ContextLine[]): Promise<void> {
     if ((await db.countClaimsOfSegment(seg.id)) > 0) {
       log("analysis", `seg ${seg.id}: já tem afirmações registradas; extração não repetida`);
       return;
@@ -657,29 +691,14 @@ export class Analyzer {
     const numbered = sentences.map((s) => `[${s.i}] ${s.text}`).join("\n");
     const { data } = await chatJson(extractionSchema, {
       model: process.env.MODEL_FAST!,
-      messages: extractionPrompt(who, numbered, known, maxClaims),
+      messages: extractionPrompt(who, numbered, known, maxClaims, lastQuestion, lines),
       jsonMode: true,
       temperature: 0,
       timeoutMs: FAST_TIMEOUT_MS,
       label: "extração",
     });
-    const knownIds = new Set(known.map((k) => k.id));
-    const seenClaims = new Set<string>();
-    const rows: db.NewClaim[] = [];
-    for (const c of data.claims.slice(0, maxClaims)) {
-      let sentence = sentences.find((s) => s.i === c.sentence_index);
-      if (!sentence) sentence = sentences.find((s) => squash(s.text).includes(squash(c.quote)));
-      if (!sentence) {
-        log("analysis", `seg ${seg.id}: afirmação ignorada (frase ${c.sentence_index} inexistente)`);
-        continue;
-      }
-      const key = squash(c.claim);
-      if (seenClaims.has(key)) continue;
-      seenClaims.add(key);
-      const quote = squash(sentence.text).includes(squash(c.quote)) && c.quote.trim() ? c.quote.trim() : sentence.text;
-      const dup = c.duplicate_of !== null && knownIds.has(c.duplicate_of) ? c.duplicate_of : null;
-      rows.push({ startMs: sentence.start_ms, quote, claim: c.claim.trim(), duplicateOf: dup });
-    }
+    const { rows, missing } = planClaimRows(data.claims, sentences, known, maxClaims);
+    for (const i of missing) log("analysis", `seg ${seg.id}: afirmação ignorada (frase ${i} inexistente)`);
     // uma transação só (todas ou nenhuma); as checagens só entram na fila depois do commit
     const ids = await db.insertClaims(seg.id, rows);
     for (const id of ids) this.enqueueClaim(id);

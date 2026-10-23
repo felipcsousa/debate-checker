@@ -75,8 +75,8 @@ async function fetchText(url: string, headers?: Record<string, string>): Promise
   return await res.text();
 }
 
-/** Fora do YouTube, o yt-dlp pode não marcar lives HLS (ex.: Globo). Olha a playlist: sem ENDLIST = ao vivo. */
-async function probeHlsLive(mediaUrl: string, headers?: Record<string, string>): Promise<boolean> {
+/** Fora do YouTube, o yt-dlp pode não marcar lives HLS (ex.: Globo). Olha a playlist: sem ENDLIST = ao vivo; null = a sonda falhou. */
+async function probeHlsLive(mediaUrl: string, headers?: Record<string, string>): Promise<boolean | null> {
   const once = async (): Promise<boolean> => {
     let url = mediaUrl;
     let text = await fetchText(url, headers);
@@ -97,8 +97,8 @@ async function probeHlsLive(mediaUrl: string, headers?: Record<string, string>):
     try {
       return await once();
     } catch (e2) {
-      log("audio", `sonda HLS falhou (${errMsg(e2)}); tratando como gravado`);
-      return false;
+      log("audio", `sonda HLS falhou (${errMsg(e2)})`);
+      return null;
     }
   }
 }
@@ -132,11 +132,22 @@ export function ytDlpBaseArgs(): string[] {
 }
 
 /**
+ * Ao vivo ou não, pela sonda HLS. Se ela respondeu, vale a resposta (ENDLIST = gravado, ou a live acabou). Se falhou (null):
+ * numa reconexão de uma fonte que já estava AO VIVO, continua ao vivo (uma CDN instável não pode virar "gravado" e encerrar
+ * o debate); na 1ª resolução não adivinha: lança, e o início é tentado de novo.
+ */
+export function liveFromProbe(probe: boolean | null, knownLive: boolean): boolean {
+  if (probe !== null) return probe;
+  if (!knownLive) throw new Error("a sonda HLS falhou; não dá para saber se a fonte é ao vivo");
+  return true;
+}
+
+/**
  * Resolve a fonte: URL (yt-dlp -J, que informa is_live e a URL do melhor áudio) ou arquivo local.
  * O YouTube às vezes responde "Sign in to confirm you're not a bot"; nesse caso tentamos clientes
  * alternativos do extrator (web_embedded, tv_embedded, mweb) antes de desistir.
  */
-export async function resolveSource(source: string): Promise<AudioSourceInfo> {
+export async function resolveSource(source: string, knownLive = false): Promise<AudioSourceInfo> {
   if (!/^https?:\/\//i.test(source)) {
     const candidates = [source, path.resolve(process.env.INIT_CWD ?? process.cwd(), source)];
     const found = candidates.find((p) => existsSync(p));
@@ -154,11 +165,15 @@ export async function resolveSource(source: string): Promise<AudioSourceInfo> {
       if (extra.length) log("audio", `yt-dlp funcionou com ${extra[1]}`);
       const isYoutube = /youtube\.com|youtu\.be/i.test(source);
       let isLive = info.is_live === true || info.live_status === "is_live";
-      if (!isLive && !isYoutube) {
+      // o yt-dlp disse que a live acabou: não há o que manter
+      const ended = info.live_status === "was_live" || info.live_status === "post_live";
+      if (!isLive && !isYoutube && !ended) {
         const proto = `${info.protocol ?? ""} ${info.requested_formats?.[0]?.protocol ?? ""}`;
         if (/m3u8/i.test(proto) || /\.m3u8$/i.test(new URL(url).pathname)) {
-          isLive = await probeHlsLive(url, info.http_headers);
-          if (isLive) log("audio", "yt-dlp não marcou ao vivo, mas a playlist HLS não tem ENDLIST: tratando como AO VIVO");
+          const probe = await probeHlsLive(url, info.http_headers);
+          isLive = liveFromProbe(probe, knownLive);
+          if (probe === null) log("audio", "a fonte já estava ao vivo; mantendo AO VIVO apesar da sonda");
+          else if (isLive && !knownLive) log("audio", "yt-dlp não marcou ao vivo, mas a playlist HLS não tem ENDLIST: tratando como AO VIVO");
         }
       }
       const pipe = pipeViaYtdlp(isYoutube, isLive);
@@ -270,9 +285,16 @@ export class AudioCapture extends EventEmitter {
       if (this.stopped) break;
       if (info.isUrl) {
         try {
-          this.info = await resolveSource(this.opts.source);
+          this.info = await resolveSource(this.opts.source, info.isLive);
         } catch (e) {
           log("audio", `re-resolver a fonte falhou: ${errMsg(e)}`);
+        }
+        // era ao vivo e agora a fonte responde que não é (ENDLIST, was_live): a live acabou. Reler o VOD pela posição
+        // capturada duplicaria falas, porque a captura não começou no início do VOD.
+        if (info.isLive && !this.info!.isLive) {
+          log("audio", "a transmissão ao vivo terminou");
+          this.emit("end");
+          return;
         }
       }
     }

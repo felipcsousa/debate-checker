@@ -2,7 +2,7 @@
 
 import { EVASION_TYPES, TURN_BLOCKS, type AskerRole, type Source, type Verdict } from "@debate/shared";
 import type { ChatMessage } from "../llm.ts";
-import { IMPARCIALIDADE, SO_JSON, todayPt } from "../prompts.ts";
+import { IMPARCIALIDADE, SO_JSON, TOLERANCIA, todayPt } from "../prompts.ts";
 import { MAX_PROPOSALS } from "./schemas.ts";
 
 const clip = (s: string, max: number) => (s.length > max ? s.slice(0, max).trimEnd() + "…" : s);
@@ -161,10 +161,12 @@ OUTRAS AFIRMAÇÕES da mesma fala e de falas até 3 minutos antes (com o veredit
 ${sib}
 
 O que fazer:
-1. "parts": divida a afirmação em FATOS ATÔMICOS (cada número, data, nome ou ato verificável é um fato) e dê um veredito a cada um ("verdadeiro", "falso", "impreciso", "enganoso" ou "sem_dados"). Afirmação com um só fato tem 1 parte. Marque "central": true no fato (ou fatos) que carrega o ponto da afirmação (o número, o superlativo, quem fez o quê) e "central": false nos de contexto (quem falou, quando, onde, o tema).
+1. "parts": divida a afirmação em FATOS ATÔMICOS (cada número, data, nome ou ato verificável é um fato) e dê um veredito a cada um ("verdadeiro", "falso", "impreciso", "enganoso" ou "sem_dados"), seguindo a TOLERÂNCIA abaixo. Afirmação com um só fato tem 1 parte. Marque "central": true no fato (ou fatos) que carrega o ponto da afirmação (o número, o superlativo, quem fez o quê) e "central": false nos de contexto (quem falou, quando, onde, o tema). Toda afirmação tem pelo menos um fato central. Não crie uma parte que só repete outra pelo avesso (ex.: "o governo entregou 682 km de trilhos" ao lado de "não fez nem um trilho"): o dado real vai na explicação.
 2. Coerência: confira se a explicação e os números dela sustentam o veredito. Se a própria explicação traz o valor citado pelo candidato (ex.: a média real é 1,8 e ele disse 1,8), o veredito não pode ser "falso". Se a explicação contradiz o veredito, corrija o veredito.
 3. Consistência: se alguma afirmação irmã é EQUIVALENTE a esta (mesmo fato), o veredito deve ser coerente com o dela; se forem diferentes, diga na explicação por quê.
-4. "verdict": o veredito final de toda a afirmação (verdadeiro, falso, impreciso, enganoso ou sem_dados). Se o fato central é falso, a afirmação é "falso" mesmo que os detalhes de contexto sejam verdadeiros (número inventado, superlativo desmentido, autoria trocada). Se o central é verdadeiro e um detalhe está errado (data, local, valor arredondado), é "impreciso". Afirmação com vários fatos centrais, uns verdadeiros e outros falsos, é "impreciso". "enganoso" só se os fatos são corretos mas omitem contexto que muda o sentido. Sem fonte confiável que sustente "falso" ou "enganoso", use "sem_dados": não chute.
+4. "verdict": o veredito final de toda a afirmação (verdadeiro, falso, impreciso, enganoso ou sem_dados). Se o fato central é falso, a afirmação é "falso" mesmo que os detalhes de contexto sejam verdadeiros (número inventado, superlativo desmentido, autoria trocada). Se o central é verdadeiro e um detalhe de contexto está errado (data, local), é "impreciso". Se o fato central é "sem_dados", a afirmação é "sem_dados", mesmo que os fatos de contexto sejam verdadeiros (o documento existir não confirma o que ele diz). Afirmação com vários fatos centrais, uns verdadeiros e outros falsos, é "impreciso". "enganoso" só se os fatos são corretos mas omitem contexto que muda o sentido. Sem fonte confiável que sustente "falso" ou "enganoso", use "sem_dados": não chute.
+
+${TOLERANCIA}
 5. "explanation": explicação neutra de 2 a 4 frases, com números e período, coerente com o veredito final.
 6. "sources": SOMENTE páginas realmente encontradas na busca (título e URL exata); nunca invente ou complete URLs. "confidence" de 0 a 1.
 7. "reason": se o veredito final for DIFERENTE do original (${c.verdict}), 1 frase dizendo o que mudou e por quê; senão null.

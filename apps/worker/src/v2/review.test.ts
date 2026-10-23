@@ -27,6 +27,15 @@ function claim(o: Partial<ReviewClaim> = {}): ReviewClaim {
 const v = (...vs: Verdict[]) => vs.map((verdict) => ({ verdict }));
 
 // ---------- agregação ----------
+const vc = (...ps: [Verdict, boolean?][]) => ps.map(([verdict, central]) => ({ verdict, central }));
+test("aggregateParts: fato central sem_dados", () => {
+  assert.equal(aggregateParts(vc(["sem_dados", true], ["verdadeiro"], ["verdadeiro"]), "verdadeiro"), "sem_dados");
+  assert.equal(aggregateParts(vc(["sem_dados", true], ["verdadeiro"]), "enganoso"), "sem_dados");
+  assert.equal(aggregateParts(vc(["sem_dados", true], ["verdadeiro", true]), "verdadeiro"), "sem_dados");
+  assert.equal(aggregateParts(vc(["sem_dados", true], ["falso", true]), "falso"), "falso");
+  assert.equal(aggregateParts(v("verdadeiro", "sem_dados"), "verdadeiro"), "verdadeiro");
+});
+
 test("aggregateParts: todos verdadeiros → verdadeiro; todos falsos → falso", () => {
   assert.equal(aggregateParts(v("verdadeiro", "verdadeiro"), "impreciso"), "verdadeiro");
   assert.equal(aggregateParts(v("falso", "falso"), "impreciso"), "falso");

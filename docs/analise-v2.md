@@ -112,7 +112,8 @@ Para cada claim com `status = 'done'` e `verdict` preenchido, gera uma `claim_re
    **Agregação dos fatos, no código:** todos verdadeiros → `verdadeiro`; todos falsos → `falso`; mistura de
    verdadeiros com falsos ou imprecisos → `impreciso`. Se o modelo disser `enganoso` com fatos verdadeiros,
    mantém `enganoso`. Sem fatos (`parts` vazio), usa o veredito do modelo. Depois, aplica de novo a regra
-   sem fonte.
+   sem fonte. Antes de tudo isso, se algum fato central é `sem_dados` e nenhum central é `falso` ou `enganoso`,
+   o veredito é `sem_dados` (contexto verdadeiro não confirma o que a afirmação diz).
 
    Modelo: `MODEL_FACTCHECK` com `webSearch` e os mesmos providers da checagem atual
    (`CHECK_PROVIDERS` e `CHECK_RETRY_PROVIDERS` de `analysis.ts`; exporte-os se preciso).
@@ -307,7 +308,7 @@ Schema e tipos já estão prontos em `db/schema.sql` e `packages/shared/src/inde
   - turno salvo que não corresponde a nenhum turno atual (o `start_ms` sumiu) e que está antes do último turno fechado vira `obsolete`.
 - Revisões: a cada volta, as checagens `done` sem revisão, ou com revisão desatualizada (`planReviews` e `isStaleReview`), entram na
   fila. Duplicata espera a revisão da raiz.
-- Filas com `pLimit`: rubrica 2, revisão 2. Em voo por chave (`start_ms` e `claim_id`). Falha registra no log e tenta de novo na
+- Filas com `pLimit`: rubrica 4, revisão 2. Em voo por chave (`start_ms` e `claim_id`). Falha registra no log e tenta de novo na
   volta seguinte até 3 tentativas por chave (em memória); depois grava `status = 'error'` no turno.
 - Prazo esperado: nota do turno em 1 a 2 minutos depois do fim; revisão em até 3 minutos depois da checagem.
 - Testes de funções puras: decisão de fechamento, escolha da marca de pergunta, turnos órfãos.
