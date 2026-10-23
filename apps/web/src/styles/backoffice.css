@@ -306,6 +306,9 @@ mark {
   flex-direction: column;
   gap: 14px;
 }
+.bo-editor[hidden] {
+  display: none;
+}
 .bo-verdicts {
   display: flex;
   flex-wrap: wrap;

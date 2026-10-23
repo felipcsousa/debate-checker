@@ -16,6 +16,7 @@ import {
   slugifyTitle,
   transition,
   type Actor,
+  type AiDraft,
   type FactAction,
   type FlowState,
   type Rejection,
@@ -225,6 +226,14 @@ function rowToState(r: FactCheckRow): FlowState {
     headline: (r.headline as string | null) ?? null,
     explanation: (r.explanation as string | null) ?? null,
     sources: (r.sources as FlowState["sources"]) ?? [],
+    ai: {
+      status: (r.ai_status as AiDraft["status"] | undefined) ?? "pending",
+      verdict: (r.ai_verdict as AiDraft["verdict"] | undefined) ?? null,
+      explanation: (r.ai_explanation as string | null | undefined) ?? null,
+      sources: (r.ai_sources as AiDraft["sources"] | undefined) ?? [],
+      confidence: r.ai_confidence == null ? null : Number(r.ai_confidence),
+      headline: (r.ai_headline as string | null | undefined) ?? null,
+    },
   };
 }
 
@@ -237,7 +246,7 @@ export async function applyAction(
   id: number,
   action: FactAction,
   actor: Actor,
-  body: { base?: unknown; fields?: unknown; note?: unknown },
+  body: { base?: unknown; fields?: unknown; note?: unknown; draft?: unknown },
   store: FactCheckStore = defaultStore,
 ): Promise<ActionResult> {
   const parsed = parseBase(body.base, REV_REQUIRED.has(action));
@@ -249,7 +258,7 @@ export async function applyAction(
     } catch (e) {
       if (e instanceof Rejected) return refused(store, e, id);
       // Duas publicações simultâneas escolheram o mesmo slug: tenta de novo com a lista atualizada.
-      if ((e as { code?: string }).code === "23505" && action === "publish" && attempt < 3) continue;
+      if ((e as { code?: string }).code === "23505" && (action === "publish" || action === "validate") && attempt < 3) continue;
       throw e;
     }
   }
@@ -261,7 +270,7 @@ async function runAction(
   action: FactAction,
   actor: Actor,
   base: string | undefined,
-  body: { fields?: unknown; note?: unknown },
+  body: { fields?: unknown; note?: unknown; draft?: unknown },
 ): Promise<ActionResult> {
   const [row] = await tx.lock([id]);
   if (!row) return reject({ status: 404, error: "Checagem não encontrada." });
@@ -271,7 +280,7 @@ async function runAction(
     const blocked = checkReopen(await tx.countOccurrences(id));
     if (blocked) return reject(blocked);
   }
-  const result = transition(rowToState(row), action, actor, { fields: body.fields, note: body.note });
+  const result = transition(rowToState(row), action, actor, { fields: body.fields, note: body.note, draft: body.draft });
   if (!result.ok) return reject({ status: result.status, error: result.error });
 
   const slug = result.needsSlug && !row.slug ? await uniqueSlug(tx, id, (result.set.headline as string | undefined) ?? (row.headline as string | null)) : undefined;

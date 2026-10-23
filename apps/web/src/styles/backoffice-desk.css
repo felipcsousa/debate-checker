@@ -115,3 +115,19 @@
     scroll-padding-top: 160px;
   }
 }
+
+/* Validação rápida: o cartão no topo da coluna do editor, no lugar do rascunho da IA */
+.bo-validate {
+  border-left: 4px solid var(--accent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bo-validate .bo-parts,
+.bo-validate .bo-links {
+  margin: 0 0 4px;
+}
+.bo-validate-hint,
+.bo-validate-off {
+  margin: 0;
+}

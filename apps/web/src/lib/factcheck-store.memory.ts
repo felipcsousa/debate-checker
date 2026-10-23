@@ -27,7 +27,7 @@ interface State {
 }
 
 /** Colunas que o teste pode escolher ao semear uma checagem; o resto tem o padrão do schema. */
-export type SeedCheck = Partial<Pick<FactCheck, "claim" | "status" | "assignee" | "reviewer" | "headline" | "explanation" | "verdict" | "sources" | "priority" | "slug" | "person_id" | "topic" | "discard_reason" | "published_at">>;
+export type SeedCheck = Partial<Pick<FactCheck, "claim" | "status" | "assignee" | "reviewer" | "headline" | "explanation" | "verdict" | "sources" | "priority" | "slug" | "person_id" | "topic" | "discard_reason" | "published_at" | "ai_status" | "ai_verdict" | "ai_explanation" | "ai_sources" | "ai_confidence" | "ai_headline">>;
 
 export interface MemoryFactCheckStore extends FactCheckStore {
   seed(s?: SeedCheck): number;
@@ -199,6 +199,9 @@ export function createMemoryFactCheckStore(): MemoryFactCheckStore {
         ai_status: "pending",
         ai_verdict: null,
         ai_explanation: null,
+        ai_sources: [],
+        ai_confidence: null,
+        ai_headline: null,
         ai_error: null,
         verdict: null,
         headline: null,

@@ -3,7 +3,7 @@
 import { after, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { getPool } from "./db";
-import type { Actor } from "./factcheck-flow";
+import { draftRev, type Actor } from "./factcheck-flow";
 import { createMemoryFactCheckStore, type SeedCheck } from "./factcheck-store.memory";
 import { createPgFactCheckStore, type FactCheckRow, type FactCheckStore, type FactCheckTx } from "./factcheck-store";
 import { applyAction, getDetail, listQueue, mergeFactChecks } from "./factchecks-editor";
@@ -97,7 +97,11 @@ async function pgHarness(): Promise<Harness> {
     },
     async workerTouch(id, cols) {
       const keys = Object.keys(cols);
-      await db.query(`UPDATE fact_checks SET ${keys.map((k, i) => `${k} = $${i + 2}`).join(", ")} WHERE id = $1`, [id, ...keys.map((k) => cols[k])]);
+      const json = (v: unknown) => Array.isArray(v); // listas vão como jsonb (ai_sources)
+      await db.query(
+        `UPDATE fact_checks SET ${keys.map((k, i) => `${k} = $${i + 2}${json(cols[k]) ? "::jsonb" : ""}`).join(", ")} WHERE id = $1`,
+        [id, ...keys.map((k) => (json(cols[k]) ? JSON.stringify(cols[k]) : cols[k]))],
+      );
     },
   };
 }
@@ -150,8 +154,14 @@ for (const a of ADAPTERS) {
     });
 
     const baseOf = async (id: number) => (await h.store.detail(id))!.editorial_hash;
-    const act = (id: number, action: Parameters<typeof applyAction>[1], who: Actor, body: Parameters<typeof applyAction>[3] = {}, store = h.store) =>
-      applyAction(id, action, who, body, store);
+    // validate leva a identidade do rascunho que o chefe viu; os testes mandam a atual, salvo quando dizem outra.
+    const act = async (id: number, action: Parameters<typeof applyAction>[1], who: Actor, body: Parameters<typeof applyAction>[3] = {}, store = h.store) => {
+      if (action === "validate" && !("draft" in body)) {
+        const r = await h.row(id);
+        body = { ...body, draft: draftRev({ verdict: r.ai_verdict, explanation: r.ai_explanation, sources: r.ai_sources ?? [], confidence: r.ai_confidence } as Parameters<typeof draftRev>[0]) };
+      }
+      return applyAction(id, action, who, body, store);
+    };
 
     test("base ausente ou inválida: 400 nas ações que mudam texto; nas demais só a inválida", async () => {
       const id = await h.check({ status: "checking", assignee: "Ana" });
@@ -226,6 +236,107 @@ for (const a of ADAPTERS) {
       assert.equal(corrected?.note, "Título mais preciso.");
       const detail = (await h.store.detail(id))!;
       assert.deepEqual(detail.events.map((e) => e.kind), ["corrected", "published", "submitted"]); // mais recente primeiro
+    });
+
+    test("validate: o chefe assume, preenche e publica numa transação, com um evento só", async () => {
+      const id = await h.check({ status: "triage" });
+      await h.workerTouch(id, {
+        ai_status: "done",
+        ai_verdict: "falso",
+        ai_explanation: "Segundo o IBGE, o crescimento foi bem menor.",
+        ai_sources: READY.sources,
+        ai_confidence: 0.9,
+        ai_headline: READY.headline,
+      });
+      const fields = { verdict: "falso", headline: READY.headline, explanation: "Segundo o IBGE, o crescimento foi bem menor.", sources: READY.sources };
+      const denied = await act(id, "validate", ana, { base: await baseOf(id), fields });
+      assert.equal(!denied.ok && denied.status, 403);
+      assert.equal((await h.row(id)).status, "triage");
+      assert.equal((await h.events(id)).length, 0);
+
+      const r = await act(id, "validate", chefe, { base: await baseOf(id), fields });
+      assert.equal(r.ok, true);
+      const row = await h.row(id);
+      assert.equal(row.status, "published");
+      assert.equal(row.assignee, "admin");
+      assert.equal(row.reviewer, "admin");
+      assert.equal(row.headline, READY.headline);
+      assert.ok(row.slug);
+      assert.ok(row.published_at);
+      const events = await h.events(id);
+      assert.deepEqual(events.map((e) => e.kind), ["published"]);
+      assert.equal(events[0]?.actor, "admin");
+      assert.deepEqual(events[0]?.diff, { assignee: "admin", reviewer: "admin", self_published: true, validated: true, headline_edited: false });
+    });
+
+    test("validate: o servidor publica o rascunho da IA, mesmo que o cliente mande outro veredito", async () => {
+      const id = await h.check({ status: "triage" });
+      await h.workerTouch(id, { ai_status: "done", ai_verdict: "falso", ai_explanation: "Texto da IA.", ai_sources: READY.sources, ai_confidence: 0.9, ai_headline: "Título da IA" });
+      const fields = { verdict: "verdadeiro", explanation: "Texto do cliente.", sources: [], headline: "Título do chefe" };
+      const r = await act(id, "validate", chefe, { base: await baseOf(id), fields });
+      assert.equal(r.ok, true);
+      const row = await h.row(id);
+      assert.equal(row.verdict, "falso");
+      assert.equal(row.explanation, "Texto da IA.");
+      assert.equal(row.headline, "Título do chefe");
+      assert.deepEqual((await h.events(id))[0]?.diff, { assignee: "admin", reviewer: "admin", self_published: true, validated: true, headline_edited: true });
+    });
+
+    test("validate a partir de checking: livre e minha passam; de outra pessoa ou com trabalho salvo diferente, 409", async () => {
+      const ai = { ai_status: "done", ai_verdict: "falso", ai_explanation: "Texto da IA.", ai_sources: READY.sources, ai_confidence: 0.9, ai_headline: "Título da IA" };
+      const free = await h.check({ status: "checking", assignee: null });
+      await h.workerTouch(free, ai);
+      assert.equal((await act(free, "validate", chefe, { base: await baseOf(free) })).ok, true);
+      const mine = await h.check({ status: "checking", assignee: "admin" });
+      await h.workerTouch(mine, ai);
+      assert.equal((await act(mine, "validate", chefe, { base: await baseOf(mine) })).ok, true);
+
+      const other = await h.check({ status: "checking", assignee: "Ana" });
+      await h.workerTouch(other, ai);
+      const o = await act(other, "validate", chefe, { base: await baseOf(other) });
+      assert.equal(!o.ok && o.status, 409);
+
+      const saved = await h.check({ status: "checking", assignee: "admin", verdict: "enganoso", explanation: "Trabalho da Ana." });
+      await h.workerTouch(saved, ai);
+      const s = await act(saved, "validate", chefe, { base: await baseOf(saved) });
+      assert.equal(!s.ok && s.status, 409);
+      assert.match(!s.ok ? s.error : "", /salvos/);
+      const row = await h.row(saved);
+      assert.equal(row.status, "checking");
+      assert.equal(row.explanation, "Trabalho da Ana.");
+      assert.equal((await h.events(saved)).length, 0);
+    });
+
+    test("validate: base velha dá 409 e sem base dá 400, sem gravar nada", async () => {
+      const id = await h.check({ status: "checking", assignee: "admin" });
+      await h.workerTouch(id, { ai_status: "done", ai_verdict: "falso", ai_explanation: "Texto da IA.", ai_sources: READY.sources, ai_confidence: 0.9, ai_headline: "Título da IA" });
+      const stale = await baseOf(id);
+      assert.equal((await act(id, "edit", chefe, { base: stale, fields: { topic: "economia" } })).ok, true);
+      const old = await act(id, "validate", chefe, { base: stale });
+      assert.equal(!old.ok && old.status, 409);
+      const none = await act(id, "validate", chefe, {});
+      assert.equal(!none.ok && none.status, 400);
+      assert.equal((await h.row(id)).status, "checking");
+    });
+
+    test("validate: rascunho da IA trocado depois de aberto (rechecagem) dá 409, sem gravar nada", async () => {
+      const id = await h.check({ status: "triage" });
+      await h.workerTouch(id, { ai_status: "done", ai_verdict: "falso", ai_explanation: "Texto da IA.", ai_sources: READY.sources, ai_confidence: 0.9, ai_headline: "Título da IA" });
+      const seen = draftRev({ verdict: "falso", explanation: "Texto da IA.", sources: READY.sources!, confidence: 0.9 });
+      await h.workerTouch(id, { ai_verdict: "verdadeiro", ai_explanation: "Outro texto da IA." });
+      const r = await act(id, "validate", chefe, { base: await baseOf(id), draft: seen });
+      assert.equal(!r.ok && r.status, 409);
+      assert.equal((await h.row(id)).status, "triage");
+      assert.equal((await h.events(id)).length, 0);
+    });
+
+    test("validate com confiança baixa: 422 e nada gravado", async () => {
+      const id = await h.check({ status: "triage" });
+      await h.workerTouch(id, { ai_status: "done", ai_verdict: "falso", ai_explanation: "x", ai_sources: READY.sources, ai_confidence: 0.4 });
+      const r = await act(id, "validate", chefe, { base: await baseOf(id), fields: READY });
+      assert.equal(!r.ok && r.status, 422);
+      assert.equal((await h.row(id)).status, "triage");
+      assert.equal((await h.events(id)).length, 0);
     });
 
     test("slug nasce na primeira publicação e published_at não muda numa correção", async () => {

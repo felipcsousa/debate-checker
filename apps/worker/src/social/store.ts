@@ -64,18 +64,20 @@ export interface AiResult {
   sources: Source[];
   confidence: number | null;
   parts: { fact: string; verdict: Verdict }[];
+  /** título sugerido (até 140 caracteres); null se a geração falhou */
+  headline: string | null;
 }
 
 /** Grava só `ai_*` (nunca status, veredito nem manchete). false = a checagem não está mais esperando a IA. */
 export async function saveCheck(id: number, r: AiResult, note: string | null): Promise<boolean> {
   return tx(async (c) => {
     const u = await c.query(
-      `UPDATE fact_checks SET ai_status = 'done', ai_error = NULL, ai_verdict = $2, ai_explanation = $3, ai_sources = $4::jsonb, ai_confidence = $5, ai_parts = $6::jsonb
+      `UPDATE fact_checks SET ai_status = 'done', ai_error = NULL, ai_verdict = $2, ai_explanation = $3, ai_sources = $4::jsonb, ai_confidence = $5, ai_parts = $6::jsonb, ai_headline = $7
         WHERE id = $1 AND ai_status = 'pending'`,
-      [id, r.verdict, r.explanation, JSON.stringify(r.sources), r.confidence, JSON.stringify(r.parts)],
+      [id, r.verdict, r.explanation, JSON.stringify(r.sources), r.confidence, JSON.stringify(r.parts), r.headline],
     );
     if (!u.rowCount) return false;
-    await addEvent(c, id, "ia", "ai_checked", note, { verdict: r.verdict, sources: r.sources.length, parts: r.parts.length });
+    await addEvent(c, id, "ia", "ai_checked", note, { verdict: r.verdict, sources: r.sources.length, parts: r.parts.length, headline: r.headline !== null });
     return true;
   });
 }
