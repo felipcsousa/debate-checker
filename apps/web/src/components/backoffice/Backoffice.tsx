@@ -1,10 +1,8 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { makeApi, type EditorApi } from "../EditorAuth";
-import { ThemeToggle } from "../ThemeToggle";
+import { EditorShell, type Crumb } from "../EditorShell";
 
 const KEY = "debate_editor_token";
 
@@ -29,7 +27,17 @@ function readToken(): string {
  * Entrada da redação. Usa o mesmo token e a mesma chave do EditorGate, mas valida em /api/redacao/me,
  * que também aceita o token pessoal de cada editor (o /api/debates do EditorGate só conhece o EDITOR_TOKEN).
  */
-export function Backoffice({ title, kicker, children }: { title: string; kicker: string; children: (ctx: BackofficeCtx) => ReactNode }) {
+export function Backoffice({
+  title,
+  crumbs,
+  actions,
+  children,
+}: {
+  title: string;
+  crumbs?: Crumb[];
+  actions?: ReactNode;
+  children: (ctx: BackofficeCtx) => ReactNode;
+}) {
   const [ready, setReady] = useState(false);
   const [token, setToken] = useState("");
   const [me, setMe] = useState<Me | null>(null);
@@ -99,7 +107,7 @@ export function Backoffice({ title, kicker, children }: { title: string; kicker:
     return (
       <div className="page narrow">
         <header className="masthead">
-          <p className="kicker">Redação</p>
+          <p className="kicker">Painel do editor</p>
           <h1 className="title">Acesso restrito</h1>
         </header>
         <form onSubmit={submit} className="form gate">
@@ -121,53 +129,8 @@ export function Backoffice({ title, kicker, children }: { title: string; kicker:
   }
 
   return (
-    <div className="page bo">
-      <header className="masthead">
-        <div className="masthead-top">
-          {/* O /editor (EditorGate) só aceita o token do ambiente e apaga o resto: só o admin recebe o link. */}
-          {me.name === "admin" ? (
-            <Link className="kicker" href="/editor">
-              ← {kicker}
-            </Link>
-          ) : (
-            <span className="kicker">{kicker.replace(/^Painel do editor$/i, "Redação")}</span>
-          )}
-          <span className="row-gap">
-            <span className="bo-me" title={me.role === "chefe" ? "Chefe da redação" : "Editor"}>
-              {me.name}
-              {me.role === "chefe" && <span className="tag">chefe</span>}
-            </span>
-            <ThemeToggle />
-            <button className="btn small" onClick={logout}>
-              Sair
-            </button>
-          </span>
-        </div>
-        <h1 className="title">{title}</h1>
-        <Nav isChief={me.role === "chefe"} />
-      </header>
-      {children({ api, me })}
-    </div>
-  );
-}
-
-function Nav({ isChief }: { isChief: boolean }) {
-  const path = usePathname();
-  const items = [
-    { href: "/editor/redacao", label: "Redação" },
-    { href: "/editor/redes", label: "Redes e coleta" },
-    ...(isChief ? [{ href: "/editor/equipe", label: "Equipe" }] : []),
-  ];
-  return (
-    <nav className="bo-nav" aria-label="Redação">
-      {items.map((i) => {
-        const on = path === i.href || path.startsWith(`${i.href}/`);
-        return (
-          <Link key={i.href} href={i.href} aria-current={on ? "page" : undefined} className="bo-nav-link">
-            {i.label}
-          </Link>
-        );
-      })}
-    </nav>
+    <EditorShell user={me} onLogout={logout} title={title} crumbs={crumbs} actions={actions}>
+      <div className="bo">{children({ api, me })}</div>
+    </EditorShell>
   );
 }

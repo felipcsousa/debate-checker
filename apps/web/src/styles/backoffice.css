@@ -3,41 +3,6 @@
    Só acrescenta ao editor.css (variáveis, .btn, .card, .tab, .verdict…); tudo com prefixo bo-.
    ========================================================================== */
 
-.bo-me {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 700;
-  font-size: 0.875rem;
-}
-.bo-nav {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  margin-top: 4px;
-}
-.bo-nav-link {
-  font-weight: 700;
-  font-size: 0.9375rem;
-  color: var(--ink-2);
-  text-decoration: none;
-  padding: 6px 12px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  min-height: 36px;
-  display: inline-flex;
-  align-items: center;
-}
-.bo-nav-link:hover {
-  background: var(--surface-2);
-  color: var(--ink);
-}
-.bo-nav-link[aria-current="page"] {
-  color: var(--ink);
-  background: var(--surface);
-  border-color: var(--line-strong);
-}
-
 mark {
   background: var(--v-impreciso-bg);
   color: var(--v-impreciso-fg);
@@ -79,6 +44,19 @@ mark {
   font-size: 0.75rem;
   color: var(--ink-3);
 }
+@media (max-width: 560px) {
+  /* celular: 2 × 2, para a fila aparecer sem rolar a tela inteira */
+  .bo-stats {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .bo-tile {
+    padding: 8px 10px;
+  }
+  .bo-tile-value {
+    font-size: 1.375rem;
+  }
+}
 
 /* ---------- fila ---------- */
 
@@ -99,9 +77,20 @@ mark {
 .bo-filters .input {
   flex: 1 1 220px;
   width: auto;
+  min-width: 0;
+}
+.bo-filters .select {
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 .bo-mine {
   white-space: nowrap;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 0 4px;
+}
+.bo-mine input {
+  margin: 0;
 }
 .bo-cards {
   margin-top: 8px;
@@ -144,6 +133,56 @@ mark {
   font-size: 0.9375rem;
   max-height: 9em;
   overflow: hidden;
+}
+/* Cartão da fila: a afirmação é o conteúdo principal; o post de origem é só contexto. */
+.bo-qclaim {
+  margin: 0 0 6px;
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.bo-qclaim .label {
+  display: block;
+  margin: 0 0 2px;
+  font-family: var(--sans);
+}
+.bo-qclaim a {
+  color: var(--ink);
+  text-decoration: none;
+}
+.bo-qclaim a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.bo-qclaim a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.bo-ctx {
+  margin: 0 0 12px;
+  padding: 0 0 0 10px;
+  border-left: 2px solid var(--line);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.bo-ctx-label {
+  font-size: 0.625rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin-right: 6px;
+}
+.bo-ctx mark {
+  color: var(--ink-2);
 }
 .bo-scores {
   display: flex;
@@ -490,4 +529,61 @@ mark {
   margin: 8px 0;
   user-select: all;
   word-break: break-all;
+}
+
+/* ---------- redes: resumo, envio por link, contas ---------- */
+
+.bo-tile.is-alert {
+  border-color: var(--live);
+}
+.bo-tile.is-alert .bo-tile-value,
+.bo-tile.is-alert .bo-tile-label {
+  color: var(--live);
+}
+.bo-submit-form .field,
+.bo-submit-form .btn-row {
+  min-width: 0;
+}
+@media (min-width: 900px) {
+  .bo-submit-form {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 12px 16px;
+    align-items: start;
+  }
+  .bo-f-text,
+  .bo-f-go {
+    grid-column: 1 / -1;
+  }
+}
+.bo-only-errors {
+  align-items: center;
+  margin: 0 0 12px;
+  width: fit-content;
+}
+.bo-only-errors input {
+  margin: 0;
+}
+/* Mesmas colunas em todas as tabelas de contas: Modo e Último poll ficam alinhados de pessoa para pessoa. */
+.bo-acct-table {
+  table-layout: fixed;
+  min-width: 680px;
+}
+.bo-acct-table .bo-col-acct {
+  width: 30%;
+}
+.bo-acct-table .bo-col-mode {
+  width: 190px;
+}
+.bo-acct-table .bo-col-poll {
+  width: 110px;
+}
+.bo-acct-table .bo-col-act {
+  width: 104px;
+}
+.bo-acct-table td {
+  overflow-wrap: anywhere;
+}
+.bo-acct-table td .select {
+  width: 100%;
 }

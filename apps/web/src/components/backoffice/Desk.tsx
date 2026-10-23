@@ -13,7 +13,7 @@ const POLL_MS = 5000;
 
 export function Desk({ id }: { id: number }) {
   return (
-    <Backoffice title={`Checagem #${id}`} kicker="Painel do editor">
+    <Backoffice title={`Checagem #${id}`} crumbs={[{ label: "Redação", href: "/editor/redacao" }]}>
       {(ctx) => <DeskInner id={id} {...ctx} />}
     </Backoffice>
   );
@@ -40,6 +40,9 @@ function normalize(f: EditableFields): EditableFields {
     sources: f.sources.filter((s) => s.title.trim() || s.url.trim()).map((s) => ({ title: s.title.trim(), url: s.url.trim() })),
   };
 }
+
+/** Etapas do fluxo na ordem em que a checagem avança (descartada fica fora). */
+const FLOW_STEPS = ["triage", "checking", "review", "published"] as const;
 
 type Pending = null | { kind: "return" | "discard" | "publish" };
 
@@ -127,6 +130,21 @@ function DeskInner({ id, api, me }: { id: number } & BackofficeCtx) {
     [api, id, adopt, toast],
   );
 
+  // A barra de fluxo quebra linha em telas estreitas: a coluna de ocorrências gruda logo abaixo dela.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const ready = !!detail && !!form;
+  useEffect(() => {
+    const bar = barRef.current;
+    const root = rootRef.current;
+    if (!ready || !bar || !root || typeof ResizeObserver === "undefined") return;
+    const sync = () => root.style.setProperty("--flow-h", `${bar.offsetHeight}px`);
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [ready]);
+
   if (missing) return <p className="empty">{missing} <Link href="/editor/redacao">Voltar à fila</Link></p>;
   if (!detail || !form) return <p className="muted">Carregando…</p>;
 
@@ -160,130 +178,48 @@ function DeskInner({ id, api, me }: { id: number } & BackofficeCtx) {
   }
 
   return (
-    <>
+    <div className="bo-desk-root" ref={rootRef}>
       {toastNode}
-      <div className="bo-desk-head">
-        <Link href="/editor/redacao" className="btn small">
-          ← Fila
-        </Link>
-        <span className="tag">{FACT_STATUS_LABELS[fc.status]}</span>
-        {fc.assignee && (
-          <span className="small">
-            Checando: <strong>{mine ? "você" : fc.assignee}</strong>
-          </span>
-        )}
-        {fc.reviewer && (
-          <span className="small">
-            Revisão: <strong>{fc.reviewer === me.name ? "você" : fc.reviewer}</strong>
-          </span>
-        )}
-        <span className="small muted">
-          Prioridade {Math.round(fc.priority)} · rev {fc.rev} · criada há {fmtAge(fc.created_at)}
-        </span>
-        {fc.status === "published" && fc.slug && (
-          <Link className="btn small" href={`/checagens/${fc.slug}`}>
-            Página pública
-          </Link>
-        )}
-      </div>
-
-      {conflict && (
-        <div className="conn-error bo-conflict" role="alert">
-          <strong>Outra pessoa salvou antes de você.</strong> Suas edições não foram enviadas e nada foi sobrescrito.
-          <span className="btn-row wrap">
-            <button className="btn small" onClick={() => adopt(conflict)}>
-              Carregar a versão atual (descarta o que você digitou)
-            </button>
-            <button
-              className="btn small"
-              onClick={() => {
-                setDetail(conflict);
-                setConflict(null);
-              }}
-            >
-              Manter o meu texto e continuar sobre a versão atual
-            </button>
-          </span>
-        </div>
-      )}
-
-      <div className="bo-desk">
-        {/* ------------------------------------------------------------ ocorrências */}
-        <section className="bo-col" aria-label="Ocorrências">
-          <h2 className="h3">
-            Ocorrências <span className="tab-count">{detail.occurrences.length}</span>
-          </h2>
-          <p className="claim bo-claim">
-            <span className="label">Afirmação</span>
-            {fc.claim}
-          </p>
-          {detail.person && (
-            <p className="person bo-person" style={{ ["--cand" as string]: detail.person.color ?? undefined }}>
-              <span className="swatch" aria-hidden="true" />
-              {detail.person.name}
-              {detail.person.party && <span className="muted"> · {detail.person.party}</span>}
-            </p>
+      <div className="bo-flow-bar" ref={barRef}>
+        <div className="bo-flow-main">
+          {fc.status === "discarded" ? (
+            <span className="tag bo-flow-discarded">{FACT_STATUS_LABELS.discarded}</span>
+          ) : (
+            <ol className="bo-flow-steps" aria-label="Etapas">
+              {FLOW_STEPS.map((s, i) => {
+                const at = FLOW_STEPS.indexOf(fc.status as (typeof FLOW_STEPS)[number]);
+                const state = i < at ? "done" : i === at ? "current" : "next";
+                return (
+                  <li key={s} className={`bo-flow-step is-${state}`} aria-current={state === "current" ? "step" : undefined}>
+                    {state === "done" && <span aria-hidden="true">✓ </span>}
+                    {FACT_STATUS_LABELS[s]}
+                    {state === "done" && <span className="bo-flow-sr"> (concluída)</span>}
+                  </li>
+                );
+              })}
+            </ol>
           )}
-          {detail.occurrences.length === 0 && <p className="empty">Sem ocorrências ligadas.</p>}
-          <ul className="cards">
-            {detail.occurrences.map((o) => (
-              <Occurrence key={o.id} o={o} />
-            ))}
-          </ul>
-        </section>
-
-        {/* ------------------------------------------------------------ editor */}
-        <section className="bo-col" aria-label="Editor">
-          <StatusNotice fc={fc} me={me} mine={mine} chief={chief} publishOk={publishOk} />
-
-          <div className="box bo-editor">
-            <h2 className="h3">Checagem</h2>
-            <fieldset className="bo-fieldset" disabled={!editable}>
-              <label className="field">
-                <span>Afirmação checada</span>
-                <textarea value={form.claim} onChange={(e) => setField("claim", e.target.value)} maxLength={LIMITS.claim} rows={2} />
-              </label>
-
-              <div className="field">
-                <span id="verdict-label">Veredito</span>
-                <div className="bo-verdicts" role="radiogroup" aria-labelledby="verdict-label">
-                  {VERDICT_ORDER.map((v) => (
-                    <label key={v} className={`bo-verdict-opt verdict v-${v}${form.verdict === v ? " is-on" : ""}`}>
-                      <input type="radio" name="verdict" checked={form.verdict === v} onChange={() => setField("verdict", v as Verdict)} />
-                      {VERDICT_LABEL[v]}
-                    </label>
-                  ))}
-                </div>
-                <small className="bo-legend">
-                  {VERDICT_ORDER.map((v) => (
-                    <span key={v}>
-                      <strong>{VERDICT_LABEL[v]}:</strong> {VERDICT_HELP[v]}{" "}
-                    </span>
-                  ))}
-                </small>
-              </div>
-
-              <label className="field">
-                <span>Título curto</span>
-                <input value={form.headline ?? ""} onChange={(e) => setField("headline", e.target.value)} maxLength={LIMITS.headline} />
-                <small>{(form.headline ?? "").length}/{LIMITS.headline}. Frase da conclusão, como o público vai ler.</small>
-              </label>
-              <label className="field">
-                <span>Explicação</span>
-                <textarea value={form.explanation ?? ""} onChange={(e) => setField("explanation", e.target.value)} maxLength={LIMITS.explanation} rows={8} />
-                <small>{(form.explanation ?? "").length}/{LIMITS.explanation}</small>
-              </label>
-              <label className="field">
-                <span>Tema</span>
-                <input value={form.topic ?? ""} onChange={(e) => setField("topic", e.target.value)} maxLength={LIMITS.topic} />
-              </label>
-
-              <SourcesEditor sources={form.sources} disabled={!editable} onChange={(s) => setField("sources", s)} />
-            </fieldset>
-
-            {fc.status === "checking" && canWork && gaps.length > 0 && <p className="hint">Para enviar à revisão faltam: {gaps.join(", ")}.</p>}
-
-            <div className="btn-row wrap bo-actions">
+          <div className="bo-flow-info">
+            {fc.assignee && (
+              <span className="small">
+                Checando: <strong>{mine ? "você" : fc.assignee}</strong>
+              </span>
+            )}
+            {fc.reviewer && (
+              <span className="small">
+                Revisão: <strong>{fc.reviewer === me.name ? "você" : fc.reviewer}</strong>
+              </span>
+            )}
+            <span className="small muted">
+              Prioridade {Math.round(fc.priority)} · rev {fc.rev} · criada há {fmtAge(fc.created_at)}
+            </span>
+            {fc.status === "published" && fc.slug && (
+              <Link className="btn small" href={`/checagens/${fc.slug}`}>
+                Página pública
+              </Link>
+            )}
+          </div>
+          <div className="btn-row wrap bo-flow-actions">
               {fc.status === "triage" && (
                 <>
                   <button className="btn primary" disabled={busy} onClick={async () => (await send("assign")) && toast("Você assumiu esta checagem.")}>
@@ -344,46 +280,61 @@ function DeskInner({ id, api, me }: { id: number } & BackofficeCtx) {
                   Reabrir
                 </button>
               )}
-            </div>
-
-            {fc.status === "published" && correcting && (
-              <div className="bo-correction">
-                <label className="field">
-                  <span>Nota pública da correção (obrigatória, aparece na página)</span>
-                  <textarea value={publicNote} onChange={(e) => setPublicNote(e.target.value)} maxLength={500} rows={3} />
-                  <small>
-                    {publicNote.length}/500. Mudar o veredito exige esta nota. {dirty ? "" : "Edite algum campo acima."}
-                  </small>
-                </label>
-                <div className="btn-row wrap">
-                  <button
-                    className="btn primary"
-                    disabled={busy || !dirty || !publicNote.trim() || gaps.length > 0}
-                    onClick={async () => {
-                      if (await send("correct", { note: publicNote.trim() }, true)) {
-                        setCorrecting(false);
-                        setPublicNote("");
-                        toast("Correção publicada.");
-                      }
-                    }}
-                  >
-                    Publicar correção
-                  </button>
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      setCorrecting(false);
-                      setPublicNote("");
-                      setForm(fieldsOf(detail));
-                    }}
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
+        </div>
+        <div className="bo-flow-note">
+          <StatusNotice fc={fc} me={me} mine={mine} chief={chief} publishOk={publishOk} />
+          {fc.status === "checking" && canWork && gaps.length > 0 && <p className="hint">Para enviar à revisão faltam: {gaps.join(", ")}.</p>}
+        </div>
+      </div>
 
+      {conflict && (
+        <div className="conn-error bo-conflict" role="alert">
+          <strong>Outra pessoa salvou antes de você.</strong> Suas edições não foram enviadas e nada foi sobrescrito.
+          <span className="btn-row wrap">
+            <button className="btn small" onClick={() => adopt(conflict)}>
+              Carregar a versão atual (descarta o que você digitou)
+            </button>
+            <button
+              className="btn small"
+              onClick={() => {
+                setDetail(conflict);
+                setConflict(null);
+              }}
+            >
+              Manter o meu texto e continuar sobre a versão atual
+            </button>
+          </span>
+        </div>
+      )}
+
+      <div className="bo-desk">
+        {/* ------------------------------------------------------------ ocorrências */}
+        <section className="bo-col" aria-label="Ocorrências">
+          <h2 className="h3">
+            Ocorrências <span className="tab-count">{detail.occurrences.length}</span>
+          </h2>
+          <p className="claim bo-claim">
+            <span className="label">Afirmação</span>
+            {fc.claim}
+          </p>
+          {detail.person && (
+            <p className="person bo-person" style={{ ["--cand" as string]: detail.person.color ?? undefined }}>
+              <span className="swatch" aria-hidden="true" />
+              {detail.person.name}
+              {detail.person.party && <span className="muted"> · {detail.person.party}</span>}
+            </p>
+          )}
+          {detail.occurrences.length === 0 && <p className="empty">Sem ocorrências ligadas.</p>}
+          <ul className="cards">
+            {detail.occurrences.map((o) => (
+              <Occurrence key={o.id} o={o} />
+            ))}
+          </ul>
+        </section>
+
+        {/* ------------------------------------------------------------ editor: rascunho da IA, checagem, nota */}
+        <section className="bo-col" aria-label="Editor">
           {/* ---------------------------------------------------------- IA */}
           <div className="box bo-ai-box">
             <h2 className="h3">Rascunho da IA</h2>
@@ -449,6 +400,89 @@ function DeskInner({ id, api, me }: { id: number } & BackofficeCtx) {
                 Rechecar com IA
               </button>
             </div>
+          </div>
+
+          <div className="box bo-editor">
+            <h2 className="h3">Checagem</h2>
+            <fieldset className="bo-fieldset" disabled={!editable}>
+              <label className="field">
+                <span>Afirmação checada</span>
+                <textarea value={form.claim} onChange={(e) => setField("claim", e.target.value)} maxLength={LIMITS.claim} rows={2} />
+              </label>
+
+              <div className="field">
+                <span id="verdict-label">Veredito</span>
+                <div className="bo-verdicts" role="radiogroup" aria-labelledby="verdict-label">
+                  {VERDICT_ORDER.map((v) => (
+                    <label key={v} className={`bo-verdict-opt verdict v-${v}${form.verdict === v ? " is-on" : ""}`}>
+                      <input type="radio" name="verdict" checked={form.verdict === v} onChange={() => setField("verdict", v as Verdict)} />
+                      {VERDICT_LABEL[v]}
+                    </label>
+                  ))}
+                </div>
+                <small className="bo-legend">
+                  {VERDICT_ORDER.map((v) => (
+                    <span key={v}>
+                      <strong>{VERDICT_LABEL[v]}:</strong> {VERDICT_HELP[v]}{" "}
+                    </span>
+                  ))}
+                </small>
+              </div>
+
+              <label className="field">
+                <span>Título curto</span>
+                <input value={form.headline ?? ""} onChange={(e) => setField("headline", e.target.value)} maxLength={LIMITS.headline} />
+                <small>{(form.headline ?? "").length}/{LIMITS.headline}. Frase da conclusão, como o público vai ler.</small>
+              </label>
+              <label className="field">
+                <span>Explicação</span>
+                <textarea value={form.explanation ?? ""} onChange={(e) => setField("explanation", e.target.value)} maxLength={LIMITS.explanation} rows={8} />
+                <small>{(form.explanation ?? "").length}/{LIMITS.explanation}</small>
+              </label>
+              <label className="field">
+                <span>Tema</span>
+                <input value={form.topic ?? ""} onChange={(e) => setField("topic", e.target.value)} maxLength={LIMITS.topic} />
+              </label>
+
+              <SourcesEditor sources={form.sources} disabled={!editable} onChange={(s) => setField("sources", s)} />
+            </fieldset>
+
+            {fc.status === "published" && correcting && (
+              <div className="bo-correction">
+                <label className="field">
+                  <span>Nota pública da correção (obrigatória, aparece na página)</span>
+                  <textarea value={publicNote} onChange={(e) => setPublicNote(e.target.value)} maxLength={500} rows={3} />
+                  <small>
+                    {publicNote.length}/500. Mudar o veredito exige esta nota. {dirty ? "" : "Edite algum campo acima."}
+                  </small>
+                </label>
+                <div className="btn-row wrap">
+                  <button
+                    className="btn primary"
+                    disabled={busy || !dirty || !publicNote.trim() || gaps.length > 0}
+                    onClick={async () => {
+                      if (await send("correct", { note: publicNote.trim() }, true)) {
+                        setCorrecting(false);
+                        setPublicNote("");
+                        toast("Correção publicada.");
+                      }
+                    }}
+                  >
+                    Publicar correção
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      setCorrecting(false);
+                      setPublicNote("");
+                      setForm(fieldsOf(detail));
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* ---------------------------------------------------------- nota interna */}
@@ -539,7 +573,7 @@ function DeskInner({ id, api, me }: { id: number } & BackofficeCtx) {
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 

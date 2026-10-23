@@ -28,7 +28,7 @@ import { EditorGate, type EditorApi } from "./EditorAuth";
 import type { PlayerHandle } from "./player";
 import { VideoPlayer } from "./VideoPlayer";
 import { PersonTag, StatusBadge, VerdictBadge } from "./Shared";
-import { ThemeToggle } from "./ThemeToggle";
+import { EditorShell, ADMIN_USER } from "./EditorShell";
 
 export function EditorDebate({ slug, initialDebate }: { slug: string; initialDebate: Debate }) {
   return <EditorGate>{(api, logout, token) => <Inner slug={slug} initialDebate={initialDebate} api={api} logout={logout} token={token} />}</EditorGate>;
@@ -44,6 +44,8 @@ function compareLabels(a: string, b: string): number {
   return sa - sb || la.localeCompare(lb) || a.localeCompare(b);
 }
 
+type LeftTab = "ao-vivo" | "video" | "config";
+const LEFT_TAB_KEY = "editor_left_tab";
 type Toast = { msg: string; kind: "ok" | "err" } | null;
 const HEARTBEAT_OK_S = 15;
 /** O áudio do worker chega alguns segundos atrás da ponta ao vivo do player. */
@@ -63,6 +65,33 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
   const [playerPos, setPlayerPos] = useState(0);
   // Segmento selecionado para os atalhos. null = acompanha o mais recente.
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  // Aba da coluna esquerda; lembrada neste navegador.
+  const [leftTab, setLeftTab] = useState<LeftTab>("ao-vivo");
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem(LEFT_TAB_KEY);
+      if (v === "ao-vivo" || v === "video" || v === "config") setLeftTab(v);
+    } catch {}
+  }, []);
+  function pickLeftTab(t: LeftTab) {
+    setLeftTab(t);
+    try {
+      localStorage.setItem(LEFT_TAB_KEY, t);
+    } catch {}
+  }
+  // A altura da barra de operação (que quebra linha em telas estreitas) dita onde as colunas grudam.
+  const editorRef = useRef<HTMLDivElement>(null);
+  const opBarRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = opBarRef.current;
+    const root = editorRef.current;
+    if (!bar || !root || typeof ResizeObserver === "undefined") return;
+    const sync = () => root.style.setProperty("--op-h", `${bar.offsetHeight}px`);
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, []);
 
   const say = (msg: string, kind: "ok" | "err" = "ok") => {
     setToast({ msg, kind });
@@ -272,209 +301,241 @@ function Inner({ slug, initialDebate, api, logout, token }: { slug: string; init
   const canStart = debate.status === "idle" || debate.status === "ended";
   const canStop = debate.status === "live";
 
+  const leftPanels: { id: LeftTab; label: string }[] = [
+    { id: "ao-vivo", label: "Ao vivo" },
+    { id: "video", label: "Vídeo" },
+    { id: "config", label: "Configurações" },
+  ];
+
   return (
-    <div className="page editor">
-      <header className="masthead">
-        <div className="masthead-top">
-          <Link className="kicker" href="/editor">
-            ← Painel do editor
-          </Link>
-          <span className="row-gap">
-            <Link href={`/d/${slug}`} className="btn small">
-              Página pública
-            </Link>
-            <ThemeToggle />
-            <button className="btn small" onClick={logout}>
-              Sair
+    <EditorShell
+      user={ADMIN_USER}
+      onLogout={logout}
+      title={debate.title}
+      crumbs={[{ label: "Debates", href: "/editor" }]}
+      meta={<StatusBadge status={debate.status} />}
+      actions={
+        <Link href={`/d/${slug}`} className="btn small" target="_blank" rel="noopener">
+          Página pública ↗
+        </Link>
+      }
+    >
+      <div className="editor" ref={editorRef}>
+        <div aria-live="polite" className="toast-region">
+          {toast && <div className={`toast ${toast.kind}`}>{toast.msg}</div>}
+        </div>
+        {error && <p className="conn-error">{error}</p>}
+
+        {/* Operação: fica visível ao rolar */}
+        <div className="op-bar" ref={opBarRef} role="region" aria-label="Operação">
+          <span className={`hb ${workerOk ? "ok" : "bad"}`}>
+            <span className="hb-dot" aria-hidden="true" />
+            {heartbeatAge == null
+              ? "Worker nunca respondeu"
+              : workerOk
+                ? `Worker ativo (há ${Math.round(heartbeatAge)} s)`
+                : `Worker sem sinal há ${formatAge(heartbeatAge)}`}
+          </span>
+          <span className="op-audio">
+            Áudio {fmtTime(debate.live_audio_ms / 1000)} · vídeo {fmtTime(videoSeconds(debate.live_audio_ms, debate))}
+          </span>
+          {debate.status === "stopping" && <span className="op-note">Aguardando o worker encerrar…</span>}
+          <span className="op-live" aria-live="polite">
+            <span className="op-live-k">Falando</span>
+            {debate.live_speaker ? (
+              <>
+                <span className="label-chip">{debate.live_speaker}</span>
+                <span aria-hidden="true">→</span>
+                <PersonTag name={personName(liveWho, debate.candidates) ?? "não mapeado"} color={personColor(liveWho, debate.candidates)} />
+              </>
+            ) : (
+              <span className="muted">ninguém detectado</span>
+            )}
+          </span>
+          <span className="op-actions">
+            <button
+              className="btn primary"
+              disabled={!canStart}
+              onClick={() => patchDebate({ status: "live" }, "Debate iniciado. O worker assume em instantes.")}
+            >
+              Iniciar
+            </button>
+            <button
+              className="btn danger"
+              disabled={!canStop}
+              onClick={() => {
+                if (confirm("Parar a captura e encerrar este debate?")) void patchDebate({ status: "stopping" }, "Encerrando…");
+              }}
+            >
+              Parar
             </button>
           </span>
         </div>
-        <h1 className="title">{debate.title}</h1>
-      </header>
 
-      <div aria-live="polite" className="toast-region">
-        {toast && <div className={`toast ${toast.kind}`}>{toast.msg}</div>}
-      </div>
-      {error && <p className="conn-error">{error}</p>}
-
-      <div className="editor-grid">
-        <div className="editor-col">
-          {/* Operação */}
-          <section className="box">
-            <h2 className="h3">Operação</h2>
-            <div className="op-row">
-              <StatusBadge status={debate.status} />
-              <span className={`hb ${workerOk ? "ok" : "bad"}`}>
-                <span className="hb-dot" aria-hidden="true" />
-                {heartbeatAge == null
-                  ? "Worker nunca respondeu"
-                  : workerOk
-                    ? `Worker ativo (há ${Math.round(heartbeatAge)} s)`
-                    : `Worker sem sinal há ${formatAge(heartbeatAge)}`}
-              </span>
+        <div className="editor-grid">
+          <div className="editor-col editor-left">
+            {/* Os três painéis ficam sempre montados (só `hidden`): o player e o formulário não podem perder estado ao trocar de aba. */}
+            <div className="tabbar left-tabs" role="tablist" aria-label="Controles do debate">
+              {leftPanels.map((t) => (
+                <button
+                  key={t.id}
+                  id={`lt-${t.id}`}
+                  role="tab"
+                  aria-selected={leftTab === t.id}
+                  aria-controls={`lp-${t.id}`}
+                  className="tab"
+                  onClick={() => pickLeftTab(t.id)}
+                >
+                  {t.label}
+                  {t.id === "video" && calibrating && (
+                    <span className="tab-dot" role="img" aria-label="calibração em andamento" />
+                  )}
+                </button>
+              ))}
             </div>
-            <div className="btn-row">
-              <button
-                className="btn primary"
-                disabled={!canStart}
-                onClick={() => patchDebate({ status: "live" }, "Debate iniciado. O worker assume em instantes.")}
-              >
-                Iniciar
-              </button>
-              <button
-                className="btn danger"
-                disabled={!canStop}
-                onClick={() => {
-                  if (confirm("Parar a captura e encerrar este debate?")) void patchDebate({ status: "stopping" }, "Encerrando…");
-                }}
-              >
-                Parar
-              </button>
+
+            <div id="lp-ao-vivo" role="tabpanel" aria-labelledby="lt-ao-vivo" className="left-panel" hidden={leftTab !== "ao-vivo"}>
+              {/* Pergunta atual (v2) */}
+              <QuestionBox slug={slug} api={api} now={now} serverNow={serverNow} onSay={say} />
+
+              {/* Falantes */}
+              <section className="box">
+                <h2 className="h3">Falando agora</h2>
+                <div className="btn-row wrap">
+                  {debate.candidates.map((c, i) => (
+                    <button key={c.id} className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current(String(i + 1), true)}>
+                      <kbd>⇧{i + 1}</kbd> {c.name}
+                    </button>
+                  ))}
+                  <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("m", true)}>
+                    <kbd>⇧M</kbd> Mediador
+                  </button>
+                  <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("j", true)}>
+                    <kbd>⇧J</kbd> Jornalista
+                  </button>
+                  <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("e", true)}>
+                    <kbd>⇧E</kbd> Eleitor
+                  </button>
+                  <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("o", true)}>
+                    <kbd>⇧O</kbd> Outro
+                  </button>
+                </div>
+                <p className="hint">Estes botões (e Shift + tecla) mapeiam o rótulo inteiro que está falando agora. Para corrigir uma fala só, use as teclas sem Shift na lista de segmentos.</p>
+
+                <h3 className="h4">Rótulos → pessoa</h3>
+                {labels.length === 0 ? (
+                  <p className="muted">Nenhum rótulo ainda.</p>
+                ) : (
+                  <table className="map-table">
+                    <tbody>
+                      {labels.map((l) => {
+                        const entry = mapEntries.find((e) => e.label === l);
+                        return (
+                          <tr key={l}>
+                            <th scope="row">{l}</th>
+                            <td>
+                              <PersonSelect
+                                label={`Pessoa do rótulo ${l}`}
+                                value={entry?.person ?? ""}
+                                candidates={debate.candidates}
+                                emptyLabel="Não mapeado"
+                                onChange={(p) => p && mapSpeaker(l, p)}
+                              />
+                            </td>
+                            <td className="muted small">{entry ? (entry.source === "editor" ? "editor" : "IA") : ""}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </section>
             </div>
-            {debate.status === "stopping" && <p className="hint">Aguardando o worker encerrar…</p>}
-            <p className="hint">
-              Áudio capturado: {fmtTime(debate.live_audio_ms / 1000)} · posição no vídeo {fmtTime(videoSeconds(debate.live_audio_ms, debate))}
-            </p>
-          </section>
 
-          {/* Pergunta atual (v2) */}
-          <QuestionBox slug={slug} api={api} now={now} serverNow={serverNow} onSay={say} />
+            {/* O player não pode sair do layout (display:none faz o YouTube parar e quebra a calibração pela ponta ao vivo): fora da aba, vai para fora da tela. */}
+            <div
+              id="lp-video"
+              role="tabpanel"
+              aria-labelledby="lt-video"
+              className={`left-panel ${leftTab === "video" ? "" : "is-offstage"}`}
+              inert={leftTab !== "video"}
+              aria-hidden={leftTab !== "video" || undefined}
+            >
+              {/* Player e offset */}
+              <section className="box">
+                <h2 className="h3">Calibração do vídeo</h2>
+                <VideoPlayer debate={debate} ref={player} />
+                <p className="hint">
+                  Posição do player: <strong>{fmtTime(playerPos)}</strong> · offset atual: <strong>{debate.offset_s.toLocaleString("pt-BR")} s</strong>
+                </p>
+                <div className="btn-row wrap">
+                  {[-5, -1, 1, 5].map((d) => (
+                    <button key={d} className="btn small" onClick={() => patchDebate({ offset_s: debate.offset_s + d }, `Offset ${d > 0 ? "+" : "−"}${Math.abs(d)} s`)}>
+                      {d > 0 ? `+${d}` : `−${Math.abs(d)}`} s
+                    </button>
+                  ))}
+                  <OffsetInput value={debate.offset_s} onApply={(v) => patchDebate({ offset_s: v }, "Offset atualizado.")} />
+                </div>
+                <div className="btn-row">
+                  <button className={`btn ${calibrating ? "primary" : ""}`} onClick={() => setCalibrating((v) => !v)} aria-pressed={calibrating}>
+                    {calibrating ? "Cancelar calibração" : "Calibrar aqui"}
+                  </button>
+                  <button className="btn" onClick={() => void calibrateLiveEdge()} title="Live: alinha os tempos com a ponta ao vivo do player">
+                    Calibrar pela ponta ao vivo
+                  </button>
+                </div>
+                <p className="hint">
+                  {calibrating
+                    ? "Pause o vídeo no momento exato da frase que você está ouvindo e clique nessa frase na lista de segmentos."
+                    : "Live: dê play no vídeo; o offset é calibrado sozinho pela ponta ao vivo (ou use o botão). Ajuste fino: pause numa frase conhecida, ative “Calibrar aqui” e clique na mesma frase na lista."}
+                </p>
+              </section>
+            </div>
 
-          {/* Falante agora */}
-          <section className="box">
-            <h2 className="h3">Falando agora</h2>
-            <p className="now-speaker" aria-live="polite">
-              {debate.live_speaker ? (
-                <>
-                  <span className="label-chip">Rótulo {debate.live_speaker}</span>
-                  <span aria-hidden="true">→</span>{" "}
-                  <PersonTag name={personName(liveWho, debate.candidates) ?? "não mapeado"} color={personColor(liveWho, debate.candidates)} />
-                </>
+            <div id="lp-config" role="tabpanel" aria-labelledby="lt-config" className="left-panel" hidden={leftTab !== "config"}>
+              {debateFull ? (
+                <SettingsForm debate={debate} onSave={(b, msg) => patchDebate(b, msg ?? "Configurações salvas.")} />
               ) : (
-                <span className="muted">Nenhum falante detectado.</span>
+                <section className="box">
+                  <h2 className="h3">Configurações</h2>
+                  <p className="muted">Carregando…</p>
+                </section>
               )}
-            </p>
-            <div className="btn-row wrap">
-              {debate.candidates.map((c, i) => (
-                <button key={c.id} className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current(String(i + 1), true)}>
-                  <kbd>⇧{i + 1}</kbd> {c.name}
-                </button>
-              ))}
-              <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("m", true)}>
-                <kbd>⇧M</kbd> Mediador
-              </button>
-              <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("j", true)}>
-                <kbd>⇧J</kbd> Jornalista
-              </button>
-              <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("e", true)}>
-                <kbd>⇧E</kbd> Eleitor
-              </button>
-              <button className="btn" disabled={!debate.live_speaker} onClick={() => shortcutRef.current("o", true)}>
-                <kbd>⇧O</kbd> Outro
-              </button>
             </div>
-            <p className="hint">Estes botões (e Shift + tecla) mapeiam o rótulo inteiro que está falando agora. Para corrigir uma fala só, use as teclas sem Shift na lista de segmentos.</p>
-
-            <h3 className="h4">Rótulos → pessoa</h3>
-            {labels.length === 0 ? (
-              <p className="muted">Nenhum rótulo ainda.</p>
-            ) : (
-              <table className="map-table">
-                <tbody>
-                  {labels.map((l) => {
-                    const entry = mapEntries.find((e) => e.label === l);
-                    return (
-                      <tr key={l}>
-                        <th scope="row">{l}</th>
-                        <td>
-                          <PersonSelect
-                            label={`Pessoa do rótulo ${l}`}
-                            value={entry?.person ?? ""}
-                            candidates={debate.candidates}
-                            emptyLabel="Não mapeado"
-                            onChange={(p) => p && mapSpeaker(l, p)}
-                          />
-                        </td>
-                        <td className="muted small">{entry ? (entry.source === "editor" ? "editor" : "IA") : ""}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </section>
-
-          {/* Player e offset */}
-          <section className="box">
-            <h2 className="h3">Calibração do vídeo</h2>
-            <VideoPlayer debate={debate} ref={player} />
-            <p className="hint">
-              Posição do player: <strong>{fmtTime(playerPos)}</strong> · offset atual: <strong>{debate.offset_s.toLocaleString("pt-BR")} s</strong>
-            </p>
-            <div className="btn-row wrap">
-              {[-5, -1, 1, 5].map((d) => (
-                <button key={d} className="btn small" onClick={() => patchDebate({ offset_s: debate.offset_s + d }, `Offset ${d > 0 ? "+" : "−"}${Math.abs(d)} s`)}>
-                  {d > 0 ? `+${d}` : `−${Math.abs(d)}`} s
-                </button>
-              ))}
-              <OffsetInput value={debate.offset_s} onApply={(v) => patchDebate({ offset_s: v }, "Offset atualizado.")} />
-            </div>
-            <div className="btn-row">
-              <button className={`btn ${calibrating ? "primary" : ""}`} onClick={() => setCalibrating((v) => !v)} aria-pressed={calibrating}>
-                {calibrating ? "Cancelar calibração" : "Calibrar aqui"}
-              </button>
-              <button className="btn" onClick={() => void calibrateLiveEdge()} title="Live: alinha os tempos com a ponta ao vivo do player">
-                Calibrar pela ponta ao vivo
-              </button>
-            </div>
-            <p className="hint">
-              {calibrating
-                ? "Pause o vídeo no momento exato da frase que você está ouvindo e clique nessa frase na lista de segmentos."
-                : "Live: dê play no vídeo; o offset é calibrado sozinho pela ponta ao vivo (ou use o botão). Ajuste fino: pause numa frase conhecida, ative “Calibrar aqui” e clique na mesma frase na lista."}
-            </p>
-          </section>
-
-          {debateFull ? (
-            <SettingsForm debate={debate} onSave={(b, msg) => patchDebate(b, msg ?? "Configurações salvas.")} />
-          ) : (
-            <section className="box">
-              <h2 className="h3">Configurações</h2>
-              <p className="muted">Carregando…</p>
-            </section>
-          )}
-        </div>
-
-        <div className="editor-col wide">
-          <div className="tabbar" role="tablist">
-            <button role="tab" aria-selected={listTab === "segmentos"} className="tab" onClick={() => setListTab("segmentos")}>
-              Segmentos <span className="tab-count">{segments.length}</span>
-            </button>
-            <button role="tab" aria-selected={listTab === "checagens"} className="tab" onClick={() => setListTab("checagens")}>
-              Checagens <span className="tab-count">{claims.length}</span>
-            </button>
           </div>
 
-          {listTab === "segmentos" ? (
-            <SegmentList
-              segments={recentSegments}
-              debate={debate}
-              speakerMaps={speakerMaps}
-              selectedId={selectedId ?? recentSegments[0]?.id ?? null}
-              following={selectedId === null}
-              onSelect={setSelectedId}
-              calibrating={calibrating}
-              onCalibrate={calibrateWith}
-              onOverride={overrideSegment}
-              canReanalyze={debate.status === "live"}
-              segsWithClaims={segsWithClaims}
-              onReanalyze={reanalyzeSegment}
-            />
-          ) : (
-            <ClaimEditList claims={recentClaims} segments={segments} debate={debate} speakerMaps={speakerMaps} onPatch={patchClaim} />
-          )}
+          <div className="editor-col wide">
+            <div className="tabbar" role="tablist">
+              <button role="tab" aria-selected={listTab === "segmentos"} className="tab" onClick={() => setListTab("segmentos")}>
+                Segmentos <span className="tab-count">{segments.length}</span>
+              </button>
+              <button role="tab" aria-selected={listTab === "checagens"} className="tab" onClick={() => setListTab("checagens")}>
+                Checagens <span className="tab-count">{claims.length}</span>
+              </button>
+            </div>
+
+            {listTab === "segmentos" ? (
+              <SegmentList
+                segments={recentSegments}
+                debate={debate}
+                speakerMaps={speakerMaps}
+                selectedId={selectedId ?? recentSegments[0]?.id ?? null}
+                following={selectedId === null}
+                onSelect={setSelectedId}
+                calibrating={calibrating}
+                onCalibrate={calibrateWith}
+                onOverride={overrideSegment}
+                canReanalyze={debate.status === "live"}
+                segsWithClaims={segsWithClaims}
+                onReanalyze={reanalyzeSegment}
+              />
+            ) : (
+              <ClaimEditList claims={recentClaims} segments={segments} debate={debate} speakerMaps={speakerMaps} onPatch={patchClaim} />
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </EditorShell>
   );
 }
 
@@ -858,10 +919,41 @@ function SegmentList({
   return (
     <>
       <p className="sel-hint">
-        Fala selecionada{following ? " (acompanha a mais recente)" : ""}: <kbd>↑</kbd>/<kbd>↓</kbd> muda · <kbd>1</kbd>–<kbd>{Math.max(1, debate.candidates.length)}</kbd>{" "}
-        candidatos · <kbd>M</kbd> mediador · <kbd>J</kbd> jornalista · <kbd>E</kbd> eleitor · <kbd>O</kbd> outro · <kbd>I</kbd> intervalo (some do site) · <kbd>0</kbd>/<kbd>⌫</kbd> volta ao automático · <kbd>Esc</kbd> segue a mais recente ·{" "}
-        <kbd>⇧</kbd>+tecla mapeia o rótulo inteiro que está falando.
+        Fala selecionada{following ? " (acompanha a mais recente)" : ""} · <kbd>↑</kbd>/<kbd>↓</kbd> muda · <kbd>Esc</kbd> segue a mais recente
       </p>
+      <details className="kbd-help">
+        <summary>Atalhos</summary>
+        <dl>
+          <dt>
+            <kbd>1</kbd>–<kbd>{Math.max(1, debate.candidates.length)}</kbd>
+          </dt>
+          <dd>Candidato correspondente na fala selecionada</dd>
+          <dt>
+            <kbd>M</kbd> <kbd>J</kbd> <kbd>E</kbd> <kbd>O</kbd>
+          </dt>
+          <dd>Mediador, jornalista, eleitor, outro</dd>
+          <dt>
+            <kbd>I</kbd>
+          </dt>
+          <dd>Intervalo (some do site)</dd>
+          <dt>
+            <kbd>0</kbd> / <kbd>⌫</kbd>
+          </dt>
+          <dd>Volta ao automático</dd>
+          <dt>
+            <kbd>↑</kbd> / <kbd>↓</kbd>
+          </dt>
+          <dd>Muda a fala selecionada</dd>
+          <dt>
+            <kbd>Esc</kbd>
+          </dt>
+          <dd>Segue a mais recente</dd>
+          <dt>
+            <kbd>⇧</kbd> + tecla
+          </dt>
+          <dd>Mapeia o rótulo inteiro que está falando (não a fala só)</dd>
+        </dl>
+      </details>
       <ol className={`cards ${calibrating ? "calibrating" : ""}`}>
         {segments.slice(0, shown).map((seg) => {
           const who = resolveSpeaker(seg, speakerMaps);

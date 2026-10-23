@@ -1,0 +1,136 @@
+/* Home de Debates (/editor): formulário de criação e lista de debates. Prefixo eh-. */
+
+.eh-box {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 16px 18px 18px;
+  margin: 0 0 24px;
+}
+.eh-box-title {
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  margin: 0 0 12px;
+}
+.eh-group {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0;
+  padding: 10px 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.eh-group legend {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  padding: 0 8px 0 0;
+}
+.eh-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+}
+@media (max-width: 720px) {
+  .eh-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.eh-advanced {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.eh-advanced summary {
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.eh-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 10px;
+}
+.eh-form-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.eh-section {
+  margin: 0 0 28px;
+}
+.eh-kicker {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  margin: 0 0 8px;
+}
+.eh-kicker-live {
+  color: var(--live);
+}
+.eh-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--ink);
+}
+.eh-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  padding: 14px 4px;
+  border-bottom: 1px solid var(--line-strong);
+}
+.eh-row:hover {
+  background: var(--surface-2);
+}
+.eh-row-main {
+  min-width: 0;
+  flex: 1 1 280px;
+}
+.eh-row-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.eh-row-title {
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--ink);
+  text-underline-offset: 0.2em;
+}
+.eh-row-title:hover {
+  text-decoration: underline;
+}
+.eh-row-sub {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  color: var(--ink-3);
+}
+.eh-slug {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+.eh-row-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

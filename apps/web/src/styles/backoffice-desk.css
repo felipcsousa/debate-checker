@@ -1,0 +1,117 @@
+/* ==========================================================================
+   Mesa de checagem: barra de fluxo (etapas + ações) e coluna de ocorrências
+   que acompanha a rolagem. Prefixos bo-flow- e bo-desk-.
+   ========================================================================== */
+
+.bo-flow-bar {
+  position: sticky;
+  top: 52px; /* logo abaixo da barra do shell (.es-bar) */
+  z-index: 30;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bo-flow-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+.bo-flow-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0;
+  font-family: var(--sans);
+  font-size: 0.8125rem;
+}
+.bo-flow-step {
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.bo-flow-step + .bo-flow-step::before {
+  content: "›";
+  margin: 0 8px;
+  color: var(--ink-3);
+  font-weight: 400;
+}
+.bo-flow-step.is-done {
+  color: var(--ink-2);
+}
+.bo-flow-step.is-current {
+  color: var(--accent);
+  font-weight: 700;
+}
+.bo-flow-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.bo-flow-discarded {
+  color: var(--v-falso-fg);
+  border-color: var(--v-falso-fg);
+  font-weight: 700;
+}
+.bo-flow-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  min-width: 0;
+}
+.bo-flow-actions {
+  margin: 0 0 0 auto;
+  justify-content: flex-end;
+}
+.bo-flow-note:empty {
+  display: none;
+}
+.bo-flow-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bo-flow-note > p {
+  margin: 0;
+}
+
+@media (min-width: 980px) {
+  .bo-desk-root {
+    --flow-h: 56px; /* valor inicial; o ResizeObserver mede a barra real */
+  }
+  .bo-desk > .bo-col:first-child {
+    position: sticky;
+    top: calc(52px + var(--flow-h) + 14px);
+    max-height: calc(100vh - 52px - var(--flow-h) - 28px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 720px) {
+  .bo-flow-bar {
+    position: static;
+  }
+  .bo-flow-actions {
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+}
+
+/* Tab não deixa o campo com foco escondido atrás da barra do shell + barra de fluxo. */
+@media (min-width: 721px) {
+  html:has(.bo-desk-root) {
+    /* --flow-h mora no .bo-desk-root, não no html: aqui vale uma folga fixa para a barra de fluxo. */
+    scroll-padding-top: 160px;
+  }
+}

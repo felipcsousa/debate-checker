@@ -972,22 +972,164 @@ input[type="color"] {
 
 @media (min-width: 980px) {
   .editor-grid {
-    grid-template-columns: minmax(360px, 440px) minmax(0, 1fr);
+    grid-template-columns: 420px minmax(0, 1fr);
     gap: 24px;
     align-items: start;
   }
+  /* A coluna de controles gruda abaixo da barra do shell (52px) e da barra de operação. */
   .editor-col:not(.wide) {
     position: sticky;
-    top: 12px;
-    max-height: calc(100dvh - 24px);
+    top: calc(52px + var(--op-h, 56px) + 12px);
+    max-height: calc(100dvh - 52px - var(--op-h, 56px) - 24px);
     overflow-y: auto;
   }
+}
+/* Abas da lista de segmentos grudam abaixo do shell e da barra de operação. */
+.editor .tabbar {
+  top: calc(52px + var(--op-h, 56px));
+}
+@media (max-width: 720px) {
+  /* .es-bar e .op-bar deixam de ser fixas aqui. */
   .editor .tabbar {
     top: 0;
   }
 }
-.editor .tabbar {
+
+/* ---------- barra de operação ---------- */
+.op-bar {
+  position: sticky;
+  top: 52px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-bottom: 14px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow);
+}
+.op-audio {
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.op-note {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.op-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.op-live-k {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.op-live .label-chip {
+  font-size: 0.8125rem;
+  padding: 1px 8px;
+}
+.op-actions {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  /* Acompanha a .es-bar, que deixa de ser fixa nesta largura. */
+  .op-bar {
+    position: static;
+  }
+}
+@media (max-width: 640px) {
+  /* celular: worker + botões na mesma linha, "falando" embaixo; o áudio capturado some */
+  .op-bar {
+    gap: 6px 12px;
+    padding: 6px 10px;
+    margin-bottom: 10px;
+  }
+  .op-audio {
+    display: none;
+  }
+  .op-actions {
+    order: 1;
+  }
+  .op-live,
+  .op-note {
+    order: 2;
+    flex-basis: 100%;
+  }
+}
+
+/* ---------- abas da coluna esquerda ---------- */
+.left-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.left-panel[hidden] {
+  display: none;
+}
+.left-panel.is-offstage {
+  position: absolute;
+  left: -100000px;
   top: 0;
+  width: 400px;
+}
+.editor .tabbar.left-tabs {
+  position: static;
+  padding-top: 0;
+}
+@media (min-width: 980px) {
+  /* dentro da coluna que rola: as abas ficam no topo dela */
+  .editor .tabbar.left-tabs {
+    position: sticky;
+    top: 0;
+  }
+}
+.tab-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* ---------- atalhos ---------- */
+.kbd-help {
+  margin: 6px 0 10px;
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+}
+.kbd-help summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--ink);
+  display: inline-block;
+}
+.kbd-help dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.kbd-help dt {
+  white-space: nowrap;
+}
+.kbd-help dd {
+  margin: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

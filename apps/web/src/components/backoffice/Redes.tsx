@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { AUTO_PLATFORMS, PLATFORMS, PLATFORM_LABELS, type Platform } from "@debate/shared";
 import { slugify } from "@/lib/format";
 import { Backoffice, type BackofficeCtx } from "./Backoffice";
@@ -46,11 +46,17 @@ interface PostRow {
 
 export function Redes() {
   return (
-    <Backoffice title="Redes e coleta" kicker="Painel do editor">
+    <Backoffice title="Redes e coleta">
       {(ctx) => <RedesInner {...ctx} />}
     </Backoffice>
   );
 }
+
+/**
+ * Conta ativa em modo automático com último erro registrado: é o que o resumo conta e o filtro "Só com erro" usa.
+ * Conta manual não passa pelo poll e o last_error dela é resto de antes da pausa.
+ */
+const hasError = (a: Account) => a.active && a.mode === "auto" && !!a.last_error?.trim();
 
 const POST_STATUS: Record<string, string> = {
   new: "na fila",
@@ -66,6 +72,7 @@ function RedesInner({ api }: BackofficeCtx) {
   const [people, setPeople] = useState<PersonRow[] | null>(null);
   const [posts, setPosts] = useState<PostRow[] | null>(null);
   const [postStatus, setPostStatus] = useState("");
+  const [onlyErrors, setOnlyErrors] = useState(false);
   const [toastNode, toast] = useToast();
 
   const loadPeople = useCallback(async () => {
@@ -86,18 +93,40 @@ function RedesInner({ api }: BackofficeCtx) {
   }, [loadPosts]);
 
   const activePeople = (people ?? []).filter((p) => p.active);
+  const liveAccounts = activePeople.flatMap((p) => p.accounts.filter((a) => a.active));
+  const summary = {
+    people: activePeople.length,
+    accounts: liveAccounts.length,
+    auto: liveAccounts.filter((a) => a.mode === "auto").length,
+    errors: liveAccounts.filter(hasError).length,
+  };
+  // Com o filtro, as mesmas pessoas que o resumo conta (só ativas).
+  const visiblePeople = onlyErrors ? activePeople.filter((p) => p.accounts.some(hasError)) : people ?? [];
 
   return (
     <>
       {toastNode}
+      <section className="bo-stats" aria-label="Resumo das redes">
+        <Tile label="Pessoas" value={people ? summary.people : "–"} sub="ativas" />
+        <Tile label="Contas" value={people ? summary.accounts : "–"} sub="ativas" />
+        <Tile label="Em modo automático" value={people ? summary.auto : "–"} sub={people ? `${summary.accounts - summary.auto} manual (por link)` : undefined} />
+        <Tile label="Com erro" value={people ? summary.errors : "–"} sub="último poll falhou" alert={summary.errors > 0} />
+      </section>
       <SubmitLink api={api} people={activePeople} onDone={(m) => (toast(m), void loadPosts())} onError={(m) => toast(m, "err")} />
 
       <section className="section">
         <h2 className="h2">Pessoas e contas</h2>
         <NewPerson api={api} onDone={() => (toast("Pessoa criada."), void loadPeople())} onError={(m) => toast(m, "err")} />
+        {people && people.length > 0 && (
+          <label className="check bo-only-errors">
+            <input type="checkbox" checked={onlyErrors} onChange={(e) => setOnlyErrors(e.target.checked)} />
+            Só com erro
+          </label>
+        )}
         {people && people.length === 0 && <p className="empty">Nenhuma pessoa cadastrada.</p>}
+        {people && people.length > 0 && visiblePeople.length === 0 && <p className="empty">Nenhuma pessoa com conta em erro.</p>}
         <ul className="cards">
-          {(people ?? []).map((p) => (
+          {visiblePeople.map((p) => (
             <PersonCard key={p.id} p={p} api={api} reload={loadPeople} toast={toast} />
           ))}
         </ul>
@@ -170,6 +199,16 @@ function RedesInner({ api }: BackofficeCtx) {
   );
 }
 
+function Tile({ label, value, sub, alert }: { label: string; value: ReactNode; sub?: string; alert?: boolean }) {
+  return (
+    <div className={`bo-tile${alert ? " is-alert" : ""}`}>
+      <span className="bo-tile-label">{label}</span>
+      <strong className="bo-tile-value">{value}</strong>
+      {sub && <span className="bo-tile-sub">{sub}</span>}
+    </div>
+  );
+}
+
 function SubmitLink({ api, people, onDone, onError }: { api: BackofficeCtx["api"]; people: PersonRow[]; onDone: (m: string) => void; onError: (m: string) => void }) {
   const [url, setUrl] = useState("");
   const [person, setPerson] = useState("");
@@ -192,12 +231,12 @@ function SubmitLink({ api, people, onDone, onError }: { api: BackofficeCtx["api"
   return (
     <section className="box bo-submit">
       <h2 className="h3">Enviar post por link</h2>
-      <form className="form" onSubmit={submit}>
-        <label className="field">
+      <form className="form bo-submit-form" onSubmit={submit}>
+        <label className="field bo-f-url">
           <span>Link do post</span>
           <input type="url" required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
         </label>
-        <label className="field">
+        <label className="field bo-f-who">
           <span>Quem publicou</span>
           <select className="select" required value={person} onChange={(e) => setPerson(e.target.value)}>
             <option value="">Escolha…</option>
@@ -208,12 +247,12 @@ function SubmitLink({ api, people, onDone, onError }: { api: BackofficeCtx["api"
             ))}
           </select>
         </label>
-        <label className="field">
+        <label className="field bo-f-text">
           <span>Texto do post (opcional)</span>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={20000} />
+          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={20000} />
           <small>Cole aqui o texto ou a legenda quando a plataforma bloquear a leitura automática.</small>
         </label>
-        <div className="btn-row">
+        <div className="btn-row bo-f-go">
           <button className="btn primary" disabled={busy || !url || !person}>
             {busy ? "Enviando…" : "Enviar para a coleta"}
           </button>
@@ -300,6 +339,7 @@ function NewPerson({ api, onDone, onError }: { api: BackofficeCtx["api"]; onDone
 
 function PersonCard({ p, api, reload, toast }: { p: PersonRow; api: BackofficeCtx["api"]; reload: () => Promise<void>; toast: (m: string, k?: "ok" | "err") => void }) {
   const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState(p.accounts.length === 0); // sem contas: a linha de adicionar já nasce aberta
   const [f, setF] = useState({ name: p.name, party: p.party ?? "", role: p.role ?? "", color: p.color ?? "#2b6cb0", photo_url: p.photo_url ?? "" });
 
   async function patchPerson(body: Record<string, unknown>, ok: string) {
@@ -327,6 +367,9 @@ function PersonCard({ p, api, reload, toast }: { p: PersonRow; api: BackofficeCt
           {!p.active && <span className="tag">inativa</span>}
         </span>
         <span className="row-gap">
+          <button className="btn small" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
+            {adding ? "Cancelar" : "+ Conta"}
+          </button>
           <button className="btn small" onClick={() => setEditing((v) => !v)}>
             {editing ? "Fechar" : "Editar"}
           </button>
@@ -371,7 +414,14 @@ function PersonCard({ p, api, reload, toast }: { p: PersonRow; api: BackofficeCt
       )}
 
       <div className="bo-table-wrap">
-        <table className="map-table bo-table">
+        <table className="map-table bo-table bo-acct-table">
+          <colgroup>
+            <col className="bo-col-acct" />
+            <col className="bo-col-mode" />
+            <col className="bo-col-poll" />
+            <col />
+            <col className="bo-col-act" />
+          </colgroup>
           <thead>
             <tr>
               <th>Conta</th>
@@ -420,7 +470,7 @@ function PersonCard({ p, api, reload, toast }: { p: PersonRow; api: BackofficeCt
           </tbody>
         </table>
       </div>
-      <NewAccount personId={p.id} api={api} onDone={async () => (toast("Conta criada."), await reload())} onError={(m) => toast(m, "err")} />
+      {adding && <NewAccount personId={p.id} api={api} onDone={async () => (toast("Conta criada."), setAdding(false), await reload())} onError={(m) => toast(m, "err")} />}
     </li>
   );
 }

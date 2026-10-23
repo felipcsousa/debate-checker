@@ -7,7 +7,7 @@ import { fmtDateTime, useToast } from "./ui";
 
 export function Equipe() {
   return (
-    <Backoffice title="Equipe" kicker="Painel do editor">
+    <Backoffice title="Equipe">
       {(ctx) => (ctx.me.role === "chefe" ? <EquipeInner {...ctx} /> : <p className="conn-error">Só o chefe da redação gerencia a equipe.</p>)}
     </Backoffice>
   );
