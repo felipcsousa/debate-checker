@@ -4,30 +4,14 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { config as loadEnv } from "dotenv";
-import pLimit from "p-limit";
 import { resolveSpeaker, type Verdict } from "@debate/shared";
 import * as db from "../src/db.ts";
 import { errMsg, log } from "../src/log.ts";
 import { parseArgs, type Args } from "../src/v2/cli.ts";
-import { buildTurns, type DraftTurn } from "../src/v2/turns.ts";
-import { RUBRIC_CONCURRENCY, rubricModel } from "../src/v2/rubric.ts";
-import {
-  Q,
-  duplicateReview,
-  evaluateAndSaveTurn,
-  loadReviewState,
-  loadRunCtx,
-  loadTurnRows,
-  makeReviewer,
-  markTurnsObsolete,
-  planTurns,
-  reviewsToDo,
-  saveReview,
-  saveTurn,
-  upToDate,
-  type RunCtx,
-} from "../src/v2/run.ts";
-import { REVIEW_CONCURRENCY, findIncoherences, reviewModel, type ReviewData, type ReviewPlan } from "../src/v2/review.ts";
+import { rubricModel } from "../src/v2/rubric.ts";
+import { Q, type RunCtx } from "../src/v2/run.ts";
+import { batchPolicy, clock, syncPass, type SyncHooks } from "../src/v2/sync.ts";
+import { findIncoherences, reviewModel, type ReviewPlan } from "../src/v2/review.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // .env da raiz do monorepo (apps/worker/scripts → ../../../.env); variáveis já exportadas têm prioridade.
@@ -88,151 +72,70 @@ function describeTarget(): string {
   }
 }
 
-const clock = (ms: number) => {
-  const s = Math.round(ms / 1000);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-};
 const oneLine = (s: string, n: number) => {
   const t = s.replace(/\s+/g, " ").trim();
   return t.length > n ? t.slice(0, n) + "…" : t;
 };
-// ---------- turnos ----------
+// ---------- passada (src/v2/sync.ts) ----------
 
-async function runTurns(ctx: RunCtx): Promise<void> {
-  const { debate, candidates, segments } = ctx;
-  const drafts = buildTurns(segments, ctx.maps, candidates);
-  const existing = await loadTurnRows(debate.id);
-  const byStart = new Map(existing.map((e) => [e.start_ms, e]));
-  const { needs, stale } = planTurns(drafts, existing, { force });
-  const todo = needs.slice(0, limit);
-  const byId = new Map(segments.map((s) => [s.id, s]));
-
-  log("turnos", `${drafts.length} turno(s) agrupado(s); ${existing.length} já gravado(s); ${needs.length} a avaliar${todo.length < needs.length ? ` (${todo.length} nesta execução, por --limit)` : ""}; ${stale.length} obsoleto(s) a marcar`);
-
-  if (dry) {
-    console.log("\n#  | banco | pessoa | início | duração | segmentos | início do texto");
-    drafts.forEach((d, i) => {
-      const e = byStart.get(d.start_ms);
-      const text = d.segment_ids.map((id) => byId.get(id)?.text ?? "").join(" ");
-      const state = !e ? "novo" : needs.includes(d) ? `${e.id}*` : String(e.id);
-      console.log(`${String(i + 1).padStart(3)} | ${state.padEnd(5)} | ${d.person.padEnd(8)} | ${clock(d.start_ms).padStart(6)} | ${String(Math.round((d.end_ms - d.start_ms) / 1000)).padStart(4)} s | [${d.segment_ids.join(",")}] | ${oneLine(text, 80)}`);
-    });
-    console.log(`\n(* = seria reavaliado; ${stale.length} turno(s) gravado(s) ficaria(m) 'obsolete': ${stale.map((s) => s.id).join(", ") || "nenhum"})`);
-    return;
-  }
-
-  if (stale.length) {
-    await markTurnsObsolete(debate.id, stale.map((s) => s.id));
-    log("turnos", `marcados ${stale.length} turno(s) como obsolete (não existem mais no agrupamento)`);
-  }
-  if (!todo.length) return;
-  rubricModel(); // falha cedo se faltar algo
-  if (!process.env.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY não definida");
-
-  const limiter = pLimit(RUBRIC_CONCURRENCY);
-  let ok = 0;
-  let failed = 0;
-  await Promise.all(
-    todo.map((d) =>
-      limiter(async () => {
-        const t0 = Date.now();
-        try {
-          const ev = await evaluateAndSaveTurn(ctx, d, { allTurns: drafts, label: `turno ${clock(d.start_ms)} ${d.person}` });
-          ok++;
-          log("turnos", `${clock(d.start_ms)} ${d.person}: evasão ${ev!.quality.evasion}, ${ev!.quality.parts_answered}/${ev!.quality.question_parts.length} partes, ${ev!.proposals.length} proposta(s) (${Math.round((Date.now() - t0) / 1000)}s) [${ok + failed}/${todo.length}]`);
-        } catch (e) {
-          failed++;
-          log("turnos", `${clock(d.start_ms)} ${d.person}: ERRO ${errMsg(e)}`);
-          // um turno já avaliado (com --force) e igual ao agrupamento não perde a nota por falha de rede
-          if (!upToDate(byStart.get(d.start_ms), d)) await saveTurn(debate.id, d, null, "error").catch(() => undefined);
-        }
-      }),
-    ),
-  );
-  log("turnos", `${ok} avaliado(s), ${failed} com erro`);
-  if (failed) process.exitCode = 1;
-}
-
-// ---------- revisões ----------
-
-async function runReviews(ctx: RunCtx): Promise<void> {
-  const { debate } = ctx;
-  const { claims, plan, done, rows } = await loadReviewState(debate.id);
-  const planIds = new Set(plan.map((p) => p.claim.id));
-  const stale = rows.filter((r) => !planIds.has(r.claim_id));
-  // duplicatas são sempre refeitas (copiar custa nada) e depois das originais; as demais só se faltam, estão velhas ou --force
-  const dups = plan.filter((p) => p.kind === "duplicate");
-  const needs = reviewsToDo(plan, done, force);
-  const todo = needs.slice(0, limit);
-  const todoIds = new Set(todo.map((p) => p.claim.id));
+/** Os logs e a impressão do --dry do lote. A passada em si (planejar, avaliar, gravar, marcar órfãos, revisar) é a mesma do ao vivo. */
+function batchHooks(): SyncHooks {
+  let ctx: RunCtx;
   const count = (ps: ReviewPlan[], k: string) => ps.filter((p) => p.kind === k).length;
-  log(
-    "revisões",
-    `${plan.length} checagem(ns) revisável(is) (${count(plan, "model")} modelo, ${count(plan, "rule")} regra sem fonte, ${count(plan, "duplicate")} duplicata, ${count(plan, "editor")} do editor); ${rows.length} já gravada(s); ${needs.length} a fazer${todo.length < needs.length ? ` (${todo.length} nesta execução, por --limit)` : ""} + ${dups.length} duplicata(s) a copiar; ${stale.length} sem checagem revisável (mantida(s))`,
-  );
+  return {
+    loaded: (c) => {
+      ctx = c;
+      log("v2", `debate ${c.debate.slug} (id ${c.debate.id}): ${c.segments.length} fala(s); candidatos: ${c.debate.candidates.map((x) => x.id).join(", ")}${c.marks.length ? `; ${c.marks.length} marca(s) de pergunta` : ""}${c.formatHint ? "; com formato do debate" : ""}`);
+    },
 
-  if (dry) {
-    for (const p of [...todo, ...dups]) console.log(`#${String(p.claim.id).padEnd(4)} ${p.kind.padEnd(9)} v1=${p.claim.verdict}${p.root !== undefined ? ` (raiz #${p.root})` : ""} ${oneLine(p.claim.claim, 90)}`);
-    return;
-  }
+    turnsPlanned: ({ drafts, existing, needs, todo, stale }) => {
+      log("turnos", `${drafts.length} turno(s) agrupado(s); ${existing.length} já gravado(s); ${needs.length} a avaliar${todo.length < needs.length ? ` (${todo.length} nesta execução, por --limit)` : ""}; ${stale.length} obsoleto(s) a marcar`);
+      if (!dry) return;
+      const byStart = new Map(existing.map((e) => [e.start_ms, e]));
+      const byId = new Map(ctx.segments.map((s) => [s.id, s]));
+      console.log("\n#  | banco | pessoa | início | duração | segmentos | início do texto");
+      drafts.forEach((d, i) => {
+        const e = byStart.get(d.start_ms);
+        const text = d.segment_ids.map((id) => byId.get(id)?.text ?? "").join(" ");
+        const state = !e ? "novo" : needs.includes(d) ? `${e.id}*` : String(e.id);
+        console.log(`${String(i + 1).padStart(3)} | ${state.padEnd(5)} | ${d.person.padEnd(8)} | ${clock(d.start_ms).padStart(6)} | ${String(Math.round((d.end_ms - d.start_ms) / 1000)).padStart(4)} s | [${d.segment_ids.join(",")}] | ${oneLine(text, 80)}`);
+      });
+      console.log(`\n(* = seria reavaliado; ${stale.length} turno(s) gravado(s) ficaria(m) 'obsolete': ${stale.map((s) => s.id).join(", ") || "nenhum"})`);
+    },
+    orphansMarked: (orphans) => log("turnos", `marcados ${orphans.length} turno(s) como obsolete (não existem mais no agrupamento)`),
+    turnsReady: () => {
+      rubricModel(); // falha cedo se faltar algo
+      if (!process.env.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY não definida");
+    },
+    turnSaved: (d, ev, ms, n) =>
+      log("turnos", `${clock(d.start_ms)} ${d.person}: evasão ${ev.quality.evasion}, ${ev.quality.parts_answered}/${ev.quality.question_parts.length} partes, ${ev.proposals.length} proposta(s) (${Math.round(ms / 1000)}s) [${n.done}/${n.total}]`),
+    turnFailed: (d, e) => log("turnos", `${clock(d.start_ms)} ${d.person}: ERRO ${errMsg(e)}`),
+    turnsDone: ({ ok, failed }) => log("turnos", `${ok} avaliado(s), ${failed} com erro`),
 
-  const save = async (id: number, r: ReviewData) => {
-    await saveReview(debate.id, id, r);
-    done.set(id, r);
-  };
-  const review = makeReviewer(ctx, claims);
-
-  let ok = 0;
-  let failed = 0;
-  const limiter = pLimit(REVIEW_CONCURRENCY);
-  const produced = new Set<number>(); // revisões gravadas nesta execução
-  const direct = todo;
-  if (direct.some((p) => p.kind === "model")) {
-    reviewModel();
-    if (!process.env.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY não definida");
-  }
-  await Promise.all(
-    direct.map((p) =>
-      limiter(async () => {
-        const c = p.claim;
-        try {
-          const r = await review(p);
-          await save(c.id, r);
-          produced.add(c.id);
-          ok++;
-          log("revisões", `#${c.id} (${p.kind}): ${c.verdict}${r.changed ? ` → ${r.verdict}` : " (igual)"} [${ok + failed}/${direct.length}]`);
-        } catch (e) {
-          failed++;
-          log("revisões", `#${c.id}: ERRO ${errMsg(e)}`);
-        }
-      }),
-    ),
-  );
-
-  // duplicatas: só depois das originais, e sempre a partir da original RAIZ (nunca de revisão antiga de elo do meio).
-  // A raiz serve se acabou de ser revisada ou se não era para refazê-la nesta execução (já existia / ficou fora do --limit).
-  for (const p of dups) {
-    const root = p.root!;
-    const r = duplicateReview(p, done);
-    if (!r || (todoIds.has(root) && !produced.has(root))) {
-      if (Number.isFinite(limit)) log("revisões", `#${p.claim.id}: duplicata de #${root}, ainda sem revisão (fora do --limit)`);
-      else {
-        failed++;
-        log("revisões", `#${p.claim.id}: duplicata de #${root}, que não tem revisão (a revisão falhou)`);
+    reviewsPlanned: ({ plan, rows, needs, todo, dups }) => {
+      const planIds = new Set(plan.map((p) => p.claim.id));
+      const stale = rows.filter((r) => !planIds.has(r.claim_id));
+      log(
+        "revisões",
+        `${plan.length} checagem(ns) revisável(is) (${count(plan, "model")} modelo, ${count(plan, "rule")} regra sem fonte, ${count(plan, "duplicate")} duplicata, ${count(plan, "editor")} do editor); ${rows.length} já gravada(s); ${needs.length} a fazer${todo.length < needs.length ? ` (${todo.length} nesta execução, por --limit)` : ""} + ${dups.length} duplicata(s) a copiar; ${stale.length} sem checagem revisável (mantida(s))`,
+      );
+      // duplicatas são sempre refeitas (copiar custa nada) e depois das originais; as demais só se faltam, estão velhas ou --force
+      if (dry) for (const p of [...todo, ...dups]) console.log(`#${String(p.claim.id).padEnd(4)} ${p.kind.padEnd(9)} v1=${p.claim.verdict}${p.root !== undefined ? ` (raiz #${p.root})` : ""} ${oneLine(p.claim.claim, 90)}`);
+    },
+    reviewsReady: (todo) => {
+      if (todo.some((p) => p.kind === "model")) {
+        reviewModel();
+        if (!process.env.OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY não definida");
       }
-      continue;
-    }
-    try {
-      await save(p.claim.id, r);
-      ok++;
-      log("revisões", `#${p.claim.id} (duplicata de #${root}): ${p.claim.verdict}${r.changed ? ` → ${r.verdict}` : " (igual)"}`);
-    } catch (e) {
-      failed++;
-      log("revisões", `#${p.claim.id}: ERRO ${errMsg(e)}`);
-    }
-  }
-  log("revisões", `${ok} feita(s), ${failed} com erro ou pendente(s)`);
-  if (failed) process.exitCode = 1;
+    },
+    reviewSaved: (p, r, _ms, n) => log("revisões", `#${p.claim.id} (${p.kind}): ${p.claim.verdict}${r.changed ? ` → ${r.verdict}` : " (igual)"} [${n.done}/${n.total}]`),
+    reviewFailed: (p, e) => log("revisões", `#${p.claim.id}: ERRO ${errMsg(e)}`),
+    duplicateSaved: (p, r) => log("revisões", `#${p.claim.id} (duplicata de #${p.root}): ${p.claim.verdict}${r.changed ? ` → ${r.verdict}` : " (igual)"}`),
+    duplicateFailed: (p, e) => log("revisões", `#${p.claim.id}: ERRO ${errMsg(e)}`),
+    duplicatePending: (p, root, limited) =>
+      log("revisões", limited ? `#${p.claim.id}: duplicata de #${root}, ainda sem revisão (fora do --limit)` : `#${p.claim.id}: duplicata de #${root}, que não tem revisão (a revisão falhou)`),
+    reviewsDone: ({ ok, failed }) => log("revisões", `${ok} feita(s), ${failed} com erro ou pendente(s)`),
+  };
 }
 
 // ---------- resumo ----------
@@ -296,12 +199,9 @@ async function main() {
     return;
   }
 
-  const ctx = await loadRunCtx(debate);
-  const { segments } = ctx;
-  log("v2", `debate ${debate.slug} (id ${debate.id}): ${segments.length} fala(s); candidatos: ${debate.candidates.map((c) => c.id).join(", ")}${ctx.marks.length ? `; ${ctx.marks.length} marca(s) de pergunta` : ""}${ctx.formatHint ? "; com formato do debate" : ""}`);
-
-  if (doTurns) await runTurns(ctx);
-  if (doReviews) await runReviews(ctx);
+  const res = await syncPass(debate, batchPolicy({ turns: doTurns, reviews: doReviews, dry, force, limit }), { hooks: batchHooks() });
+  if (res.turns.failed || res.reviews.failed) process.exitCode = 1;
+  const ctx = res.ctx;
 
   if (!dry) {
     await summary(ctx);
