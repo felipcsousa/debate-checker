@@ -4,9 +4,11 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "reac
 import type { Debate } from "@debate/shared";
 import { dayMonthLabel, hourLabel, parseTitle } from "@/lib/debate-labels";
 import { pickPlayer, watchLabel, type EffectivePlayer } from "@/lib/player-mode";
+import type { SideLive } from "@/lib/side-lives";
 import { Avatar } from "./public/ui";
 import { GloboPlayer } from "./GloboPlayer";
 import type { PlayerHandle } from "./player";
+import { SideLivePicker } from "./SideLivePicker";
 import { YouTubePlayer } from "./YouTubePlayer";
 import "@/styles/player.css";
 
@@ -50,6 +52,8 @@ export function VideoPlayer({
   const failKey = `${player_mode}|${globo_id ?? ""}`;
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const [override, setOverride] = useState<{ key: string; choice: Choice } | null>(null);
+  // Live comentada de terceiros escolhida na segunda tela (só para assistir; não mexe na checagem).
+  const [sideLive, setSideLive] = useState<SideLive | null>(null);
 
   // Escolha guardada na sessão (lida depois de montar, para não divergir do HTML do servidor).
   useEffect(() => {
@@ -164,29 +168,51 @@ export function VideoPlayer({
     </div>
   );
 
+  const art = (
+    <div className="player-second-art" role="img" aria-label={`${duel} — ${eyebrow}${when ? `, ${when.spoken}` : ""}`}>
+      <p className="player-second-eyebrow">
+        {eyebrow}{when && <> <i aria-hidden="true" /> <span>{when.label}</span></>}
+      </p>
+      {a && b ? (
+        <div className="player-second-duel">
+          {card(a)}
+          <span className="player-second-x" aria-hidden="true">×</span>
+          {card(b)}
+        </div>
+      ) : (
+        <p className="player-second-title">{debate.title}</p>
+      )}
+      <p className="player-second-cap">Modo segunda tela — assista na TV e acompanhe a checagem aqui</p>
+    </div>
+  );
+
   return (
     <div className="player-second">
-      <div className="player-second-art" role="img" aria-label={`${duel} — ${eyebrow}${when ? `, ${when.spoken}` : ""}`}>
-        <p className="player-second-eyebrow">
-          {eyebrow}{when && <> <i aria-hidden="true" /> <span>{when.label}</span></>}
-        </p>
-        {a && b ? (
-          <div className="player-second-duel">
-            {card(a)}
-            <span className="player-second-x" aria-hidden="true">×</span>
-            {card(b)}
+      {globoBlocked && sideLive ? (
+        <>
+          <YouTubePlayer key={sideLive.videoId} videoId={sideLive.videoId} />
+          <div className="player-side-cap">
+            <span>
+              Live de <b>{sideLive.name}</b> no YouTube · comentários de terceiros, fora da nossa checagem
+            </span>
+            <button type="button" className="player-switch-btn" onClick={() => setSideLive(null)}>
+              Fechar
+            </button>
           </div>
-        ) : (
-          <p className="player-second-title">{debate.title}</p>
-        )}
-        <p className="player-second-cap">Modo segunda tela — assista na TV e acompanhe a checagem aqui</p>
-      </div>
+        </>
+      ) : (
+        art
+      )}
       {globoBlocked && (
         <div className="player-second-notice" role="note">
-          <b>Por limitação da Globo, não conseguimos inserir a transmissão ao vivo aqui.</b>
-          <span>A checagem em tempo real acontece de todo jeito nesta página: assista na TV ou no g1 e acompanhe por aqui.</span>
+          <span className="player-second-notice-icon" aria-hidden="true">!</span>
+          <div>
+            <p className="player-second-notice-title">Por limitação da Globo, não conseguimos exibir a transmissão ao vivo aqui.</p>
+            <p>A checagem em tempo real acontece normalmente nesta página. Assista na TV ou no g1, ou escolha abaixo uma live comentada.</p>
+          </div>
         </div>
       )}
+      {globoBlocked && <SideLivePicker slug={slug} selected={sideLive?.videoId ?? null} onSelect={setSideLive} />}
       <div className="player-second-bar">
         {watch_url && (
           <a className="player-second-btn" href={watch_url} target="_blank" rel="noopener noreferrer">

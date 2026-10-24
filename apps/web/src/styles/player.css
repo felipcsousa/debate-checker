@@ -130,20 +130,97 @@
   line-height: 1.35;
   color: #97958c;
 }
+/* Aviso de que a Globo não deixa exibir a transmissão + lives comentadas para assistir no lugar da arte. */
 .player-second-notice {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 10px 12px 0;
-  padding: 10px 14px;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 12px 12px 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--pv-warn-fg, #f3d27a) 35%, transparent);
   border-radius: var(--pv-r-sm, 8px);
   background: var(--pv-warn-bg, #3a2f12);
   color: var(--pv-warn-fg, #f3d27a);
-  font-size: 0.9rem;
-  line-height: 1.4;
+  font-size: 0.875rem;
+  line-height: 1.45;
 }
-.player-second-notice b {
+.player-second-notice p {
+  margin: 0;
+}
+.player-second-notice-title {
+  margin-bottom: 2px !important;
   font-weight: 700;
+}
+.player-second-notice-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--pv-warn-fg, #f3d27a);
+  color: var(--pv-warn-bg, #3a2f12);
+  font-size: 13px;
+  font-weight: 800;
+}
+.player-lives {
+  margin: 12px 12px 0;
+}
+.player-lives-head {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--pv-ink, #e5e5e0);
+}
+.player-lives-head span {
+  font-weight: 500;
+  color: var(--pv-ink-3, #97958c);
+}
+.player-lives-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.player-lives-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--pv-rule-2, #3a3a35);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--pv-ink, #e5e5e0);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.player-lives-btn i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pv-live, #e5484d);
+}
+.player-lives-btn:hover {
+  border-color: var(--pv-ink-3, #97958c);
+}
+.player-lives-btn[aria-pressed="true"] {
+  border-color: var(--pv-strong, #efede6);
+  background: var(--pv-strong, #efede6);
+  color: var(--pv-bg, #16181b);
+}
+.player-side-cap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  color: var(--pv-ink-3, #97958c);
+}
+.player-side-cap b {
+  color: var(--pv-ink, #e5e5e0);
 }
 .player-second-bar {
   display: flex;
