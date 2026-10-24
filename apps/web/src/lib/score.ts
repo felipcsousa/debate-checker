@@ -17,7 +17,7 @@ export const METRICS: MetricDef[] = [
     label: "Veracidade",
     weight: 40,
     unit: "checagem",
-    help: "Média dos vereditos: verdadeiro vale 1, impreciso 0,75, enganoso 0,25 e falso 0. “Sem dados” fica de fora, e vereditos com pouca confiança pesam menos. Entram 3 “checagens fictícias” de nota 50, que puxam amostras pequenas para o meio. O peso dela na nota cresce com o número de checagens: quem não tem nenhuma aparece com 50, mas esse 50 não entra na nota. Repetir uma afirmação falsa ou enganosa que o próprio candidato já fez conta de novo; repetir uma verdadeira, não.",
+    help: "Média dos vereditos: verdadeiro vale 1, impreciso 0,75, enganoso e falso 0, e mentira pesa mais na média: enganoso conta como 1,5 checagem e falso como 2. “Sem dados” fica de fora, e vereditos com pouca confiança pesam menos. Entram 3 “checagens fictícias” de nota 50, que puxam amostras pequenas para o meio. O peso dela na nota cresce com o número de checagens: quem não tem nenhuma aparece com 50, mas esse 50 não entra na nota. Repetir uma afirmação falsa ou enganosa que o próprio candidato já fez conta de novo; repetir uma verdadeira, não.",
   },
   {
     key: "direct",
@@ -75,9 +75,18 @@ export interface CandidateScore {
 export const VERDICT_VALUE: Record<Verdict, number | null> = {
   verdadeiro: 1,
   impreciso: 0.75,
-  enganoso: 0.25,
+  enganoso: 0,
   falso: 0,
   sem_dados: null,
+};
+
+/** Quantas checagens cada veredito vale na média: mentira pesa mais que verdade, e falso mais que enganoso. */
+export const VERDICT_WEIGHT: Record<Verdict, number> = {
+  verdadeiro: 1,
+  impreciso: 1,
+  enganoso: 1.5,
+  falso: 2,
+  sem_dados: 0,
 };
 
 export const emptyVerdicts = (): Record<Verdict, number> => ({
@@ -180,7 +189,7 @@ export function claimTruth(claims: Claim[], segById: Map<number, Segment>, speak
     const v = VERDICT_VALUE[c.verdict!];
     if (v != null) {
       const conf = num(c.confidence, 0, 1);
-      const cw = conf == null ? 1 : Math.max(CONF_MIN_WEIGHT, conf);
+      const cw = (conf == null ? 1 : Math.max(CONF_MIN_WEIGHT, conf)) * VERDICT_WEIGHT[c.verdict!];
       truthSum += cw * v * 100;
       truthW += cw;
       truthN++;

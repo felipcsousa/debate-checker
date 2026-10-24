@@ -27,7 +27,7 @@ export const METRICS_V2: MetricDef<MetricKeyV2>[] = [
     label: "Veracidade",
     weight: 35,
     unit: "checagem",
-    help: "Média dos vereditos revisados: verdadeiro vale 1, impreciso 0,75, enganoso 0,25 e falso 0. “Sem dados” fica de fora, e vereditos com pouca confiança pesam menos. Entram 3 “checagens fictícias” de nota 50, que puxam amostras pequenas para o meio. O peso dela na nota cresce com o número de checagens: quem não tem nenhuma aparece com 50, mas esse 50 não entra na nota.",
+    help: "Média dos vereditos revisados: verdadeiro vale 1, impreciso 0,75, enganoso e falso 0, e mentira pesa mais na média: enganoso conta como 1,5 checagem e falso como 2. “Sem dados” fica de fora, e vereditos com pouca confiança pesam menos. Entram 3 “checagens fictícias” de nota 50, que puxam amostras pequenas para o meio. O peso dela na nota cresce com o número de checagens: quem não tem nenhuma aparece com 50, mas esse 50 não entra na nota.",
   },
   {
     key: "direct",

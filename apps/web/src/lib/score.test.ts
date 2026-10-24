@@ -149,8 +149,10 @@ test("veracidade: prior com poucas checagens; sem_dados ignorado", () => {
   close(withNoData.metrics.veracity.value, 62.5);
   assert.equal(withNoData.metrics.veracity.n, 1);
   assert.equal(withNoData.verdicts.sem_dados, 1);
-  // falso: (0 + 150)/4
-  close(score([s1], [claim(s1, "falso")]).metrics.veracity.value, 37.5);
+  // falso conta como 2 checagens: (0 + 150)/(2 + 3)
+  close(score([s1], [claim(s1, "falso")]).metrics.veracity.value, 30);
+  // enganoso vale 0 e conta como 1,5: 150/4,5
+  close(score([s1], [claim(s1, "enganoso")]).metrics.veracity.value, 150 / 4.5);
 });
 
 test("veracidade: sem checagem mas com fala avaliada mostra 50", () => {
@@ -161,11 +163,11 @@ test("veracidade: sem checagem mas com fala avaliada mostra 50", () => {
 
 test("veracidade: confiança baixa pesa menos que alta", () => {
   const s1 = seg("lula", 30);
-  // falso com pouca confiança (0,25) + verdadeiro com certeza: Σcw = 1,25
+  // falso com pouca confiança (0,25 · 2) + verdadeiro com certeza: Σcw = 1,5
   const lowFalse = score([s1], [claim(s1, "falso", { confidence: 0.25 }), claim(s1, "verdadeiro", { confidence: 1 })]);
-  close(lowFalse.metrics.veracity.value, (100 + 150) / 4.25);
+  close(lowFalse.metrics.veracity.value, (100 + 150) / 4.5);
   const lowTrue = score([s1], [claim(s1, "verdadeiro", { confidence: 0.25 }), claim(s1, "falso", { confidence: 1 })]);
-  close(lowTrue.metrics.veracity.value, (25 + 150) / 4.25);
+  close(lowTrue.metrics.veracity.value, (25 + 150) / 5.25);
   assert.ok(lowFalse.metrics.veracity.value! > lowTrue.metrics.veracity.value!);
   assert.equal(lowFalse.metrics.veracity.n, 2);
 });

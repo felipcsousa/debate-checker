@@ -209,8 +209,8 @@ test("a revisão substitui o veredito da checagem na veracidade", () => {
   const s1 = seg("lula");
   const c = claim(s1, "falso");
   const turns = [turn("lula", 20, {})];
-  // v1: falso (0), confiança nula → (0 + 3·50) / (1 + 3) = 37,5
-  close(score(turns, [c], [], [s1]).metrics.veracity.value, 37.5);
+  // v1: falso (0, conta como 2), confiança nula → (0 + 3·50) / (2 + 3) = 30
+  close(score(turns, [c], [], [s1]).metrics.veracity.value, 30);
   // revisado para verdadeiro → (100 + 150) / 4 = 62,5
   const rev = score(turns, [c], [review(c, "verdadeiro")], [s1]);
   close(rev.metrics.veracity.value, 62.5);
