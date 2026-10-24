@@ -100,6 +100,8 @@ export const TURN_PRIOR_W_S = 20;
 /** Propostas fictícias de nota 50. */
 export const PROPOSAL_PRIOR_N = 2;
 const PROPOSAL_PRIOR_VALUE = 50;
+/** Fração do peso de respostas diretas que um turno com pergunta do adversário carrega (a do mediador vale 1): no confronto a pergunta costuma ser retórica. */
+export const ADVERSARY_DIRECT_SHARE = 0.5;
 
 const weightOf = (def: MetricKeyV2) => METRICS_V2.find((m) => m.key === def)!.weight;
 
@@ -206,6 +208,7 @@ export function computeScoreboardV2(
 
   return candidates.map((candidate) => {
     const direct: Weighted = { sum: 0, w: 0, n: 0 };
+    let adversaryW = 0;
     const substance: Weighted = { sum: 0, w: 0, n: 0 };
     const clarity: Weighted = { sum: 0, w: 0, n: 0 };
     let attackW = 0;
@@ -229,7 +232,10 @@ export function computeScoreboardV2(
       evaluated++;
       const w = turnWeight(t);
       const d = turnDirect(q);
-      if (d != null) wAdd(direct, d, w);
+      if (d != null) {
+        wAdd(direct, d, w);
+        if (questionKind(q) === "adversario") adversaryW += w;
+      }
       const sub = num(q.substance, 0, 10);
       if (sub != null) wAdd(substance, sub * 10, w);
       const cl = num(q.clarity, 0, 10);
@@ -254,7 +260,12 @@ export function computeScoreboardV2(
 
     const metrics: Record<MetricKeyV2, MetricValue> = {
       veracity: { value: veracity, n: truthN, weight: veracity == null ? 0 : (weightOf("veracity") * truthW) / (truthW + VERACITY_WEIGHT_K) },
-      direct: { value: directV, n: direct.n, weight: fixedW("direct", directV) },
+      // Peso cheio só com perguntas do mediador; as do adversário contam ADVERSARY_DIRECT_SHARE.
+      direct: {
+        value: directV,
+        n: direct.n,
+        weight: directV == null ? 0 : (weightOf("direct") * (direct.w - (1 - ADVERSARY_DIRECT_SHARE) * adversaryW)) / direct.w,
+      },
       substance: { value: substanceV, n: substance.n, weight: fixedW("substance", substanceV) },
       proposals: { value: proposalsV, n: propN, weight: proposalsV == null ? 0 : (weightOf("proposals") * propN) / (propN + PROPOSAL_PRIOR_N) },
       clarity: { value: clarityV, n: clarity.n, weight: fixedW("clarity", clarityV) },

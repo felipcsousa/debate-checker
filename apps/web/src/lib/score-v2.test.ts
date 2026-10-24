@@ -403,3 +403,12 @@ test("placar com três candidatos e falas de jornalista e eleitor", () => {
   // quem pergunta nunca soma tempo de fala de candidato
   assert.deepEqual(out.map((o) => o.speakMs), [10_000, 10_000, 10_000]);
 });
+
+test("direct: pergunta do adversário vale metade do peso da métrica; a do mediador, peso cheio", () => {
+  close(score([turn("lula", 20, { question_source: "mediador" })]).metrics.direct.weight, 30);
+  const adv = score([turn("lula", 20, { question_source: "adversario" })]);
+  close(adv.metrics.direct.value, 75);
+  close(adv.metrics.direct.weight, 15);
+  // 20 s do mediador + 60 s do adversário: 30 · (20 + 0,5·60) / 80
+  close(score([turn("lula", 20, { question_source: "mediador" }), turn("lula", 60, { question_source: "adversario" })]).metrics.direct.weight, (30 * 50) / 80);
+});
