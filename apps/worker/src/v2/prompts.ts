@@ -100,7 +100,7 @@ ${EVASION_RUBRIC}
 - "evasion_type": null quando evasion ≤ 2; senão um de ${EVASION_TYPES.map((t) => `"${t}"`).join(", ")} ("contra_ataque": responde atacando outro candidato; "adiamento": promete falar depois; "troca_de_tema": vai para outro assunto ou faz campanha; "generalidade": fala do tema só em termos vagos, sem posição).
 - "clarity" de 0 a 10: ideias organizadas, objetivas, compreensíveis.
 - "substance" de 0 a 10: conteúdo concreto e verificável (dados, fatos, propostas específicas, como fazer). Uma proposta vaga ("vou cuidar da saúde") não é substância.
-- "personal_attack": ofensa dirigida à pessoa e não aos argumentos ou atos.
+- "personal_attack": ofensa dirigida à pessoa e não aos argumentos ou atos. Conta também quando vem disfarçada de pergunta ou de ironia ("qual foi a última vez que você foi ao supermercado?", "é você ou é o Google?"), em apelido depreciativo ou em insinuação sobre caráter, inteligência, saúde, honestidade ou família. Crítica a governo, atos, votos, declarações e propostas não é ataque pessoal. Mesmo critério para todos os candidatos.
 - "summary": 1 a 2 frases neutras justificando.
 
 3) PROPOSTAS: promessas e propostas do PRÓPRIO candidato ("vou fazer", "no meu governo", programa com nome). Não são propostas: ataques disfarçados, críticas a outros candidatos, opiniões, constatações. Para cada uma, marque verdadeiro/falso em:

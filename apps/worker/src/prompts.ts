@@ -128,7 +128,7 @@ export function qualityPrompt(who: string, previous: ContextLine[], lastQuestion
 - Clareza: ideias organizadas, objetivas, compreensíveis (clarity, 0 a 10).
 - Evasão: desvia do tema, muda de assunto, responde outra pergunta (evasion, 0 = enfrentou o tema, 10 = fugiu totalmente).
 - Substância: a fala traz conteúdo concreto e verificável — dados, fatos, propostas específicas, explicação de como fazer — ou é vaga, genérica, slogan, frase de efeito, "abobrinha" (substance, 0 = vazia, 10 = muito concreta).
-- Ataque pessoal: ofensa ou ataque dirigido à pessoa e não aos argumentos/atos (personal_attack).
+- Ataque pessoal: ofensa ou ataque dirigido à pessoa e não aos argumentos/atos, inclusive disfarçado de pergunta, ironia, apelido depreciativo ou insinuação sobre caráter, inteligência, saúde, honestidade ou família (personal_attack).
 - Nota geral (score, 0 a 10), levando em conta os critérios acima; não premie nem puna posições políticas. Quando não houver pergunta clara, avalie clareza e objetividade do argumento e deixe answered_question como true se a fala for coerente com o debate em curso.
 
 Pergunta ou fala anterior a que esta fala reage:

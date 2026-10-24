@@ -17,7 +17,7 @@ export const METRICS: MetricDef[] = [
     label: "Veracidade",
     weight: 40,
     unit: "checagem",
-    help: "Média dos vereditos: verdadeiro vale 1, impreciso 0,5, enganoso 0,25 e falso 0. “Sem dados” fica de fora, e vereditos com pouca confiança pesam menos. Entram 3 “checagens fictícias” de nota 50, que puxam amostras pequenas para o meio. O peso dela na nota cresce com o número de checagens: quem não tem nenhuma aparece com 50, mas esse 50 não entra na nota. Repetir uma afirmação falsa ou enganosa que o próprio candidato já fez conta de novo; repetir uma verdadeira, não.",
+    help: "Média dos vereditos: verdadeiro vale 1, impreciso 0,75, enganoso 0,25 e falso 0. “Sem dados” fica de fora, e vereditos com pouca confiança pesam menos. Entram 3 “checagens fictícias” de nota 50, que puxam amostras pequenas para o meio. O peso dela na nota cresce com o número de checagens: quem não tem nenhuma aparece com 50, mas esse 50 não entra na nota. Repetir uma afirmação falsa ou enganosa que o próprio candidato já fez conta de novo; repetir uma verdadeira, não.",
   },
   {
     key: "direct",
@@ -74,7 +74,7 @@ export interface CandidateScore {
 
 export const VERDICT_VALUE: Record<Verdict, number | null> = {
   verdadeiro: 1,
-  impreciso: 0.5,
+  impreciso: 0.75,
   enganoso: 0.25,
   falso: 0,
   sem_dados: null,

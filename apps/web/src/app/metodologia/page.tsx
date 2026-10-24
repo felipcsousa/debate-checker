@@ -299,7 +299,7 @@ export default function MetodologiaPage() {
                 <li>Afirmação repetida aponta para a checagem original. Checagem corrigida pelo editor fica como o editor deixou.</li>
               </ul>
               <p>
-                Na veracidade vale o veredito revisado: verdadeiro vale 1, impreciso 0,5, enganoso 0,25 e falso 0; <q>sem dados</q> fica de
+                Na veracidade vale o veredito revisado: verdadeiro vale 1, impreciso 0,75, enganoso 0,25 e falso 0; <q>sem dados</q> fica de
                 fora; veredito com pouca confiança pesa menos; entram 3 checagens fictícias de nota 50; e repetir uma afirmação falsa ou
                 enganosa conta de novo.
               </p>
