@@ -410,7 +410,9 @@ export function DebateView({ slug, initialDebate }: { slug: string; initialDebat
     const now = stage.querySelector<HTMLElement>(".pv-now");
     const measure = () => {
       let h = 0;
-      if (getComputedStyle(stage).position === "sticky") h = stage.offsetHeight;
+      // Vídeo solto: o palco vira display: contents (sem caixa), e quem gruda é a faixa.
+      const st = getComputedStyle(stage);
+      if (st.position === "sticky" && st.display !== "contents") h = stage.offsetHeight;
       else if (now && getComputedStyle(now).position === "sticky") h = now.offsetHeight;
       root.style.setProperty("--pv-stick", `${h}px`);
     };

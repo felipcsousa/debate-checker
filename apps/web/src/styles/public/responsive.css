@@ -177,19 +177,14 @@
     display: inline-flex;
   }
 
-  /* vídeo solto (só na transcrição): rola com a página e só a faixa "falando agora" gruda.
-     No painel do placar o vídeo fica sempre fixo; o botão some ali. */
-  .pv[data-pane="score"] .pv-pinbtn,
-  .pv[data-pane="crowd"] .pv-pinbtn {
-    display: none;
-  }
-  .pv[data-pin="off"][data-pane="feed"] .pv-stage {
+  /* vídeo solto (em qualquer aba): rola com a página e só a faixa "falando agora" gruda. */
+  .pv[data-pin="off"] .pv-stage {
     display: contents;
   }
-  .pv[data-pin="off"][data-pane="feed"] .pv-player {
+  .pv[data-pin="off"] .pv-player {
     order: 2;
   }
-  .pv[data-pin="off"][data-pane="feed"] .pv-now {
+  .pv[data-pin="off"] .pv-now {
     order: 2;
     position: sticky;
     top: 0;
