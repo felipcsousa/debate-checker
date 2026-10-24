@@ -130,98 +130,6 @@
   line-height: 1.35;
   color: #97958c;
 }
-/* Aviso de que a Globo não deixa exibir a transmissão + lives comentadas para assistir no lugar da arte. */
-.player-second-notice {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  margin: 12px 12px 0;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--pv-warn-fg, #f3d27a) 35%, transparent);
-  border-radius: var(--pv-r-sm, 8px);
-  background: var(--pv-warn-bg, #3a2f12);
-  color: var(--pv-warn-fg, #f3d27a);
-  font-size: 0.875rem;
-  line-height: 1.45;
-}
-.player-second-notice p {
-  margin: 0;
-}
-.player-second-notice-title {
-  margin-bottom: 2px !important;
-  font-weight: 700;
-}
-.player-second-notice-icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  margin-top: 1px;
-  border-radius: 50%;
-  background: var(--pv-warn-fg, #f3d27a);
-  color: var(--pv-warn-bg, #3a2f12);
-  font-size: 13px;
-  font-weight: 800;
-}
-.player-lives {
-  margin: 12px 12px 0;
-}
-.player-lives-head {
-  margin: 0 0 8px;
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: var(--pv-ink, #e5e5e0);
-}
-.player-lives-head span {
-  font-weight: 500;
-  color: var(--pv-ink-3, #97958c);
-}
-.player-lives-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.player-lives-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border: 1px solid var(--pv-rule-2, #3a3a35);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--pv-ink, #e5e5e0);
-  font: inherit;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-.player-lives-btn i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--pv-live, #e5484d);
-}
-.player-lives-btn:hover {
-  border-color: var(--pv-ink-3, #97958c);
-}
-.player-lives-btn[aria-pressed="true"] {
-  border-color: var(--pv-strong, #efede6);
-  background: var(--pv-strong, #efede6);
-  color: var(--pv-bg, #16181b);
-}
-.player-side-cap {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 12px;
-  font-size: 12.5px;
-  color: var(--pv-ink-3, #97958c);
-}
-.player-side-cap b {
-  color: var(--pv-ink, #e5e5e0);
-}
 .player-second-bar {
   display: flex;
   flex-wrap: wrap;
@@ -282,4 +190,185 @@
 .player-switch-btn:hover {
   color: var(--pv-ink, #fff);
   text-decoration-color: currentColor;
+}
+
+/* Segunda tela da Globo (components/GloboLiveStage.tsx): aviso no topo, live do YouTube no palco e fileira de lives. */
+.glive {
+  width: 100%;
+  background: var(--pv-surface, #16181b);
+  color: var(--pv-ink, #e5e5e0);
+  border: 1px solid var(--pv-rule, #2a2a26);
+  border-radius: var(--pv-r, 12px) var(--pv-r, 12px) 0 0;
+  overflow: hidden;
+}
+.glive-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--pv-warn-bg, #3a2f12);
+  color: var(--pv-warn-fg, #f3d27a);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.glive-notice p {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+}
+.glive-notice b {
+  font-weight: 700;
+}
+.glive-notice-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 25%, transparent);
+}
+.glive-notice-link {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.glive-notice-link:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.glive-stage {
+  scroll-margin-top: 64px;
+  background: #000;
+}
+.glive-stage > .player-second-art {
+  border: 0;
+}
+.glive-now {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--pv-rule, #2a2a26);
+  font-size: 13px;
+  min-width: 0;
+}
+.glive-live {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--pv-live, #e5484d);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.glive-now-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pv-ink-3, #97958c);
+}
+.glive-now-text b {
+  color: var(--pv-ink, #e5e5e0);
+  font-weight: 700;
+}
+.glive-rail-wrap {
+  padding: 12px 0 4px;
+}
+.glive-rail-head {
+  margin: 0 12px 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.glive-rail-head span {
+  font-weight: 500;
+  color: var(--pv-ink-3, #97958c);
+}
+.glive-rail {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 0 12px 10px;
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 12px;
+  scrollbar-width: thin;
+}
+.glive-rail li {
+  flex: none;
+  scroll-snap-align: start;
+}
+.glive-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 132px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.glive-thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #000;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color 0.15s;
+}
+.glive-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.25s var(--pv-ease, ease), opacity 0.15s;
+}
+.glive-card:hover .glive-thumb img {
+  transform: scale(1.04);
+}
+.glive-card[aria-pressed="true"] .glive-thumb {
+  outline-color: var(--pv-strong, #efede6);
+}
+.glive-card[aria-pressed="false"] .glive-thumb img {
+  opacity: 0.82;
+}
+.glive-thumb-tag {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--pv-live, #e5484d);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.glive-card[aria-pressed="true"] .glive-thumb-tag {
+  background: var(--pv-strong, #efede6);
+  color: var(--pv-bg, #16181b);
+}
+.glive-card-name {
+  font-size: 12.5px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.glive .player-switch {
+  border: 0;
 }

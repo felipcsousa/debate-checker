@@ -4,7 +4,7 @@
  * debate, não a live escolhida. Por slug; a lista mistura imprensa e comentário de lados diferentes.
  */
 export type SideChannel = { name: string; channelId: string };
-export type SideLive = { name: string; videoId: string };
+export type SideLive = { name: string; videoId: string; title: string | null };
 
 export const SIDE_CHANNELS: Record<string, SideChannel[]> = {
   "globo-2turno-2026": [
@@ -27,4 +27,12 @@ export function liveVideoIdFromPage(html: string): string | null {
   const m = html.match(/<link rel="canonical" href="https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})"/);
   if (!m || !VIDEO_ID_RE.test(m[1])) return null;
   return html.includes('"isLive":true') ? m[1] : null;
+}
+
+const ENTITIES: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&#39;": "'", "&lt;": "<", "&gt;": ">" };
+
+/** Título do vídeo (meta name="title") na mesma página, ou null. */
+export function liveTitleFromPage(html: string): string | null {
+  const m = html.match(/<meta name="title" content="([^"]{1,200})"/);
+  return m ? m[1].replace(/&(?:amp|quot|#39|lt|gt);/g, (e) => ENTITIES[e] ?? e).trim() || null : null;
 }

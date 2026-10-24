@@ -1,5 +1,5 @@
 import { fail, json } from "@/lib/http";
-import { SIDE_CHANNELS, liveVideoIdFromPage, type SideChannel, type SideLive } from "@/lib/side-lives";
+import { SIDE_CHANNELS, liveTitleFromPage, liveVideoIdFromPage, type SideChannel, type SideLive } from "@/lib/side-lives";
 import { SLUG_RE } from "@/lib/validate";
 
 export const runtime = "nodejs";
@@ -16,8 +16,9 @@ async function resolve(ch: SideChannel): Promise<SideLive | null> {
       cache: "no-store",
     });
     if (!res.ok) return null;
-    const videoId = liveVideoIdFromPage(await res.text());
-    return videoId ? { name: ch.name, videoId } : null;
+    const html = await res.text();
+    const videoId = liveVideoIdFromPage(html);
+    return videoId ? { name: ch.name, videoId, title: liveTitleFromPage(html) } : null;
   } catch {
     return null;
   }
