@@ -32,6 +32,12 @@ Worker (Node.js)
 - **Web** (`apps/web`): página pública com player do YouTube, abas de checagens/transcrição/notas, placar por candidato, contagem de presença e painel do editor para calibrar offset, corrigir falantes, ocultar ou editar checagens.
 - **Shared** (`packages/shared`): tipos, schemas e helpers usados pelos dois apps.
 
+## Galeria
+
+![Home do Checagem ao vivo de debates](docs/screenshots/home.png)
+
+![Página pública do debate da Globo, 2º turno de 2026](docs/screenshots/debate.png)
+
 ## Funcionalidades
 
 - Transcrição ao vivo com segmentação por falante e timestamps clicáveis.
@@ -78,6 +84,26 @@ pnpm --filter worker once -- --slug <slug>   # processa um debate específico
 | `OPENROUTER_API_KEY` | chamadas aos modelos de IA |
 | `MODEL_FAST`, `MODEL_FACTCHECK`, `MODEL_DECISION` | modelos para análise, checagem e atribuição de falante |
 | `EDITOR_TOKEN` | acesso ao painel do editor |
+
+## Exemplos
+
+Capturar alguns segundos de áudio para testar o worker sem gravar no banco:
+
+```bash
+pnpm --filter worker dry-run -- --source "https://www.youtube.com/watch?v=<video-id>" --seconds 15
+```
+
+Processar um debate específico uma vez:
+
+```bash
+pnpm --filter worker once -- --slug <slug>
+```
+
+Ler o snapshot público de um debate (usado pela página pública):
+
+```bash
+curl -s "https://www.debates.cc/f/globo-2turno-2026/snapshot.js" | jq '.debate | {title, status}'
+```
 
 ## Decisões de engenharia
 
